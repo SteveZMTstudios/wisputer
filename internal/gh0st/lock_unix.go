@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -50,9 +51,10 @@ func withFileLock(path string, fn func() error) error {
 	return nil
 }
 
-// OwnerUID returns the file owner uid and permission bits.
+// OwnerUID returns the file owner uid and permission bits. os.FileInfo.Sys()
+// on Unix returns *syscall.Stat_t (not *unix.Stat_t), so assert that type.
 func OwnerUID(fi os.FileInfo) (uid uint32, mode os.FileMode) {
-	if st, ok := fi.Sys().(*unix.Stat_t); ok {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
 		return st.Uid, fi.Mode().Perm()
 	}
 	return ^uint32(0), fi.Mode().Perm()

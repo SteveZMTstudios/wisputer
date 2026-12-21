@@ -369,10 +369,15 @@ func TestRootListTrust(t *testing.T) {
 	if strings.Join(got, ",") != "zero-ssh,ok_app" {
 		t.Errorf("ParseRootList = %v", got)
 	}
-	// The temp file is owned by the current (non-root) test user, so the
-	// root-only trust check must reject it.
+	// The temp file is owned by the current test user. It passes the root-only
+	// trust check only when the tests run as root; otherwise it must be
+	// rejected as untrusted.
 	list, valid := LoadRootList(path)
-	if valid || len(list) != 0 {
+	if os.Geteuid() == 0 {
+		if !valid || strings.Join(list, ",") != "zero-ssh,ok_app" {
+			t.Errorf("root-owned list rejected: valid=%v list=%v", valid, list)
+		}
+	} else if valid || len(list) != 0 {
 		t.Errorf("untrusted root list accepted: valid=%v list=%v", valid, list)
 	}
 	// Missing file is a valid empty list.
