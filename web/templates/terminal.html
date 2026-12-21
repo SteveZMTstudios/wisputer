@@ -1,0 +1,33 @@
+{{define "content"}}{{with .Data}}
+<div class="alert alert-warning" role="alert">
+  {{.T "浏览器终端以设备用户身份运行登录 shell，权限等同于 SSH。会话只接受已登录的浏览器（Cookie + CSRF + 同源检查）；不记录按键与输出。明文 HTTP 下请仅在受信局域网使用。" "This browser terminal runs a login shell as the device user with the same power as SSH. Only signed-in browsers are accepted (cookie + CSRF + same-origin check); keystrokes and output are not logged. Over plain HTTP use it only on a trusted LAN."}}
+</div>
+<div class="card">
+  <div class="card-header">
+    <ul class="nav nav-tabs card-header-tabs term-tabs" id="term-tabs" role="tablist"></ul>
+    <div class="card-actions btn-list">
+      <button type="button" class="btn btn-sm btn-primary" id="term-new">{{icon "plus"}} {{.T "新建终端" "New terminal"}}</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="term-close">{{.T "关闭当前" "Close current"}}</button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div id="terminal-page"
+         data-max="{{.Max}}"
+         data-s-name="{{.T "终端" "Terminal"}}"
+         data-s-exit="{{.T "会话已结束，退出码" "session ended, exit code"}}"
+         data-s-closed="{{.T "连接已断开" "connection closed"}}"
+         data-s-limit="{{.T "已达到并发终端上限" "terminal session limit reached"}}"
+         data-s-ready="{{.T "就绪" "ready"}}"
+         data-s-error="{{.T "终端连接出错" "terminal connection error"}}"
+         data-s-close="{{.T "关闭" "Close"}}"
+         data-s-noxterm="{{.T "xterm.js 未加载" "xterm.js did not load"}}"
+         data-s-disconnected="{{.T "已断开" "disconnected"}}">
+      <div id="term-container" class="term-wrap"></div>
+    </div>
+    <div class="small text-secondary mt-2">
+      <span id="term-status">{{.T "正在加载…" "loading…"}}</span>
+      · {{.T "快捷键：Ctrl+Shift+C 复制选区，Ctrl+Shift+V 粘贴（也可直接选中复制）" "Shortcuts: Ctrl+Shift+C copies the selection, Ctrl+Shift+V pastes (selection copy also works)"}}
+    </div>
+  </div>
+</div>
+{{end}}{{end}}

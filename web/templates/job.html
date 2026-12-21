@@ -1,0 +1,24 @@
+{{define "content"}}{{template "job_body" .Data}}{{end}}
+
+{{define "job_body"}}
+<div id="job-body" {{if eq .Job.State "running"}}hx-get="/jobs/{{.Job.ID}}/fragment" hx-trigger="every 1s" hx-target="#job-body" hx-swap="outerHTML"{{end}}>
+  <div class="card">
+    <div class="card-header">
+      <h3 class="card-title">
+        {{.Job.Title}}
+        {{if eq .Job.State "running"}}<span class="badge bg-blue-lt ms-2">{{.T "运行中" "running"}}</span>
+        {{else if eq .Job.State "done"}}<span class="badge bg-green-lt ms-2">{{.T "完成" "done"}}</span>
+        {{else}}<span class="badge bg-red-lt ms-2">{{.T "失败" "failed"}}</span>{{end}}
+      </h3>
+      <div class="card-actions"><a href="/packages" class="btn btn-sm btn-outline-secondary">{{icon "arrow-left"}} {{.T "返回软件包" "Back to packages"}}</a></div>
+    </div>
+    <div class="card-body">
+      <div class="small text-secondary mb-2">ID {{.Job.ID}} · {{.Job.Kind}} · {{.T "开始于" "started"}} {{.Job.Started.Format "2006-01-02 15:04:05"}}{{if .Job.Ended}} · {{.T "退出码" "exit code"}} {{.Job.ExitCode}}{{end}}</div>
+      {{if .Job.Error}}<div class="alert alert-danger" role="alert">{{.Job.Error}}</div>{{end}}
+      {{if eq .Job.State "running"}}<div class="mb-2"><div class="progress progress-sm"><div class="progress-bar progress-bar-indeterminate"></div></div><div class="small text-secondary mt-1">{{.T "任务在后台运行，页面每秒自动刷新；关闭页面不会中断 dpkg/apt。" "The job runs in the background and this page refreshes every second; closing the page does not interrupt dpkg/apt."}}</div></div>{{end}}
+      <pre class="log-pre mb-0">{{range .Job.Lines}}{{.}}
+{{end}}</pre>
+    </div>
+  </div>
+</div>
+{{end}}

@@ -1,0 +1,986 @@
+package tui
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/mattn/go-runewidth"
+
+	"wisputer/internal/gh0st"
+	"wisputer/internal/i18n"
+	"wisputer/internal/system"
+)
+
+// --- fake daemon -------------------------------------------------------------
+
+type fakeCall struct {
+	Path     string
+	Action   string
+	Password string
+}
+
+type fakeDaemon struct {
+	mu       sync.Mutex
+	calls    []fakeCall
+	password string
+}
+
+func (f *fakeDaemon) record(c fakeCall) {
+	f.mu.Lock()
+	f.calls = append(f.calls, c)
+	f.mu.Unlock()
+}
+
+func (f *fakeDaemon) lastCall() fakeCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) == 0 {
+		return fakeCall{}
+	}
+	return f.calls[len(f.calls)-1]
+}
+
+func writeData(w http.ResponseWriter, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": data})
+}
+
+func writeErr(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": map[string]any{"code": code, "message": message}})
+}
+
+func (f *fakeDaemon) authOrReject(w http.ResponseWriter, pw string) bool {
+	if pw == "" {
+		writeErr(w, http.StatusUnauthorized, "reauth_required", "device password required")
+		return false
+	}
+	if pw != f.password {
+		writeErr(w, http.StatusUnauthorized, "wrong_password", "wrong password")
+		return false
+	}
+	return true
+}
+
+func (f *fakeDaemon) fixtureSystem() apiSystem {
+	return apiSystem{
+		Hostname: "cardputer",
+		Version:  "0.1.0-test",
+		Overview: system.Overview{
+			System: system.SystemInfo{Hostname: "cardputer", OS: "Debian 13", Kernel: "6.18.0", Arch: "arm64", Gh0stVersion: "0.7.1", UptimeSec: 7300},
+			CPU:    system.CPUInfo{Cores: 2, UsagePercent: 12.5, Load1: 0.1, Load5: 0.2, Load15: 0.3},
+			Memory: system.MemInfo{TotalKB: 400000, UsedKB: 100000, UsedPercent: 25},
+			Disks:  []system.DiskUsage{{Mount: "/", Total: 8 << 30, Used: 2 << 30, Avail: 5 << 30, UsedPercent: 25}},
+			Network: system.NetworkInfo{DefaultDev: "wlan0", Gateway: "192.168.1.1",
+				Ifaces: []system.NetIface{{Name: "wlan0", Up: true, Addrs: []string{"192.168.1.148/24"}}}},
+			Services: []system.ServiceStatus{{Name: "gh0st.service", Active: "active"}},
+		},
+		Update:     gh0st.UpdateState{Outcome: "ok", Channel: "stable", Packages: []gh0st.UpdatePackage{{Name: "libc6", From: "2.40", To: "2.41"}}},
+		UpdateText: "2 updates", CtlAvailable: false, CtlPath: "/run/user/1000/gh0st-shell-ctl.sock",
+		Listen: "0.0.0.0:8080", Lang: "en", AdminEnabled: true,
+	}
+}
+
+func (f *fakeDaemon) fixtureApps() apiApps {
+	return apiApps{
+		CtlAvailable: true,
+		CtlPath:      "/run/user/1000/gh0st-shell-ctl.sock",
+		Snapshot: gh0st.Snapshot{
+			Apps: []gh0st.App{
+				{Stem: "store", File: "store.desktop", Ours: true, Name: "Store", Exec: "/usr/bin/gh0st-store", IconKind: "symbol", Permissions: []string{"nettools"}},
+				{Stem: "zero-weather", File: "zero-weather.desktop", Name: "Zero Weather", Exec: "/usr/share/APPLaunch/bin/zero-weather", Comment: "Forecast", BackgroundDeclared: true, IconKind: "png"},
+				{Stem: "zerodesk", File: "zerodesk.desktop", Name: "ZeroDesk", Exec: "/usr/share/APPLaunch/bin/zerodesk", Comment: "Remote desktop", Permissions: []string{"nettools", "network"}},
+				{Stem: "hidden-one", File: "hidden-one.desktop", Name: "Hidden", Exec: "/bin/true", NoDisplay: true},
+			},
+			States: map[string]gh0st.AppState{
+				"store":        {Isolation: "built_in", RootAccess: "ask", PinIndex: -1, Running: "stopped"},
+				"zero-weather": {Isolation: "sandboxed", Grants: gh0st.Grants{Network: true, Camera: true, Mic: true}, RootAccess: "ask", PinIndex: 0, Pinned: true, Running: "running", MemoryBytes: 2048, Background: true},
+				"zerodesk":     {Isolation: "sandboxed", Grants: gh0st.Grants{Network: true, Camera: true, Mic: true, Nettools: false}, RootAccess: "ask", PinIndex: -1, Folder: "Dev", Running: "paused", Background: false, PIDs: 3},
+				"hidden-one":   {Isolation: "sandboxed", RootAccess: "ask", PinIndex: -1, Running: "stopped"},
+			},
+			Pins:         []string{"zero-weather.desktop"},
+			InputMethods: false,
+		},
+	}
+}
+
+func (f *fakeDaemon) fixtureStore() apiStore {
+	return apiStore{
+		View: gh0st.StoreView{
+			Catalog: &gh0st.Catalog{Date: 1700000000, Expires: 1800000000, Apps: []gh0st.StoreApp{
+				{Package: "acidzero", Version: "1.2.0", Size: 1 << 20, Category: "Games", Flags: "service,network", Title: "Acid Zero", Summary: "A game", Author: "Alice", Licence: "MIT"},
+				{Package: "zerodesk", Version: "0.10.0", Size: 2 << 20, Category: "Tools", Title: "ZeroDesk", Summary: "Remote thing", Author: "Bob", Licence: "MIT"},
+			}},
+			About: map[string]gh0st.AboutApp{
+				"acidzero": {Description: "Line one\nLine two"},
+			},
+			State:     gh0st.StoreState{Refreshed: 1700000100, Outcome: "ok"},
+			Installed: map[string]string{"acidzero": "1.2.0", "zerodesk": "0.1.0"},
+			Updates:   []string{"zerodesk"},
+		},
+		Mirror:      "china",
+		OutcomeText: "ok",
+	}
+}
+
+func (f *fakeDaemon) fixturePackages() apiPackages {
+	return apiPackages{
+		TotalInstalled: 3,
+		Packages: []apiPackage{
+			{Name: "dpkg", Version: "1.22", Summary: "package manager", Protected: true, Reason: "system package", Removable: false},
+			{Name: "zerodesk", Version: "0.1.0", Summary: "remote tool", Removable: true},
+			{Name: "acidzero", Version: "1.2.0", Summary: "a game", Removable: true},
+		},
+		Update:     gh0st.UpdateState{Outcome: "ok", Channel: "stable", Grow: 4096, Packages: []gh0st.UpdatePackage{{Name: "libc6", From: "2.40", To: "2.41", Group: "system", Restart: "shell", Summary: "GNU C Library"}}},
+		UpdateText: "checked ok",
+	}
+}
+
+func (f *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	switch {
+	case r.Method == "GET" && path == "/api/system":
+		writeData(w, f.fixtureSystem())
+	case r.Method == "GET" && path == "/api/apps":
+		writeData(w, f.fixtureApps())
+	case r.Method == "GET" && path == "/api/store":
+		writeData(w, f.fixtureStore())
+	case r.Method == "GET" && path == "/api/packages":
+		writeData(w, f.fixturePackages())
+	case r.Method == "GET" && path == "/api/logs":
+		src := r.URL.Query().Get("source")
+		lines := []string{"gh0st user line 1", "gh0st user line 2"}
+		if src == "system" {
+			lines = []string{"system line 1"}
+		}
+		writeData(w, gh0st.LogBatch{Source: src, Lines: lines})
+	case r.Method == "POST":
+		var body map[string]any
+		if r.Body != nil {
+			_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body)
+		}
+		action, _ := body["action"].(string)
+		pw, _ := body["password"].(string)
+		f.record(fakeCall{Path: path, Action: action, Password: pw})
+		switch {
+		case path == "/api/apps/reload":
+			writeData(w, map[string]any{"message": "shell reloaded"})
+		case strings.HasPrefix(path, "/api/apps/") && strings.HasSuffix(path, "/action"):
+			if action == "isolation" || action == "nettools" || action == "root" {
+				if !f.authOrReject(w, pw) {
+					return
+				}
+			}
+			writeData(w, map[string]any{"message": ""})
+		case path == "/api/store/action":
+			if action == "install" || action == "remove" || action == "upgrade" {
+				if !f.authOrReject(w, pw) {
+					return
+				}
+			}
+			writeData(w, map[string]any{"message": ""})
+		case path == "/api/system/update/action":
+			if action == "install" {
+				if !f.authOrReject(w, pw) {
+					return
+				}
+			}
+			writeData(w, map[string]any{"message": ""})
+		case path == "/api/packages/remove":
+			if !f.authOrReject(w, pw) {
+				return
+			}
+			writeData(w, map[string]any{"message": ""})
+		default:
+			writeErr(w, http.StatusNotFound, "not_found", "unknown API")
+		}
+	default:
+		writeErr(w, http.StatusNotFound, "not_found", "unknown API")
+	}
+}
+
+type rewriteRT struct{ base *url.URL }
+
+func (rt rewriteRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	r2 := r.Clone(r.Context())
+	r2.URL.Scheme = rt.base.Scheme
+	r2.URL.Host = rt.base.Host
+	return http.DefaultTransport.RoundTrip(r2)
+}
+
+func testClient(t *testing.T, f *fakeDaemon) *Client {
+	t.Helper()
+	ts := httptest.NewServer(f)
+	t.Cleanup(ts.Close)
+	base, err := url.Parse(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Client{hc: &http.Client{Transport: rewriteRT{base}, Timeout: 5 * time.Second}}
+}
+
+func newTestModel(t *testing.T, lang i18n.Lang, compact bool, f *fakeDaemon) *Model {
+	t.Helper()
+	f.password = "pass4"
+	m := NewModel(testClient(t, f), lang, compact)
+	m.Update(tea.WindowSizeMsg{Width: 53, Height: 14})
+	return m
+}
+
+// --- driving helpers ---------------------------------------------------------
+
+func keyMsg(k string) tea.KeyMsg {
+	switch k {
+	case "up":
+		return tea.KeyMsg{Type: tea.KeyUp}
+	case "down":
+		return tea.KeyMsg{Type: tea.KeyDown}
+	case "left":
+		return tea.KeyMsg{Type: tea.KeyLeft}
+	case "right":
+		return tea.KeyMsg{Type: tea.KeyRight}
+	case "enter":
+		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "esc":
+		return tea.KeyMsg{Type: tea.KeyEsc}
+	case "backspace":
+		return tea.KeyMsg{Type: tea.KeyBackspace}
+	case "pgup":
+		return tea.KeyMsg{Type: tea.KeyPgUp}
+	case "pgdown":
+		return tea.KeyMsg{Type: tea.KeyPgDown}
+	case "ctrl+c":
+		return tea.KeyMsg{Type: tea.KeyCtrlC}
+	default:
+		return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+	}
+}
+
+// execCmd runs cmd and returns the message, without waiting for timed commands
+// (ticks are only used for flash expiry).
+func execCmd(cmd tea.Cmd) tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	ch := make(chan tea.Msg, 1)
+	go func() { ch <- cmd() }()
+	select {
+	case msg := <-ch:
+		return msg
+	case <-time.After(400 * time.Millisecond):
+		return nil
+	}
+}
+
+// drain runs cmd and feeds every resulting message back into the model,
+// including messages of tea.BatchMsg. Depth is bounded.
+func drain(t *testing.T, m *Model, cmd tea.Cmd) {
+	t.Helper()
+	drainDepth(t, m, cmd, 0)
+}
+
+func drainDepth(t *testing.T, m *Model, cmd tea.Cmd, depth int) {
+	t.Helper()
+	if cmd == nil || depth > 6 {
+		return
+	}
+	msg := execCmd(cmd)
+	if msg == nil {
+		return
+	}
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
+			drainDepth(t, m, c, depth+1)
+		}
+		return
+	}
+	switch msg.(type) {
+	case tea.QuitMsg, clearFlashMsg:
+		return
+	}
+	_, next := m.Update(msg)
+	drainDepth(t, m, next, depth+1)
+}
+
+// press sends a key and drains the returned command.
+func press(t *testing.T, m *Model, k string) {
+	t.Helper()
+	_, cmd := m.Update(keyMsg(k))
+	drain(t, m, cmd)
+}
+
+func typeText(t *testing.T, m *Model, text string) {
+	t.Helper()
+	for _, r := range text {
+		press(t, m, string(r))
+	}
+}
+
+var ansiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+
+func plain(view string) string { return ansiRe.ReplaceAllString(view, "") }
+
+func viewLines(t *testing.T, m *Model) []string {
+	t.Helper()
+	v := m.View()
+	if v == "" {
+		t.Fatal("empty view")
+	}
+	return strings.Split(v, "\n")
+}
+
+func checkViewShape(t *testing.T, m *Model) {
+	t.Helper()
+	lines := viewLines(t, m)
+	if len(lines) != m.layoutH {
+		t.Errorf("view has %d lines, layoutH = %d", len(lines), m.layoutH)
+	}
+	for i, l := range lines {
+		pl := plain(l)
+		if w := runewidth.StringWidth(pl); w > m.layoutW {
+			t.Errorf("line %d width %d > layoutW %d: %q", i, w, m.layoutW, pl)
+		}
+	}
+}
+
+// --- layout & primitives -----------------------------------------------------
+
+func TestComputeLayoutCompactAndWide(t *testing.T) {
+	m := NewModel(nil, i18n.EN, true)
+	m.Update(tea.WindowSizeMsg{Width: 53, Height: 14})
+	if m.layoutW != 53 || m.layoutH != 14 {
+		t.Errorf("53x14 compact = %dx%d", m.layoutW, m.layoutH)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 45, Height: 10})
+	if m.layoutW != 45 || m.layoutH != 10 {
+		t.Errorf("45x10 compact = %dx%d", m.layoutW, m.layoutH)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if m.layoutW != 53 || m.layoutH != 12 {
+		t.Errorf("80x24 compact should fit the 320x144 panel at 6x12 cells, got %dx%d", m.layoutW, m.layoutH)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 210, Height: 50})
+	if m.layoutW > 53 || m.layoutH > 14 {
+		t.Errorf("large compact = %dx%d, want capped at 53x14", m.layoutW, m.layoutH)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 10, Height: 2})
+	if m.layoutW != 20 || m.layoutH != 6 {
+		t.Errorf("tiny compact = %dx%d, want 20x6 minimum", m.layoutW, m.layoutH)
+	}
+	wide := NewModel(nil, i18n.EN, false)
+	wide.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if wide.layoutW != 100 || wide.layoutH != 30 {
+		t.Errorf("wide 100x30 = %dx%d", wide.layoutW, wide.layoutH)
+	}
+	wide.Update(tea.WindowSizeMsg{Width: 200, Height: 30})
+	if wide.layoutW != 120 {
+		t.Errorf("wide 200 columns should cap at 120, got %d", wide.layoutW)
+	}
+	wide.Update(tea.WindowSizeMsg{Width: 5, Height: 1})
+	if wide.layoutW != 20 || wide.layoutH != 6 {
+		t.Errorf("tiny wide = %dx%d, want 20x6 minimum", wide.layoutW, wide.layoutH)
+	}
+}
+
+func TestTextHelpers(t *testing.T) {
+	if got := clip("hello world", 8); got != "hello w~" {
+		t.Errorf("clip = %q", got)
+	}
+	if got := clip("short", 8); got != "short" {
+		t.Errorf("clip passthrough = %q", got)
+	}
+	if got := pad("ab", 4, true); got != "  ab" {
+		t.Errorf("right pad = %q", got)
+	}
+	if got := pad("abcdef", 4, false); got != "abc~" {
+		t.Errorf("pad clips = %q", got)
+	}
+	// East Asian wide runes count as two cells.
+	if w := textWidth("中文"); w != 4 {
+		t.Errorf("textWidth(中文) = %d", w)
+	}
+	if got := clip("中文中文", 5); got != "中文~" {
+		t.Errorf("clip wide = %q", got)
+	}
+	lines := wrapText("one two three four", 8)
+	for _, l := range lines {
+		if textWidth(l) > 8 {
+			t.Errorf("wrap line too wide: %q", l)
+		}
+	}
+	if strings.Join(lines, " ") != "one two three four" {
+		t.Errorf("wrap changed words: %q", lines)
+	}
+	if got := humanBytes(int64(1536)); got != "1.5 KB" {
+		t.Errorf("humanBytes(1536) = %q", got)
+	}
+	if got := humanBytes(uint64(5 << 30)); got != "5.0 GB" {
+		t.Errorf("humanBytes(5GiB) = %q", got)
+	}
+	if got := humanBytes(2 << 20); got != "2.0 MB" {
+		t.Errorf("humanBytes(int 2MiB) = %q", got)
+	}
+	if sgr(style{fg: cGrey, bg: bgSel}) != "\x1b[0;37;44m" {
+		t.Errorf("grey on selection should use white (37): %q", sgr(style{fg: cGrey, bg: bgSel}))
+	}
+	if sgr(style{fg: cGreen, bg: cNone, bold: true}) != "\x1b[0;1;92m" {
+		t.Errorf("green bold SGR = %q", sgr(style{fg: cGreen, bg: cNone, bold: true}))
+	}
+}
+
+func TestChipBarPickAlternativesAndPositions(t *testing.T) {
+	row := chipBar(53, []chip{
+		{slot: 0, label: "← Back|Back|←", style: "main"},
+		{slot: 1, label: "VeryLongLabel|Short|S", style: "danger"},
+		{slot: 2, label: "OffChip", style: "off"},
+	})
+	pl := plain(row.render(53))
+	if !strings.Contains(pl, "Back") || !strings.Contains(pl, "Short") || !strings.Contains(pl, "OffChip") {
+		t.Errorf("chip bar did not choose fitting forms: %q", pl)
+	}
+	if strings.Contains(pl, "VeryLongLabel") {
+		t.Errorf("chip bar used a label that does not fit: %q", pl)
+	}
+	// Never writes the last column.
+	if len([]rune(pl)) > 52 {
+		t.Errorf("chip bar wrote last column: %q", pl)
+	}
+	// Narrow width shrinks and falls back to later alternatives.
+	narrow := plain(chipBar(20, []chip{{slot: 0, label: "← Back|Back|←", style: "main"}}).render(20))
+	if !strings.Contains(narrow, "←") || strings.Contains(narrow, "Back") {
+		t.Errorf("narrow chip bar should fall back to the shortest form: %q", narrow)
+	}
+}
+
+// --- navigation & key flow ---------------------------------------------------
+
+func TestRootNavigationAndLanguageToggle(t *testing.T) {
+	f := &fakeDaemon{}
+	m := newTestModel(t, i18n.EN, true, f)
+	checkViewShape(t, m)
+	rootViewText := plain(m.View())
+	for _, want := range []string{"wisputer", "Dashboard", "Apps", "M5 Store", "Packages", "Logs", "About", "Open"} {
+		if !strings.Contains(rootViewText, want) {
+			t.Errorf("root view missing %q:\n%s", want, rootViewText)
+		}
+	}
+	// 5 = Open from the root action bar; fetches the dashboard.
+	press(t, m, "5")
+	if len(m.stack) != 2 {
+		t.Fatalf("stack depth after open = %d", len(m.stack))
+	}
+	if _, ok := m.top().(*overviewView); !ok {
+		t.Fatalf("top = %T, want overviewView", m.top())
+	}
+	text := plain(m.View())
+	for _, want := range []string{"cardputer", "Debian 13", "12.5%", "192.168.1.148/24", "Back"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("overview missing %q:\n%s", want, text)
+		}
+	}
+	checkViewShape(t, m)
+	// 4 = Back to the root.
+	press(t, m, "4")
+	if len(m.stack) != 1 {
+		t.Fatalf("stack depth after back = %d", len(m.stack))
+	}
+	// Language toggle L switches to Chinese immediately.
+	press(t, m, "L")
+	zh := plain(m.View())
+	if !strings.Contains(zh, "仪表盘") || !strings.Contains(zh, "主菜单") {
+		t.Errorf("L did not switch to Chinese:\n%s", zh)
+	}
+	if m.lang != i18n.ZH {
+		t.Errorf("lang = %q", m.lang)
+	}
+	press(t, m, "L")
+	if m.lang != i18n.EN {
+		t.Errorf("lang after second L = %q", m.lang)
+	}
+	// 8 opens the root menu; Esc closes it.
+	press(t, m, "8")
+	if _, ok := m.top().(*menuView); !ok {
+		t.Fatalf("expected menuView, top=%T", m.top())
+	}
+	if text := plain(m.View()); !strings.Contains(text, "Switch language") || !strings.Contains(text, "Quit") {
+		t.Errorf("root menu missing entries:\n%s", text)
+	}
+	press(t, m, "esc")
+	if len(m.stack) != 1 {
+		t.Fatalf("esc did not close menu: depth=%d", len(m.stack))
+	}
+	// Help opens with ? and closes with 4.
+	press(t, m, "?")
+	if _, ok := m.top().(*helpView); !ok {
+		t.Fatalf("? did not open help, top=%T", m.top())
+	}
+	press(t, m, "4")
+	if len(m.stack) != 1 {
+		t.Fatalf("4 did not close help: depth=%d", len(m.stack))
+	}
+	// q on the root quits.
+	_, cmd := m.Update(keyMsg("q"))
+	if msg := execCmd(cmd); msg != (tea.QuitMsg{}) && cmd == nil {
+		t.Errorf("q on root did not return quit command: %v", msg)
+	}
+	if !m.quitting {
+		t.Error("q on root did not set quitting")
+	}
+}
+
+func TestAppsListFilterAndDetailFlow(t *testing.T) {
+	f := &fakeDaemon{}
+	m := newTestModel(t, i18n.EN, true, f)
+	press(t, m, "5") // open dashboard? first select Apps via root navigation.
+	press(t, m, "4")
+	// Root order: Dashboard, Apps, ... select Apps with down + open.
+	press(t, m, "down")
+	press(t, m, "enter")
+	if _, ok := m.top().(*appsView); !ok {
+		t.Fatalf("top = %T, want appsView", m.top())
+	}
+	text := plain(m.View())
+	for _, want := range []string{"ZeroDesk", "Zero Weather", "Store", "paused", "running", "pinned", "built-in"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("apps list missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Hidden") {
+		t.Errorf("NoDisplay app should be hidden from the list")
+	}
+	// F/X move like arrows: first item selected, X moves to the second.
+	press(t, m, "X")
+	if v := m.top().(*appsView); v.sel != 1 {
+		t.Errorf("X did not move selection: sel=%d", v.sel)
+	}
+	press(t, m, "F")
+	if v := m.top().(*appsView); v.sel != 0 {
+		t.Errorf("F did not move selection: sel=%d", v.sel)
+	}
+	// "/" filter: typing digits and letters, Enter finishes and keeps filter.
+	press(t, m, "/")
+	if !m.top().Typing() {
+		t.Fatal("filter did not enter typing state")
+	}
+	typeText(t, m, "wea")
+	text = plain(m.View())
+	if !strings.Contains(text, "Zero Weather") || strings.Contains(text, "ZeroDesk") {
+		t.Errorf("filter did not narrow the list:\n%s", text)
+	}
+	if strings.Contains(text, "Back") || strings.Contains(text, "Open") {
+		t.Errorf("chip bar should be hidden while typing:\n%s", text)
+	}
+	// While typing, digits are characters not soft keys.
+	typeText(t, m, "4")
+	if got := m.top().(*appsView).filter.text; got != "wea4" {
+		t.Errorf("digit while typing = %q, want wea4", got)
+	}
+	press(t, m, "backspace")
+	press(t, m, "enter")
+	if m.top().Typing() {
+		t.Error("Enter did not finish filter editing")
+	}
+	if got := m.top().(*appsView).filter.text; got != "wea" {
+		t.Errorf("filter text after Enter = %q", got)
+	}
+	// Back clears filter first (stays on Apps), then goes to root.
+	press(t, m, "4")
+	if len(m.stack) != 2 || m.top().(*appsView).filter.text != "" {
+		t.Errorf("4 should clear filter and stay on Apps")
+	}
+	press(t, m, "4")
+	if len(m.stack) != 1 {
+		t.Errorf("second 4 should return to root")
+	}
+	// Reopen Apps (the root selection stays on Apps) and go to Zero Weather
+	// details (second visible app).
+	press(t, m, "enter")
+	press(t, m, "down")
+	if v := m.top().(*appsView); v.sel != 1 {
+		t.Fatalf("sel = %d", v.sel)
+	}
+	press(t, m, "enter")
+	detail, ok := m.top().(*appDetailView)
+	if !ok || detail.stem != "zero-weather" {
+		t.Fatalf("detail top = %T stem=%v", m.top(), detail)
+	}
+	text = plain(m.View())
+	for _, want := range []string{"zero-weather.desktop", "Zero Weather", "sandboxed", "Network", "Camera", "Microphone", "Pinned", "running"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("detail missing %q:\n%s", want, text)
+		}
+	}
+	// The folder field accepts input through the input overlay (d, because
+	// f/x are the list up/down keys).
+	press(t, m, "d")
+	if _, ok := m.top().(*inputView); !ok {
+		t.Fatalf("d did not open folder input, top=%T", m.top())
+	}
+	typeText(t, m, "Tools")
+	press(t, m, "enter")
+	if _, ok := m.top().(*appDetailView); !ok {
+		t.Fatalf("folder submit did not return to detail, top=%T", m.top())
+	}
+	if call := f.lastCall(); call.Action != "folder" || call.Path != "/api/apps/zero-weather/action" {
+		t.Errorf("folder call = %+v", call)
+	}
+}
+
+func TestIsolationPasswordFlow(t *testing.T) {
+	f := &fakeDaemon{password: "pass4"}
+	f.password = "pass4"
+	m := newTestModel(t, i18n.EN, true, f)
+	// Go to Apps, open ZeroDesk (third visible app) details.
+	press(t, m, "down")
+	press(t, m, "enter")
+	press(t, m, "down")
+	press(t, m, "down")
+	press(t, m, "enter")
+	detail, ok := m.top().(*appDetailView)
+	if !ok || detail.stem != "zerodesk" {
+		t.Fatalf("top=%T, want zerodesk detail", m.top())
+	}
+	// "i" toggles isolation; for a sandboxed app this asks for confirmation.
+	press(t, m, "i")
+	confirm, ok := m.top().(*confirmView)
+	if !ok {
+		t.Fatalf("expected confirmView, top=%T", m.top())
+	}
+	text := plain(m.View())
+	if !strings.Contains(text, "Turn isolation off?") || !strings.Contains(text, "No") || !strings.Contains(text, "Yes") {
+		t.Errorf("confirm view missing text/actions:\n%s", text)
+	}
+	// 5 = No cancels without calling the daemon.
+	press(t, m, "5")
+	if len(f.calls) != 0 {
+		t.Fatalf("cancel called the daemon: %+v", f.calls)
+	}
+	if _, ok := m.top().(*appDetailView); !ok {
+		t.Fatalf("No did not return to detail: %T", m.top())
+	}
+	_ = confirm
+	// Again, this time 7 = Yes.
+	press(t, m, "i")
+	press(t, m, "7")
+	pv, ok := m.top().(*passwordView)
+	if !ok {
+		t.Fatalf("expected passwordView after reauth, top=%T", m.top())
+	}
+	if len(pv.value) != 0 {
+		t.Errorf("password buffer not empty at start")
+	}
+	// Wrong password first.
+	typeText(t, m, "wrong")
+	view := plain(m.View())
+	if strings.Contains(view, "wrong") || strings.Contains(view, "wrong*") {
+		t.Errorf("password echoed in clear:\n%s", view)
+	}
+	if !strings.Contains(view, "*****") {
+		t.Errorf("password should be masked:\n%s", view)
+	}
+	if strings.Contains(view, "Back") || strings.Contains(view, "Open") {
+		t.Errorf("chip bar visible while typing password:\n%s", view)
+	}
+	press(t, m, "enter")
+	pv2, ok := m.top().(*passwordView)
+	if !ok {
+		t.Fatalf("expected passwordView after wrong password, top=%T", m.top())
+	}
+	if pv2.errMsg == "" || !strings.Contains(plain(m.View()), "Wrong device password") {
+		t.Errorf("wrong password error not shown:\n%s", plain(m.View()))
+	}
+	if len(pv2.value) != 0 {
+		t.Errorf("password buffer retained after failure")
+	}
+	// Correct password: digits typed while in the password field must be
+	// treated as characters.
+	typeText(t, m, "pass4")
+	press(t, m, "enter")
+	if _, ok := m.top().(*appDetailView); !ok {
+		t.Fatalf("after success top = %T, want detail", m.top())
+	}
+	last := f.lastCall()
+	if last.Action != "isolation" || last.Password != "pass4" || !strings.Contains(last.Path, "/api/apps/zerodesk/action") {
+		t.Errorf("helper call = %+v", last)
+	}
+	// Successful action shows a flash on the title row and refreshes.
+	if !strings.Contains(plain(m.View()), "Done") {
+		t.Errorf("no completion flash after action:\n%s", plain(m.View()))
+	}
+	checkViewShape(t, m)
+}
+
+func TestConfirmKeysAndMenuDirectShortcut(t *testing.T) {
+	f := &fakeDaemon{}
+	m := newTestModel(t, i18n.EN, true, f)
+	press(t, m, "down")
+	press(t, m, "enter") // apps
+	press(t, m, "8")     // menu
+	menu, ok := m.top().(*menuView)
+	if !ok {
+		t.Fatalf("top = %T, want menu", m.top())
+	}
+	text := plain(m.View())
+	for _, want := range []string{"Details", "Open / focus", "Pin / unpin", "Reload shell config", "Back"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("apps menu missing %q:\n%s", want, text)
+		}
+	}
+	_ = menu
+	// Esc closes the menu without running anything.
+	press(t, m, "esc")
+	if _, ok := m.top().(*appsView); !ok {
+		t.Fatalf("top = %T, want appsView", m.top())
+	}
+	// y confirms a synthetic confirm view, n cancels.
+	ran := false
+	confirm := newConfirmView("Q?", "Proceed?", func(m *Model) tea.Cmd { ran = true; return nil })
+	m.push(confirm)
+	press(t, m, "n")
+	if ran || len(m.stack) != 2 {
+		t.Errorf("n should cancel: ran=%v depth=%d", ran, len(m.stack))
+	}
+	m.push(newConfirmView("Q?", "Proceed?", func(m *Model) tea.Cmd { ran = true; return nil }))
+	press(t, m, "y")
+	if !ran || len(m.stack) != 2 {
+		t.Errorf("y should confirm: ran=%v depth=%d", ran, len(m.stack))
+	}
+}
+
+func TestStoreDetailAndRemoveConfirm(t *testing.T) {
+	f := &fakeDaemon{password: "pass4"}
+	m := newTestModel(t, i18n.EN, true, f)
+	// Root: Store is the third item.
+	press(t, m, "down")
+	press(t, m, "down")
+	press(t, m, "enter")
+	if _, ok := m.top().(*storeView); !ok {
+		t.Fatalf("top = %T, want storeView", m.top())
+	}
+	text := plain(m.View())
+	for _, want := range []string{"Acid Zero", "ZeroDesk", "update", "installed", "1.2.0", "0.10.0", "china"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("store view missing %q:\n%s", want, text)
+		}
+	}
+	// Move to zerodesk (has an update) and open details.
+	press(t, m, "down")
+	press(t, m, "enter")
+	detail, ok := m.top().(*storeDetailView)
+	if !ok || detail.pkg != "zerodesk" {
+		t.Fatalf("top = %T, want store detail for zerodesk", m.top())
+	}
+	text = plain(m.View())
+	for _, want := range []string{"zerodesk", "0.10.0", "Tools", "Bob", "installed 0.1.0", "update available"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("store detail missing %q:\n%s", want, text)
+		}
+	}
+	// 6 = Remove opens the confirmation; 5 = No aborts with no daemon call.
+	press(t, m, "6")
+	if _, ok := m.top().(*confirmView); !ok {
+		t.Fatalf("remove did not open confirm: %T", m.top())
+	}
+	press(t, m, "5")
+	if len(f.calls) != 0 {
+		t.Errorf("cancelled remove called daemon: %+v", f.calls)
+	}
+	// Filter on the store list.
+	press(t, m, "4")
+	if _, ok := m.top().(*storeView); !ok {
+		t.Fatalf("back from store detail: %T", m.top())
+	}
+	press(t, m, "/")
+	typeText(t, m, "acid")
+	text = plain(m.View())
+	if !strings.Contains(text, "Acid Zero") || strings.Contains(text, "ZeroDesk") {
+		t.Errorf("store filter wrong:\n%s", text)
+	}
+	if !strings.Contains(text, "match") {
+		t.Errorf("store filter bar missing match count:\n%s", text)
+	}
+	press(t, m, "enter")
+	press(t, m, "4") // clears filter
+}
+
+func TestPackagesLogsAndSystemUpdateFlow(t *testing.T) {
+	f := &fakeDaemon{password: "pass4"}
+	m := newTestModel(t, i18n.EN, true, f)
+	// Root: Packages is the fourth item.
+	press(t, m, "down")
+	press(t, m, "down")
+	press(t, m, "down")
+	press(t, m, "enter")
+	pk, ok := m.top().(*packagesView)
+	if !ok {
+		t.Fatalf("top = %T, want packagesView", m.top())
+	}
+	text := plain(m.View())
+	for _, want := range []string{"dpkg", "protected", "zerodesk", "acidzero", "1.22", "System updates"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("packages view missing %q:\n%s", want, text)
+		}
+	}
+	// First row is dpkg (protected): 5 is disabled and does nothing.
+	press(t, m, "5")
+	if len(m.stack) != 2 {
+		t.Errorf("protected remove should not open a confirm: depth=%d", len(m.stack))
+	}
+	// Select zerodesk and press 5: confirmation, then 7 = Yes, then password.
+	press(t, m, "down")
+	press(t, m, "5")
+	if _, ok := m.top().(*confirmView); !ok {
+		t.Fatalf("remove did not confirm: %T", m.top())
+	}
+	press(t, m, "7")
+	if _, ok := m.top().(*passwordView); !ok {
+		t.Fatalf("remove did not ask for password: %T", m.top())
+	}
+	typeText(t, m, "pass4")
+	press(t, m, "enter")
+	if _, ok := m.top().(*packagesView); !ok {
+		// The model pops the password view before the action result; a failed
+		// action would leave a notice view on top.
+		t.Fatalf("remove flow top = %T, want packagesView", m.top())
+	}
+	call := f.lastCall()
+	if call.Path != "/api/packages/remove" || call.Action != "" || call.Password != "pass4" {
+		t.Errorf("remove call = %+v", call)
+	}
+	_ = pk
+	// "u" switches to the update list view.
+	press(t, m, "u")
+	text = plain(m.View())
+	if !strings.Contains(text, "libc6") || !strings.Contains(text, "2.40") || !strings.Contains(text, "2.41") {
+		t.Errorf("update list missing packages:\n%s", text)
+	}
+	// 7 = Install in the update view asks for the password via confirm.
+	press(t, m, "7")
+	if _, ok := m.top().(*confirmView); !ok {
+		t.Fatalf("install updates did not confirm: %T", m.top())
+	}
+	press(t, m, "7")
+	if _, ok := m.top().(*passwordView); !ok {
+		t.Fatalf("install updates did not ask for password: %T", m.top())
+	}
+	typeText(t, m, "pass4")
+	press(t, m, "enter")
+	if call := f.lastCall(); call.Path != "/api/system/update/action" || call.Action != "install" || call.Password != "pass4" {
+		t.Errorf("update install call = %+v", call)
+	}
+	// TestViewShapeAcrossSizes and this test rely on back semantics: 4 leaves
+	// the update sub-view, then leaves the packages page (root selection is
+	// still Packages).
+	press(t, m, "4")
+	if v, ok := m.top().(*packagesView); !ok || v.showUpdates {
+		t.Errorf("4 should leave update sub-view, top=%T", m.top())
+	}
+	press(t, m, "4")
+	if len(m.stack) != 1 {
+		t.Errorf("expected root, depth=%d", len(m.stack))
+	}
+	// Logs is the fifth root item (Packages is currently selected).
+	press(t, m, "down")
+	press(t, m, "enter")
+	if _, ok := m.top().(*logsView); !ok {
+		t.Fatalf("top = %T, want logsView", m.top())
+	}
+	text = plain(m.View())
+	if !strings.Contains(text, "gh0st user line 1") {
+		t.Errorf("logs view missing lines:\n%s", text)
+	}
+	// 6 switches to the system journal.
+	press(t, m, "6")
+	if text = plain(m.View()); !strings.Contains(text, "system line 1") {
+		t.Errorf("system logs not loaded:\n%s", text)
+	}
+	if v := m.top().(*logsView); v.source != "system" {
+		t.Errorf("source = %q", v.source)
+	}
+}
+
+func TestAboutAndEnglishHasNoUntranslatedChinese(t *testing.T) {
+	f := &fakeDaemon{}
+	m := newTestModel(t, i18n.EN, true, f)
+	// About is the last root item.
+	for i := 0; i < 5; i++ {
+		press(t, m, "down")
+	}
+	press(t, m, "enter")
+	if _, ok := m.top().(*aboutView); !ok {
+		t.Fatalf("top = %T, want aboutView", m.top())
+	}
+	text := plain(m.View())
+	for _, want := range []string{"About wisputer", "0.1.0-test", "cardputer", "0.0.0.0:8080", "Admin password", "configured", "Language", "English"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("about missing %q:\n%s", want, text)
+		}
+	}
+	// Check every main page in English for accidental untranslated Chinese.
+	views := func() []view {
+		return []view{newOverviewView(), newAppsView(), newAppDetailView("zerodesk"), newStoreView(), newStoreDetailView("zerodesk", "china"), newPackagesView(), newLogsView(), newAboutView(), newHelpView()}
+	}
+	for _, v := range views() {
+		mm := newTestModel(t, i18n.EN, true, f)
+		mm.stack = []view{v}
+		drain(t, mm, v.Init(mm))
+		rendered := plain(mm.View())
+		// The language menu entry legitimately names both languages.
+		rendered = strings.ReplaceAll(rendered, "中文/English", "")
+		for _, r := range rendered {
+			if r >= 0x4e00 && r <= 0x9fff {
+				t.Errorf("%T English view contains Chinese text:\n%s", v, plain(mm.View()))
+				break
+			}
+		}
+		checkViewShape(t, mm)
+	}
+	// Every page renders in Chinese too.
+	zh := newTestModel(t, i18n.ZH, true, f)
+	zh.stack = []view{newAppsView()}
+	drain(t, zh, zh.top().Init(zh))
+	zt := plain(zh.View())
+	for _, want := range []string{"打开", "停止", "置顶", "应用"} {
+		if !strings.Contains(zt, want) {
+			t.Errorf("Chinese apps view missing %q:\n%s", want, zt)
+		}
+	}
+}
+
+func TestViewShapeAcrossSizes(t *testing.T) {
+	f := &fakeDaemon{}
+	for _, compact := range []bool{true, false} {
+		for _, sz := range [][2]int{{53, 14}, {45, 10}, {80, 24}, {20, 6}} {
+			m := NewModel(testClient(t, f), i18n.EN, compact)
+			m.Update(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+			checkViewShape(t, m)
+			// Open apps and a detail page under each size.
+			press(t, m, "down")
+			press(t, m, "enter")
+			checkViewShape(t, m)
+			press(t, m, "enter")
+			checkViewShape(t, m)
+		}
+	}
+}
+
+func TestDetectLangEnv(t *testing.T) {
+	t.Setenv("WISPUTER_LANG", "en-US")
+	if got := DetectLang(); got != i18n.EN {
+		t.Errorf("WISPUTER_LANG en = %q", got)
+	}
+	t.Setenv("WISPUTER_LANG", "zh_CN.UTF-8")
+	if got := DetectLang(); got != i18n.ZH {
+		t.Errorf("WISPUTER_LANG zh = %q", got)
+	}
+}

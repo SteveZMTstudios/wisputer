@@ -1,0 +1,26 @@
+/* Structural fixes only; all visual design comes from Tabler. */
+html, body { height: 100%; }
+.navbar-vertical .navbar-brand-image { height: 2rem; }
+.log-pre {
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: .8125rem;
+  line-height: 1.45;
+}
+.term-wrap {
+  height: 68vh;
+  min-height: 360px;
+  background: #1e1e1e;
+  padding: 6px;
+  border-radius: 4px;
+}
+.term-wrap .xterm { height: 100%; }
+.term-tabs .nav-link { cursor: pointer; }
+.app-icon { width: 28px; height: 28px; object-fit: contain; }
+.metric-big { font-size: 1.5rem; font-weight: 600; line-height: 1.2; }
+.kv-label { color: var(--tblr-secondary-color); }
+.small-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .75rem; }
+.htmx-request .spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

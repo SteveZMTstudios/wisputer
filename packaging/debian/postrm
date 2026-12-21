@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+systemctl daemon-reload >/dev/null 2>&1 || true
+
+if [ "$1" = "purge" ]; then
+    # Only remove wisputer's own configuration and state. User settings
+    # (settings.json, config.json, pinned), /etc/gh0st/*, Store state, apt
+    # sources and other packages (including ZeroDesk) are never touched.
+    rm -rf /etc/wisputer /var/lib/wisputer
+    rm -rf /run/user/1000/wisputer
+fi
+exit 0

@@ -1,0 +1,116 @@
+{{define "base"}}<!doctype html>
+<html lang="{{if eq .Lang "zh"}}zh-CN{{else}}en{{end}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="csrf-token" content="{{.CSRF}}">
+  <meta name="color-scheme" content="light dark">
+  <title>{{.Title}} · wisputer</title>
+  <link rel="stylesheet" href="/static/vendor/tabler/tabler.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
+  <script src="/static/vendor/htmx/htmx.min.js" defer></script>
+  <script src="/static/vendor/xterm/xterm.js" defer></script>
+  <script src="/static/vendor/xterm/addon-fit.js" defer></script>
+  <script src="/static/vendor/xterm/addon-web-links.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<div class="page">
+  <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">
+    <div class="container-fluid">
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#sidebar-menu" aria-controls="sidebar-menu" aria-expanded="false" aria-label="{{.T "切换导航" "Toggle navigation"}}">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <h1 class="navbar-brand navbar-brand-autodark">
+        <a href="/" class="text-decoration-none text-white d-flex align-items-center gap-2">
+          {{icon "device-desktop"}} <span>wisputer</span>
+        </a>
+      </h1>
+      <div class="collapse navbar-collapse" id="sidebar-menu">
+        <ul class="navbar-nav pt-lg-3">
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "dashboard"}} active{{end}}" href="/">{{icon "home"}}<span class="nav-link-title">{{.T "仪表盘" "Dashboard"}}</span></a></li>
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "apps"}} active{{end}}" href="/apps">{{icon "apps"}}<span class="nav-link-title">{{.T "应用" "Apps"}}</span></a></li>
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "store"}} active{{end}}" href="/store">{{icon "shopping-bag"}}<span class="nav-link-title">{{.T "M5 Store" "M5 Store"}}</span></a></li>
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "packages"}} active{{end}}" href="/packages">{{icon "package"}}<span class="nav-link-title">{{.T "软件包与更新" "Packages & Updates"}}</span></a></li>
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "logs"}} active{{end}}" href="/logs">{{icon "file-text"}}<span class="nav-link-title">{{.T "日志" "Logs"}}</span></a></li>
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "terminal"}} active{{end}}" href="/terminal">{{icon "terminal-2"}}<span class="nav-link-title">{{.T "终端" "Terminal"}}</span></a></li>
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "settings"}} active{{end}}" href="/settings">{{icon "settings"}}<span class="nav-link-title">{{.T "设置与关于" "Settings & About"}}</span></a></li>
+        </ul>
+        <div class="mt-auto pt-3 small text-secondary px-2">
+          <div class="text-truncate" title="{{.Hostname}}">{{.Hostname}}</div>
+          <div>wisputer {{.Version}}</div>
+          <div class="mt-2 d-flex gap-2">
+            <a class="text-secondary text-decoration-none{{if eq .Lang "zh"}} text-white fw-bold{{end}}" href="/lang/zh?next={{.Path}}">中文</a>
+            <a class="text-secondary text-decoration-none{{if eq .Lang "en"}} text-white fw-bold{{end}}" href="/lang/en?next={{.Path}}">EN</a>
+          </div>
+          <form method="post" action="/logout" class="mt-2">
+            <input type="hidden" name="_csrf" value="{{.CSRF}}">
+            <button class="btn btn-sm btn-outline-light w-100" type="submit">{{icon "logout"}} {{.T "退出登录" "Sign out"}}</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <div class="page-wrapper">
+    <header class="navbar navbar-expand-md d-print-none">
+      <div class="container-xl">
+        <div class="navbar-nav flex-row order-md-last align-items-center gap-2">
+          {{if .HTTPS}}<span class="badge bg-green-lt">HTTPS</span>{{else}}<span class="badge bg-orange-lt" title="{{.T "密码与 Cookie 在局域网内以明文传输" "Password and cookies travel unencrypted on the LAN"}}">{{.T "HTTP 明文" "plain HTTP"}}</span>{{end}}
+          <span class="badge bg-azure-lt">{{icon "lock"}} {{.Session.Kind}}</span>
+        </div>
+        <div class="page-pretitle">{{.Hostname}}</div>
+        <h2 class="page-title">{{.Title}}</h2>
+      </div>
+    </header>
+    <div class="page-body">
+      <div class="container-xl">
+        <div id="action-flash"></div>
+        {{if .Flash}}<div class="alert alert-{{.Flash.Tone}}" role="status">{{.Flash.Message}}</div>{{end}}
+        {{template "content" .}}
+      </div>
+    </div>
+    <footer class="footer footer-transparent d-print-none">
+      <div class="container-xl">
+        <div class="row text-secondary">
+          <div class="col-12 col-md">
+            wisputer {{.Version}} · {{.T "Gh0st OS 管理面板" "Gh0st OS admin panel"}}
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+</div>
+<div id="modal-root"></div>
+<script src="/static/vendor/tabler/tabler.min.js" defer></script>
+</body>
+</html>{{end}}
+
+{{define "reauth_modal"}}
+<div class="modal modal-blur show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="reauth-title">
+  <div class="modal-dialog modal-sm modal-dialog-centered" role="document">
+    <div class="modal-content">
+      <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        {{range $k, $v := .Fields}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
+        <div class="modal-header">
+          <h5 class="modal-title" id="reauth-title">{{.T "需要设备密码" "Device password required"}}</h5>
+          <button type="button" class="btn-close" data-close-modal aria-label="{{.T "关闭" "Close"}}"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-secondary small">{{.Reason}}</p>
+          <label class="form-label" for="reauth-password">{{.Tf "用户 %s 的密码" "Password for %s" .User}}</label>
+          <input id="reauth-password" type="password" class="form-control" name="password" autocomplete="current-password" autofocus required>
+          {{if .Error}}<div class="text-danger small mt-2">{{.Error}}</div>{{end}}
+          <p class="form-hint mt-2">{{.Hint}}</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-link link-secondary" data-close-modal>{{.T "取消" "Cancel"}}</button>
+          <button type="submit" class="btn btn-primary">{{.T "确认" "Confirm"}}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop fade show"></div>
+{{end}}

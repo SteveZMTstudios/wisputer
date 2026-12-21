@@ -1,0 +1,11 @@
+bin/
+dist/
+*.deb
+*.exe
+*.test
+*.out
+*.log
+.DS_Store
+coverage.*
+tmp/
+.web-dl/

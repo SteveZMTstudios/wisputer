@@ -1,0 +1,12 @@
+Copyright 2026 The wisputer Authors
+
+wisputer is licensed under the MIT License. The binary bundles third-party
+software; see THIRD_PARTY_NOTICES.md and the license files under
+/usr/share/doc/wisputer/ for the full notices.
+
+Frontend assets embedded in the binary:
+  Tabler v1.8.5 (MIT), HTMX 2.0.11 (0BSD), xterm.js 6.0.0 + addons (MIT),
+  Tabler Icons 3.61.0 (MIT).
+Go dependencies: Bubble Tea, coder/websocket, creack/pty, go-runewidth,
+golang.org/x/crypto, golang.org/x/sys, golang.org/x/term and their
+transitive dependencies (MIT/BSD-style licenses; see vendor/).

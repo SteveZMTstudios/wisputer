@@ -1,0 +1,32 @@
+#!/bin/sh
+set -e
+
+# Create the default config only when absent. It is deliberately not a
+# conffile: the file is preserved across upgrades and only removed on purge.
+install -d -m 0755 /etc/wisputer
+if [ ! -e /etc/wisputer/config.json ]; then
+    install -m 0640 /usr/share/doc/wisputer/config.example.json /etc/wisputer/config.json
+    if getent group steve >/dev/null 2>&1; then
+        chgrp steve /etc/wisputer/config.json || true
+    fi
+fi
+
+# Private state directory for sessions, admin hash override, jobs and uploads.
+if [ ! -d /var/lib/wisputer ]; then
+    install -d -m 0700 /var/lib/wisputer
+fi
+if getent passwd steve >/dev/null 2>&1; then
+    chown -R steve:steve /var/lib/wisputer || true
+fi
+
+if [ "$1" = "configure" ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl enable wisputer.service >/dev/null 2>&1 || true
+    if ! systemctl restart wisputer.service >/dev/null 2>&1; then
+        echo "wisputer: warning: service did not start; run 'systemctl status wisputer' for details" >&2
+    fi
+fi
+
+# Never touch the device user's ~/.config/gh0st, ~/.config/cardputerzero,
+# /etc/gh0st/*, apt sources/preferences, Tailscale or any other installed app.
+exit 0

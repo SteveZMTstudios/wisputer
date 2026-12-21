@@ -1,0 +1,18 @@
+Package: wisputer
+Version: @VERSION@
+Section: admin
+Priority: optional
+Architecture: arm64
+Maintainer: wisputer maintainers <wisputer@localhost>
+Installed-Size: @SIZE@
+Depends: systemd
+Recommends: sudo, apt, dpkg, pkexec, libpam-modules
+Description: Web and terminal admin panel for Gh0st OS
+ wisputer is a single-binary, self-hosted admin panel for Cardputer Zero
+ running Gh0st OS. It provides a browser UI (Tabler + HTMX + xterm.js) and
+ a terminal UI (Bubble Tea, modelled on the Peers interaction conventions)
+ for the dashboard, apps and isolation, the M5 Store, .deb packages and
+ system updates, journals and a web terminal.
+ .
+ Privileged actions reuse the existing gh0st-helper (via pkexec), sudo and
+ unix_chkpwd with the device password; no password is ever stored or logged.

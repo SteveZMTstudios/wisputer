@@ -1,0 +1,47 @@
+{{define "content"}}{{with .Data}}
+<form method="get" action="/logs" class="card mb-3">
+  <div class="card-body row g-2 align-items-end">
+    <div class="col-12 col-md-2">
+      <label class="form-label" for="log-source">{{.T "来源" "Source"}}</label>
+      <select id="log-source" name="source" class="form-select">
+        <option value="user" {{if eq .Source "user"}}selected{{end}}>{{.T "Gh0st 用户日志" "Gh0st user journal"}}</option>
+        <option value="system" {{if eq .Source "system"}}selected{{end}}>{{.T "系统日志（需 systemd-journal 组）" "System journal (needs systemd-journal group)"}}</option>
+      </select>
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="log-unit">{{.T "单元" "Unit"}}</label>
+      {{if eq .Source "system"}}
+      <select id="log-unit" name="unit" class="form-select">
+        <option value="">{{.T "全部系统日志" "All system logs"}}</option>
+        {{range .Units}}<option value="{{.}}" {{if eq . $.Data.Unit}}selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      {{else}}
+      <input id="log-unit" class="form-control" value="gh0st.service" disabled>
+      {{end}}
+    </div>
+    <div class="col-6 col-md-2">
+      <label class="form-label" for="log-lines">{{.T "行数" "Lines"}}</label>
+      <select id="log-lines" name="lines" class="form-select">
+        {{range $n := intList 50 100 200 500 1000 2000}}<option value="{{$n}}" {{if eq $n $.Data.Lines}}selected{{end}}>{{$n}}</option>{{end}}
+      </select>
+    </div>
+    <div class="col-6 col-md-4">
+      <button class="btn btn-primary w-100" type="submit">{{icon "refresh"}} {{.T "刷新" "Refresh"}}</button>
+    </div>
+  </div>
+</form>
+<div id="log-body" hx-get="/logs/fragment?source={{.Source}}&unit={{.Unit}}&lines={{.Lines}}" hx-trigger="every 4s" hx-target="#log-body" hx-swap="innerHTML">
+{{template "logs_body" .}}
+</div>
+{{end}}{{end}}
+
+{{define "logs_body"}}
+{{if .Batch.Denied}}
+<div class="alert alert-warning" role="alert">
+  {{.T "无法读取系统日志：需要把设备用户加入 systemd-journal 组（或从用户日志页查看 gh0st.service）。" "Cannot read the system journal: add the device user to the systemd-journal group (or use the user journal for gh0st.service)."}}
+  <div class="small mt-1">{{.Batch.Message}}</div>
+</div>
+{{else if .Batch.Message}}<div class="alert alert-warning" role="alert">{{.Batch.Message}}</div>{{end}}
+<div class="card"><div class="card-body p-2"><pre class="log-pre mb-0">{{.Batch.Text}}</pre></div></div>
+<div class="small text-secondary mt-1">{{.Tf "每 4 秒自动刷新 · 来源 %s · 最后 %d 行" "auto-refreshes every 4 s · source %s · last %d lines" .Batch.Source .Lines}}</div>
+{{end}}

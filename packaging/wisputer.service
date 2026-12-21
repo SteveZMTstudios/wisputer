@@ -1,0 +1,29 @@
+[Unit]
+Description=wisputer admin panel for Gh0st OS
+Documentation=file:///usr/share/doc/wisputer/README.md
+After=network-online.target user@1000.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=steve
+Group=steve
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+Environment=GOMEMLIMIT=24MiB
+Environment=GOGC=50
+ExecStart=/usr/bin/wisputer serve --config /etc/wisputer/config.json
+Restart=on-failure
+RestartSec=2
+# Keep the panel + local TUI within the Cardputer Zero's 414 MB RAM budget.
+MemoryHigh=32M
+MemoryMax=48M
+Nice=5
+TasksMax=64
+LimitNOFILE=4096
+# An in-flight apt/dpkg transaction is a child process; a panel restart must
+# not kill dpkg mid-install (KillMode=process leaves children alive).
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
