@@ -26,6 +26,7 @@ PKG="$STAGE/pkg"
 install -d -m 0755 \
     "$PKG/DEBIAN" \
     "$PKG/usr/bin" \
+    "$PKG/usr/lib/wisputer" \
     "$PKG/lib/systemd/system" \
     "$PKG/usr/share/gh0st/applications" \
     "$PKG/usr/share/APPLaunch/share/images" \
@@ -35,6 +36,9 @@ install -m 0755 "$BIN" "$PKG/usr/bin/wisputer"
 install -m 0644 packaging/wisputer.service "$PKG/lib/systemd/system/wisputer.service"
 install -m 0644 packaging/wisputer.desktop "$PKG/usr/share/gh0st/applications/wisputer.desktop"
 install -m 0644 packaging/icons/wisputer.png "$PKG/usr/share/APPLaunch/share/images/wisputer.png"
+# Runtime template lives outside /usr/share/doc: Gh0st OS images strip most of
+# /usr/share/doc (dpkg path-exclude), keeping only copyright files.
+install -m 0644 packaging/config.json "$PKG/usr/lib/wisputer/config.example.json"
 install -m 0644 packaging/config.json "$PKG/usr/share/doc/wisputer/config.example.json"
 install -m 0644 packaging/debian/copyright "$PKG/usr/share/doc/wisputer/copyright"
 

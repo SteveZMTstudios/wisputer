@@ -3,9 +3,11 @@ set -e
 
 # Create the default config only when absent. It is deliberately not a
 # conffile: the file is preserved across upgrades and only removed on purge.
+# The template lives in /usr/lib/wisputer because Gh0st OS strips most of
+# /usr/share/doc via dpkg path-exclude.
 install -d -m 0755 /etc/wisputer
 if [ ! -e /etc/wisputer/config.json ]; then
-    install -m 0640 /usr/share/doc/wisputer/config.example.json /etc/wisputer/config.json
+    install -m 0640 /usr/lib/wisputer/config.example.json /etc/wisputer/config.json
     if getent group steve >/dev/null 2>&1; then
         chgrp steve /etc/wisputer/config.json || true
     fi

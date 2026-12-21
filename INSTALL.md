@@ -71,7 +71,8 @@ wisputer doctor --config /etc/wisputer/config.json
 | `/lib/systemd/system/wisputer.service` | 系统服务（`User=steve`、`KillMode=process`、内存/任务/`Nice` 限制） |
 | `/usr/share/gh0st/applications/wisputer.desktop` | 设备上的 **Wisputer** 应用条目（`Terminal=true`、`X-Gh0st-Sandbox=false`） |
 | `/usr/share/APPLaunch/share/images/wisputer.png` | 应用图标 |
-| `/usr/share/doc/wisputer/` | 文档、示例配置、第三方许可证 |
+| `/usr/lib/wisputer/config.example.json` | 默认配置模板（`postinst` 用它创建 `/etc/wisputer/config.json`） |
+| `/usr/share/doc/wisputer/` | 文档、示例配置、第三方许可证（注意：Gh0st OS 的 dpkg `path-exclude` 只保留其中的 `copyright`，完整文档在仓库 `README.md`/`INSTALL.md`/`SECURITY.md`） |
 | `/etc/wisputer/config.json` | 仅当不存在时由 `postinst` 创建：`0640 root:steve` |
 | `/var/lib/wisputer/` | 状态目录（`0700 steve:steve`）：会话、管理员哈希覆盖、作业日志、上传临时文件 |
 
