@@ -49,6 +49,7 @@ type Snapshot struct {
 	States         map[string]AppState `json:"states"` // keyed by stem
 	Pins           []string            `json:"pins"`
 	RootLists      RootLists           `json:"-"`
+	Gh0stOS        bool                `json:"gh0st_os"`
 	InputMethods   bool                `json:"input_methods_installed"`
 	SettingsBroken bool                `json:"settings_broken"`
 	ConfigBroken   bool                `json:"config_broken"`
@@ -121,7 +122,7 @@ func ComputeStates(apps []App, settings, cfg Dotted, pins []string, lists RootLi
 // LoadSnapshot reads apps plus all user/root state. Broken user JSON files are
 // reported via flags and treated as empty so one bad file does not hide apps.
 func LoadSnapshot(p Paths) Snapshot {
-	snap := Snapshot{States: map[string]AppState{}, RootLists: RootLists{Valid: map[string]bool{}}}
+	snap := Snapshot{States: map[string]AppState{}, RootLists: RootLists{Valid: map[string]bool{}}, Gh0stOS: p.IsGh0stOS()}
 	apps, _ := ScanApps(p)
 	snap.Apps = apps
 	settings, err := ReadUserFile(p, FileSettings)
@@ -154,6 +155,28 @@ func LoadSnapshot(p Paths) Snapshot {
 	snap.RootLists.RootAlways = load("root-always", p.RootAlways)
 	snap.InputMethods = InputMethodsInstalled(p.Bridges)
 	snap.States = ComputeStates(apps, settings, cfg, pins, snap.RootLists, snap.InputMethods, p.CgroupRoot)
+	if !snap.Gh0stOS {
+		// The stock Cardputer Zero system has no sandbox, root-access policy,
+		// Gh0st application settings or per-app cgroup. Report neutral state
+		// instead of claiming every app is sandboxed/stopped.
+		snap.RootListsBad = false
+		snap.Pins = nil
+		for stem, st := range snap.States {
+			st.Isolation = ""
+			st.Grants = Grants{}
+			st.NettoolsAsked = false
+			st.RootAccess = ""
+			st.Running = "unknown"
+			st.MemoryBytes = 0
+			st.PIDs = 0
+			st.Pinned = false
+			st.PinIndex = -1
+			st.Folder = ""
+			st.Background = false
+			st.BackgroundSet = nil
+			snap.States[stem] = st
+		}
+	}
 	return snap
 }
 

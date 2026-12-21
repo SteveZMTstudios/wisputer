@@ -41,6 +41,29 @@ type TLSConfig struct {
 	Enabled bool   `json:"enabled"`
 	Cert    string `json:"cert"`
 	Key     string `json:"key"`
+	// Tailscale obtains a publicly trusted certificate for the device's
+	// Tailscale MagicDNS name via `tailscale cert` and renews it when fewer
+	// than TailscaleMinValidityHours remain.
+	Tailscale                 bool `json:"tailscale"`
+	TailscaleMinValidityHours int  `json:"tailscale_min_validity_hours"`
+}
+
+// DefaultTLSCert and DefaultTLSKey are where the Tailscale certificate lives.
+// The directory is writable by the service user so the refresh timer can
+// replace the files without a restart.
+const (
+	DefaultTLSCert = "/var/lib/wisputer/tls/tls.crt"
+	DefaultTLSKey  = "/var/lib/wisputer/tls/tls.key"
+)
+
+// MinValidity returns how long a certificate must remain valid before it is
+// renewed.
+func (t TLSConfig) MinValidity() time.Duration {
+	h := t.TailscaleMinValidityHours
+	if h <= 0 {
+		h = 720
+	}
+	return time.Duration(h) * time.Hour
 }
 
 type AuthConfig struct {
@@ -81,10 +104,16 @@ type Config struct {
 // Default returns the documented defaults.
 func Default() *Config {
 	return &Config{
-		Listen:       "0.0.0.0:8080",
+		Listen:       "0.0.0.0:443",
 		LanOnly:      true,
 		AllowedCIDRs: append([]string(nil), DefaultAllowedCIDRs...),
-		TLS:          TLSConfig{},
+		TLS: TLSConfig{
+			Enabled:                   true,
+			Cert:                      DefaultTLSCert,
+			Key:                       DefaultTLSKey,
+			Tailscale:                 true,
+			TailscaleMinValidityHours: 720,
+		},
 		Auth: AuthConfig{
 			DeviceUser:          "steve",
 			AllowDevicePassword: true,
@@ -151,8 +180,13 @@ func (c *Config) Validate() error {
 	if _, err := ParseCIDRs(c.AllowedCIDRs); err != nil {
 		return err
 	}
-	if c.TLS.Enabled && (c.TLS.Cert == "" || c.TLS.Key == "") {
-		return errors.New("tls.enabled requires tls.cert and tls.key")
+	if c.TLS.Enabled {
+		if c.TLS.Tailscale && c.TLS.TailscaleMinValidityHours <= 0 {
+			c.TLS.TailscaleMinValidityHours = 720
+		}
+		if c.TLS.Cert == "" || c.TLS.Key == "" {
+			return errors.New("tls.enabled requires tls.cert and tls.key")
+		}
 	}
 	return nil
 }

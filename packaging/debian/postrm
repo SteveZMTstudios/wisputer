@@ -1,6 +1,10 @@
 #!/bin/sh
 set -e
 
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    rm -f /etc/systemd/system/wisputer.service.d/10-device-user.conf
+    rmdir /etc/systemd/system/wisputer.service.d 2>/dev/null || true
+fi
 systemctl daemon-reload >/dev/null 2>&1 || true
 
 if [ "$1" = "purge" ]; then
@@ -8,6 +12,8 @@ if [ "$1" = "purge" ]; then
     # (settings.json, config.json, pinned), /etc/gh0st/*, Store state, apt
     # sources and other packages (including ZeroDesk) are never touched.
     rm -rf /etc/wisputer /var/lib/wisputer
-    rm -rf /run/user/1000/wisputer
+    for d in /run/user/[0-9]*/wisputer; do
+        [ -d "$d" ] && rm -rf "$d"
+    done
 fi
 exit 0

@@ -69,6 +69,7 @@ func (s *Server) apiSystem(w http.ResponseWriter, r *http.Request) {
 		"overview": d.O, "update": d.Update, "update_text": d.UpdateText, "update_tone": d.UpdateTone,
 		"progress": d.Progress, "ctl_available": d.Ctl, "ctl_path": gh0st.ShellCtlSocket(),
 		"admin_enabled": s.adminHash() != "", "listen": s.Config().Listen, "tls": s.Config().TLS.Enabled,
+		"gh0st_os": s.P.IsGh0stOS(), "device_user": s.Config().Auth.DeviceUser,
 		"lang": string(tr.Lang),
 	}
 	s.writeData(w, http.StatusOK, data)
@@ -87,6 +88,7 @@ func (s *Server) apiApps(w http.ResponseWriter, r *http.Request) {
 	snap.Apps = apps
 	data := map[string]any{
 		"snapshot": snap, "ctl_available": s.ctlAvailable(), "ctl_path": gh0st.ShellCtlSocket(),
+		"gh0st_os": snap.Gh0stOS,
 	}
 	s.writeData(w, http.StatusOK, data)
 }
@@ -126,8 +128,10 @@ func (s *Server) apiReloadShell(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiStore(w http.ResponseWriter, r *http.Request) {
 	view := gh0st.LoadStoreView(s.P)
 	mirror := storeMirrorFromSettings(s.P)
+	snap := gh0st.LoadSnapshot(s.P)
 	s.writeData(w, http.StatusOK, map[string]any{
 		"view": view, "mirror": mirror, "outcome_text": gh0st.StoreOutcomeText(view.State.Outcome),
+		"snapshot": snap, "gh0st_os": snap.Gh0stOS,
 	})
 }
 
@@ -181,6 +185,7 @@ func (s *Server) apiPackages(w http.ResponseWriter, r *http.Request) {
 		"packages": out, "total_installed": len(rows), "update": upd,
 		"update_text": gh0st.UpdateOutcomeText(upd.Outcome, upd.Why),
 		"progress":    gh0st.UpdateProgress(s.P), "jobs": s.Jobs.Recent(5),
+		"gh0st_os": s.P.IsGh0stOS(),
 	})
 }
 
@@ -240,7 +245,9 @@ func (s *Server) apiLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	unit := r.URL.Query().Get("unit")
 	if src == "user" {
-		unit = "gh0st.service"
+		if unit == "" {
+			unit = s.P.UserJournalUnit()
+		}
 	}
 	lines := parseIntDefault(r.URL.Query().Get("lines"), 200, 20, 2000)
 	s.writeData(w, http.StatusOK, gh0st.ReadLogs(r.Context(), s.Runner, s.P, src, unit, lines))

@@ -142,7 +142,7 @@ func UpdateOutcomeText(word, why string) string {
 	case "space":
 		msg = "not enough disk space"
 	case "battery":
-		msg = "battery below 30% and not charging"
+		msg = "battery is less than 30% and not charging"
 	case "battery-kernel", "batterykernel":
 		msg = "kernel update needs 30% battery or charger"
 	case "locked":

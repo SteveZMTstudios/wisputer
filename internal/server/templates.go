@@ -253,7 +253,7 @@ func (s *Server) renderReauth(w http.ResponseWriter, r *http.Request, action str
 		"gh0st-helper verifies the password; after success, other privileged actions need no password for 5 minutes.")
 	if tool == "sudo" {
 		hint = tr.T("apt/dpkg 操作需要设备密码校验；操作结束后立即清除 sudo 时间戳。",
-			"apt/dpkg operations need the device password; the sudo timestamp is cleared as soon as the operation ends.")
+			"apt/dpkg operations need the device password; the sudo timestamp is cleared when the operation ends.")
 	}
 	user := s.Config().Auth.DeviceUser
 	data := ReauthData{

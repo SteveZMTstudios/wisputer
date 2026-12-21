@@ -15,6 +15,9 @@ Environment=GOGC=50
 ExecStart=/usr/bin/wisputer serve --config /etc/wisputer/config.json
 Restart=on-failure
 RestartSec=2
+# Port 443 is the preferred listen port; the capability is also granted to
+# the binary by postinst (setcap) so manual runs as the device user work.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 # Keep the panel + local TUI within the Cardputer Zero's 414 MB RAM budget.
 MemoryHigh=32M
 MemoryMax=48M

@@ -289,6 +289,17 @@ type testEnvelope struct {
 	Error *apiError       `json:"error"`
 }
 
+// simulateStock makes the fixture look like the stock Cardputer Zero system:
+// no /usr/share/gh0st/applications directory and no gh0st-helper binary, so
+// IsGh0stOS reports false.
+func (e *testEnv) simulateStock() {
+	e.t.Helper()
+	if err := os.RemoveAll(e.paths.AppsOurs); err != nil {
+		e.t.Fatal(err)
+	}
+	_ = os.Remove(e.paths.Helper)
+}
+
 func decodeEnvelope(t *testing.T, body []byte) testEnvelope {
 	t.Helper()
 	var env testEnvelope

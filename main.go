@@ -43,6 +43,8 @@ Usage:
                                                  set/clear the standalone admin password
   wisputer gen-cert [--host a,b] [--cert FILE] [--key FILE]
                                                  generate a self-signed TLS certificate
+  wisputer cert  [--tailscale] [--domain NAME] [--cert FILE] [--key FILE] [--force]
+                                                 fetch or renew the Tailscale HTTPS certificate
   wisputer doctor [--config FILE]                read-only deployment self-check
   wisputer version                               print version
 `
@@ -68,6 +70,8 @@ func run(args []string) error {
 		return cmdPasswd(args[1:])
 	case "gen-cert":
 		return cmdGenCert(args[1:])
+	case "cert":
+		return cmdCert(args[1:])
 	case "doctor":
 		return cmdDoctor(args[1:])
 	case "version", "--version", "-v":
@@ -112,6 +116,20 @@ func cmdServe(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// With tls.tailscale enabled, obtain or renew the publicly trusted
+	// Tailscale certificate for the device's MagicDNS name before binding.
+	if cfg.TLS.Enabled && cfg.TLS.Tailscale {
+		res, err := config.EnsureTailscaleCert(ctx, cfg.TLS.Cert, cfg.TLS.Key, "", cfg.TLS.MinValidity(), false, time.Now())
+		if err != nil {
+			srv.Close()
+			stop()
+			return fmt.Errorf("tailscale certificate: %w (set tls.tailscale=false and provide tls.cert/tls.key, or use listen 0.0.0.0:8080 with tls.enabled=false)", err)
+		}
+		if res.Changed {
+			logger.Info("tailscale certificate ready", "domain", res.Domain, "not_after", res.NotAfter.Format(time.RFC3339))
+		}
+	}
 
 	// Local Unix socket for the TUI. Failure is logged but does not stop the
 	// web panel.
@@ -318,6 +336,60 @@ func cmdGenCert(args []string) error {
 	return nil
 }
 
+func cmdCert(args []string) error {
+	fs := flag.NewFlagSet("cert", flag.ContinueOnError)
+	cfgPath := fs.String("config", defaultConfigPath(), "configuration file (for default cert/key paths)")
+	domain := fs.String("domain", "", "Tailscale MagicDNS name (default: from tailscale status)")
+	certPath := fs.String("cert", "", "certificate output (default: tls.cert from config)")
+	keyPath := fs.String("key", "", "private key output (default: tls.key from config)")
+	minHours := fs.Int("min-validity-hours", 0, "renew when fewer hours remain (0 = config/default 720)")
+	force := fs.Bool("force", false, "fetch a new certificate even if the current one is still valid")
+	quiet := fs.Bool("quiet", false, "print only errors")
+	tailscale := fs.Bool("tailscale", true, "use tailscale cert (the only supported source)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if !*tailscale {
+		return errors.New("cert supports only --tailscale; use gen-cert for a self-signed certificate")
+	}
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		return err
+	}
+	cp, kp := *certPath, *keyPath
+	if cp == "" {
+		cp = cfg.TLS.Cert
+	}
+	if kp == "" {
+		kp = cfg.TLS.Key
+	}
+	if cp == "" {
+		cp = config.DefaultTLSCert
+	}
+	if kp == "" {
+		kp = config.DefaultTLSKey
+	}
+	minValidity := cfg.TLS.MinValidity()
+	if *minHours > 0 {
+		minValidity = time.Duration(*minHours) * time.Hour
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	res, err := config.EnsureTailscaleCert(ctx, cp, kp, strings.TrimSpace(*domain), minValidity, *force, time.Now())
+	if err != nil {
+		return err
+	}
+	if !*quiet {
+		state := "up to date"
+		if res.Changed {
+			state = "updated"
+		}
+		fmt.Printf("Tailscale certificate %s: %s\nvalid until: %s\nSHA-256: %s\ncert: %s\nkey:  %s\n",
+			state, res.Domain, res.NotAfter.Format(time.RFC3339), res.Fingerprint, cp, kp)
+	}
+	return nil
+}
+
 func cmdDoctor(args []string) error {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	cfgPath := fs.String("config", defaultConfigPath(), "configuration file")
@@ -326,6 +398,11 @@ func cmdDoctor(args []string) error {
 	}
 	paths := gh0st.DefaultPaths()
 	fmt.Println("wisputer", version)
+	platformName := "stock Cardputer Zero (APPLaunch)"
+	if paths.IsGh0stOS() {
+		platformName = "Gh0st OS"
+	}
+	fmt.Println("platform:", platformName)
 	fmt.Println("root mode:", gh0st.IsRoot())
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
@@ -333,6 +410,9 @@ func cmdDoctor(args []string) error {
 		return err
 	}
 	fmt.Printf("config: ok (%s) listen=%s lan_only=%v tls=%v idle=%dm abs=%dh\n", *cfgPath, cfg.Listen, cfg.LanOnly, cfg.TLS.Enabled, cfg.Session.IdleMinutes, cfg.Session.AbsoluteHours)
+	if cfg.TLS.Enabled {
+		fmt.Printf("tls: cert=%s key=%s tailscale=%v renew_before=%s\n", cfg.TLS.Cert, cfg.TLS.Key, cfg.TLS.Tailscale, cfg.TLS.MinValidity())
+	}
 	fmt.Printf("device user: %s uid=%d allow_device_password=%v admin_hash=%v\n", cfg.Auth.DeviceUser, gh0st.DeviceUID(cfg.Auth.DeviceUser), cfg.Auth.AllowDevicePassword, cfg.Auth.AdminPasswordHash != "")
 	check := func(label, path string) {
 		st := "missing"

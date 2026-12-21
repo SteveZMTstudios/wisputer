@@ -4,5 +4,12 @@ set -e
 if [ "$1" = "remove" ] || [ "$1" = "deconfigure" ]; then
     systemctl stop wisputer.service >/dev/null 2>&1 || true
     systemctl disable wisputer.service >/dev/null 2>&1 || true
+    systemctl disable --now wisputer-cert-refresh.timer >/dev/null 2>&1 || true
+    # Remove the launcher entry installed by postinst (only when it is ours).
+    for f in /usr/share/gh0st/applications/wisputer.desktop /usr/share/APPLaunch/applications/wisputer.desktop; do
+        if [ -f "$f" ] && cmp -s "$f" /usr/lib/wisputer/wisputer.desktop 2>/dev/null; then
+            rm -f "$f"
+        fi
+    done
 fi
 exit 0

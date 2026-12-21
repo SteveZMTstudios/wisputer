@@ -32,6 +32,7 @@ type fakeDaemon struct {
 	mu       sync.Mutex
 	calls    []fakeCall
 	password string
+	stock    bool
 }
 
 func (f *fakeDaemon) record(c fakeCall) {
@@ -76,6 +77,8 @@ func (f *fakeDaemon) fixtureSystem() apiSystem {
 	return apiSystem{
 		Hostname: "cardputer",
 		Version:  "0.1.0-test",
+		RootMode: false,
+		Gh0stOS:  !f.stock,
 		Overview: system.Overview{
 			System: system.SystemInfo{Hostname: "cardputer", OS: "Debian 13", Kernel: "6.18.0", Arch: "arm64", Gh0stVersion: "0.7.1", UptimeSec: 7300},
 			CPU:    system.CPUInfo{Cores: 2, UsagePercent: 12.5, Load1: 0.1, Load5: 0.2, Load15: 0.3},
@@ -94,6 +97,7 @@ func (f *fakeDaemon) fixtureSystem() apiSystem {
 func (f *fakeDaemon) fixtureApps() apiApps {
 	return apiApps{
 		CtlAvailable: true,
+		Gh0stOS:      !f.stock,
 		CtlPath:      "/run/user/1000/gh0st-shell-ctl.sock",
 		Snapshot: gh0st.Snapshot{
 			Apps: []gh0st.App{
@@ -118,8 +122,8 @@ func (f *fakeDaemon) fixtureStore() apiStore {
 	return apiStore{
 		View: gh0st.StoreView{
 			Catalog: &gh0st.Catalog{Date: 1700000000, Expires: 1800000000, Apps: []gh0st.StoreApp{
-				{Package: "acidzero", Version: "1.2.0", Size: 1 << 20, Category: "Games", Flags: "service,network", Title: "Acid Zero", Summary: "A game", Author: "Alice", Licence: "MIT"},
-				{Package: "zerodesk", Version: "0.10.0", Size: 2 << 20, Category: "Tools", Title: "ZeroDesk", Summary: "Remote thing", Author: "Bob", Licence: "MIT"},
+				{Package: "acidzero", Version: "1.2.0", Size: 1 << 20, Category: "Games", Flags: "service,network", Title: "Acid Zero", Summary: "A game", Author: "Alice", Licence: "MIT", Desktop: "acidzero.desktop"},
+				{Package: "zerodesk", Version: "0.10.0", Size: 2 << 20, Category: "Tools", Title: "ZeroDesk", Summary: "Remote thing", Author: "Bob", Licence: "MIT", Desktop: "zerodesk.desktop"},
 			}},
 			About: map[string]gh0st.AboutApp{
 				"acidzero": {Description: "Line one\nLine two"},
@@ -130,11 +134,14 @@ func (f *fakeDaemon) fixtureStore() apiStore {
 		},
 		Mirror:      "china",
 		OutcomeText: "ok",
+		Gh0stOS:     !f.stock,
+		Snapshot:    f.fixtureApps().Snapshot,
 	}
 }
 
 func (f *fakeDaemon) fixturePackages() apiPackages {
 	return apiPackages{
+		Gh0stOS:        !f.stock,
 		TotalInstalled: 3,
 		Packages: []apiPackage{
 			{Name: "dpkg", Version: "1.22", Summary: "package manager", Protected: true, Reason: "system package", Removable: false},
@@ -971,6 +978,175 @@ func TestViewShapeAcrossSizes(t *testing.T) {
 			press(t, m, "enter")
 			checkViewShape(t, m)
 		}
+	}
+}
+
+func TestStoreSettingsMenuControlsGh0stApp(t *testing.T) {
+	f := &fakeDaemon{password: "pass4"}
+	m := newTestModel(t, i18n.EN, true, f)
+	// Root: Store is the third item; open the installed zerodesk app (second).
+	press(t, m, "down")
+	press(t, m, "down")
+	press(t, m, "enter")
+	press(t, m, "down")
+	press(t, m, "enter")
+	if v, ok := m.top().(*storeDetailView); !ok || v.pkg != "zerodesk" {
+		t.Fatalf("top = %T, want store detail for zerodesk", m.top())
+	}
+	text := plain(m.View())
+	if !strings.Contains(text, "zerodesk") || !strings.Contains(text, "0.10.0") || !strings.Contains(text, "installed 0.1.0") {
+		t.Errorf("store detail base rows wrong:\n%s", text)
+	}
+	// Scroll through the Gh0st OS settings summary appended to the rows.
+	seen := plain(m.View())
+	for i := 0; i < 18; i++ {
+		press(t, m, "down")
+		seen += plain(m.View())
+	}
+	for _, want := range []string{"Isolation", "Background", "Root access", "Permissions", "Settings"} {
+		if !strings.Contains(seen, want) {
+			t.Errorf("store detail missing settings summary %q:\n%s", want, seen)
+		}
+	}
+	// Menu lists the Gh0st OS app settings.
+	press(t, m, "8")
+	menu, ok := m.top().(*menuView)
+	if !ok {
+		t.Fatalf("top = %T, want menu", m.top())
+	}
+	var labels []string
+	for _, it := range menu.items {
+		labels = append(labels, it.Label)
+	}
+	joined := strings.Join(labels, "\n")
+	for _, want := range []string{"Turn isolation off", "Network", "Camera", "Microphone", "Direct keyboard", "Run in background", "Root access", "Pin / unpin", "Set folder"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("store settings menu missing %q:\n%s", want, joined)
+		}
+	}
+	// Items: install, remove, isolation off, network, camera, mic, direct
+	// keyboard, background, root, pin, folder, ... Select isolation off.
+	isoIdx := -1
+	for i, it := range menu.items {
+		if strings.HasPrefix(it.Label, "Turn isolation off") {
+			isoIdx = i
+		}
+	}
+	if isoIdx < 0 {
+		t.Fatal("no isolation item in menu")
+	}
+	// Move selection until isolation is selected, then activate.
+	for i := 0; i < isoIdx; i++ {
+		press(t, m, "down")
+	}
+	press(t, m, "enter")
+	if _, ok := m.top().(*confirmView); !ok {
+		t.Fatalf("isolation off did not ask for confirmation: %T", m.top())
+	}
+	press(t, m, "7")
+	if _, ok := m.top().(*passwordView); !ok {
+		t.Fatalf("isolation off did not require password: %T", m.top())
+	}
+	typeText(t, m, "pass4")
+	press(t, m, "enter")
+	if _, ok := m.top().(*storeDetailView); !ok {
+		t.Fatalf("after isolation action top = %T, want store detail", m.top())
+	}
+	call := f.lastCall()
+	if call.Path != "/api/apps/zerodesk/action" || call.Action != "isolation" || call.Password != "pass4" {
+		t.Errorf("store settings isolation call = %+v", call)
+	}
+	// A non-password setting (background) is sent directly from the menu.
+	press(t, m, "8")
+	menu, ok = m.top().(*menuView)
+	if !ok {
+		t.Fatalf("top = %T, want menu", m.top())
+	}
+	bgIdx := -1
+	for i, it := range menu.items {
+		if strings.HasPrefix(it.Label, "Run in background") {
+			bgIdx = i
+		}
+	}
+	if bgIdx < 0 {
+		t.Fatalf("background item missing")
+	}
+	for i := 0; i < bgIdx; i++ {
+		press(t, m, "down")
+	}
+	press(t, m, "enter")
+	if _, ok := m.top().(*storeDetailView); !ok {
+		t.Fatalf("after background action top = %T", m.top())
+	}
+	call = f.lastCall()
+	if call.Path != "/api/apps/zerodesk/action" || call.Action != "background" || call.Password != "" {
+		t.Errorf("store settings background call = %+v", call)
+	}
+}
+
+func TestStockSystemHidesGh0stControls(t *testing.T) {
+	f := &fakeDaemon{stock: true}
+	m := newTestModel(t, i18n.EN, true, f)
+	// Apps list on stock: shows apps but no Gh0st state/flags or action chips.
+	press(t, m, "down")
+	press(t, m, "enter")
+	text := plain(m.View())
+	if !strings.Contains(text, "ZeroDesk") || !strings.Contains(text, "stock Cardputer Zero") {
+		t.Errorf("stock apps list wrong:\n%s", text)
+	}
+	if strings.Contains(text, "sandboxed") || strings.Contains(text, "paused") || strings.Contains(text, "built-in") {
+		t.Errorf("stock apps list shows Gh0st state:\n%s", text)
+	}
+	if strings.Contains(text, "Stop") || strings.Contains(text, "Pin") || strings.Contains(text, "Unpin") {
+		t.Errorf("stock apps list shows Gh0st action chips:\n%s", text)
+	}
+	// App detail on stock: select ZeroDesk and verify no isolation cards.
+	press(t, m, "down")
+	press(t, m, "down")
+	press(t, m, "enter")
+	text = plain(m.View())
+	for _, want := range []string{"ZeroDesk", "APPLaunch", "Stock Cardputer Zero system", "Exec"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("stock app detail missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Turn isolation off") || strings.Contains(text, "Root access") || strings.Contains(text, "Run in background") {
+		t.Errorf("stock app detail shows Gh0st settings:\n%s", text)
+	}
+	// Back to root (Apps stays selected), open Store: stock notice.
+	press(t, m, "4")
+	press(t, m, "4")
+	press(t, m, "down")
+	press(t, m, "enter")
+	text = plain(m.View())
+	if !strings.Contains(text, "available only on Gh0st OS") {
+		t.Errorf("stock store view missing notice:\n%s", text)
+	}
+	if strings.Contains(text, "Acid Zero") || strings.Contains(text, "Refresh") {
+		t.Errorf("stock store view shows catalog/actions:\n%s", text)
+	}
+	// Packages: installed list works, update actions hidden.
+	press(t, m, "4")
+	press(t, m, "down")
+	press(t, m, "enter")
+	text = plain(m.View())
+	if !strings.Contains(text, "dpkg") || strings.Contains(text, "System updates:") {
+		t.Errorf("stock packages view wrong:\n%s", text)
+	}
+	if strings.Contains(text, "Check") || strings.Contains(text, "Install") {
+		t.Errorf("stock packages view shows update chips:\n%s", text)
+	}
+	// About shows the stock platform, not the Gh0st shell ctl row.
+	press(t, m, "4")
+	press(t, m, "down")
+	press(t, m, "down")
+	press(t, m, "enter")
+	text = plain(m.View())
+	if !strings.Contains(text, "Stock Cardputer Zero system") {
+		t.Errorf("stock about missing platform:\n%s", text)
+	}
+	if strings.Contains(text, "Shell ctl") || strings.Contains(text, "Updates") {
+		t.Errorf("stock about shows Gh0st rows:\n%s", text)
 	}
 }
 

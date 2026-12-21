@@ -236,8 +236,8 @@ func newHelpView() *helpView {
 
 var helpEntries = [][3]string{
 	{"4 / Z / ←", "返回（过滤/编辑时清空或退出输入）", "Back (clears a filter or leaves an input)"},
-	{"5 6 7", "底部动作条上写的动作", "The actions written above the keys"},
-	{"8 (≡)", "菜单：当前页全部动作及字母键", "Menu: every action of the page with its letter"},
+	{"5 6 7", "底部动作条上写的动作", "The actions on the bottom action bar"},
+	{"8 (≡)", "菜单：该页全部动作及字母键", "Menu: every action of the page with its letter"},
 	{"F / X (↑/↓)", "上下移动；PgUp/PgDn 翻页", "Move up / down; PgUp/PgDn page"},
 	{"Enter", "打开 / 确认", "Open / confirm"},
 	{"/", "过滤列表（空过滤时 Del/BS 返回）", "Filter the list (Del/BS on an empty filter goes back)"},
@@ -246,10 +246,10 @@ var helpEntries = [][3]string{
 	{"", "", ""},
 	{"", "应用：Enter 进入详情；5 启动、6 停止、7 置顶、8 菜单（权限、文件夹、后台、隔离、root）。", "Apps: Enter opens details; 5 open, 6 stop, 7 pin, 8 menu (grants, folder, background, isolation, root)."},
 	{"", "隔离 / Network tools / Root access / 软件包移除 / Store 安装与卸载 / 系统更新安装需要设备密码；gh0st-helper 成功后 5 分钟内免重复输入。", "Isolation / Network tools / Root access / package removal / Store install & remove / update install need the device password; gh0st-helper remembers it for 5 minutes."},
-	{"", "Store：5 刷新目录，7 全部更新，8 菜单（镜像、过滤）；Enter 进入详情后安装/卸载/更新。", "Store: 5 refresh catalog, 7 update all, 8 menu (mirror, filter); Enter opens details to install/remove/update."},
+	{"", "Store：5 刷新目录，7 全部更新，8 菜单（镜像、过滤）；Enter 进入详情后安装/卸载/更新。已安装应用在详情页按 8 的设置菜单中管理隔离、Root 权限、权限访问、后台运行、置顶与文件夹（Gh0st OS）。", "Store: 5 refresh catalog, 7 update all, 8 menu (mirror, filter); Enter opens details to install/remove/update. On Gh0st OS, press 8 in an installed app's detail page for its settings menu: isolation, root access, permissions, background, pin and folder."},
 	{"", "软件包：5 卸载所选，6 检查系统更新，7 安装系统更新，8 菜单（停止、显示更新列表、过滤）。", "Packages: 5 remove selected, 6 check updates, 7 install updates, 8 menu (stop, show update list, filter)."},
 	{"", "日志：F/X 或 PgUp/PgDn 滚动；6 切换用户/系统日志。", "Logs: F/X or PgUp/PgDn scroll; 6 switches user/system journal."},
-	{"", "TUI 通过本机 Unix socket 访问 wisputer daemon；不会把密码写入磁盘或日志。", "The TUI talks to the wisputer daemon over a local Unix socket; passwords are never written to disk or logs."},
+	{"", "TUI 通过本机 Unix socket 访问 wisputer daemon；密码不写入磁盘或日志。", "The TUI talks to the wisputer daemon over a local Unix socket; passwords are not written to disk or logs."},
 }
 
 func (v *helpView) Title(m *Model) string { return m.T("帮助", "Help") }
@@ -572,7 +572,7 @@ func (v *passwordView) Update(m *Model, msg tea.Msg) (bool, tea.Cmd) { return fa
 func (v *passwordView) Back(m *Model) (bool, tea.Cmd)                { return true, m.pop() }
 func (v *passwordView) submit(m *Model) tea.Cmd {
 	if v.value == "" {
-		v.errMsg = m.T("请输入密码", "Enter the password")
+		v.errMsg = m.T("输入密码", "Enter the password")
 		return nil
 	}
 	pw := v.value

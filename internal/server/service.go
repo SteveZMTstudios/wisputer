@@ -55,7 +55,7 @@ func privToErr(res privResult, tr i18n.Translator) *svcErr {
 	case privWrongPassword:
 		return errWrong(tr.T("设备密码错误", "Wrong device password"))
 	case privLocked:
-		return errLocked(tr.Tf("操作过于频繁，请在 %d 秒后重试", "Too many attempts; retry in %d s", res.RetryIn), res.RetryIn)
+		return errLocked(tr.Tf("操作过于频繁，%d 秒后重试", "Too many attempts; retry in %d s", res.RetryIn), res.RetryIn)
 	default:
 		return errFail(res.Message)
 	}
@@ -79,6 +79,16 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 	app, ok := gh0st.FindStem(apps, stem)
 	if !ok {
 		return "", errNotFound(tr)
+	}
+	if !s.P.IsGh0stOS() {
+		switch action {
+		case "open", "stop", "home":
+			return "", &svcErr{Status: http.StatusConflict, Code: "shell_ctl_unavailable",
+				Message: tr.T("原厂 Cardputer Zero 系统不提供在此打开或停止应用的接口；使用设备上的 APPLaunch 操作。",
+					"Opening or stopping apps from wisputer requires Gh0st OS; use APPLaunch on the stock Cardputer Zero system.")}
+		default:
+			return "", errBad(tr.T("该设置仅适用于 Gh0st OS", "This setting is available only on Gh0st OS"))
+		}
 	}
 	limKey := s.privKey(r)
 	switch action {
@@ -283,6 +293,9 @@ func parseOnOff(v string) (bool, error) {
 }
 
 func (s *Server) reloadShellE(ctx context.Context) error {
+	if !s.P.IsGh0stOS() {
+		return errors.New("the Gh0st shell is available only on Gh0st OS")
+	}
 	_, err := gh0st.ReloadShell(ctx, s.Runner, s.P)
 	return err
 }
@@ -299,6 +312,10 @@ func validMirror(m string) bool {
 
 // storeAction performs one M5 Store action through gh0st-helper.
 func (s *Server) storeAction(ctx context.Context, r *http.Request, tr i18n.Translator, action, pkg, mirror, password string) (string, *svcErr) {
+	if !s.P.IsGh0stOS() {
+		return "", errBad(tr.T("M5 Store 管理仅适用于 Gh0st OS；原厂 Cardputer Zero 系统使用设备上的 App Store。",
+			"M5 Store management is available only on Gh0st OS; on the stock Cardputer Zero system, use the App Store on the device."))
+	}
 	if !validMirror(mirror) {
 		return "", errBad(tr.T("无效的镜像选项", "Invalid mirror choice"))
 	}
@@ -316,7 +333,7 @@ func (s *Server) storeAction(ctx context.Context, r *http.Request, tr i18n.Trans
 		}
 		view := gh0st.LoadStoreView(s.P)
 		if view.Catalog == nil {
-			return "", errConflict(tr.T("还没有 M5 应用列表，请先刷新", "No M5 app list yet; refresh it first"))
+			return "", errConflict(tr.T("还没有 M5 应用列表，先刷新", "No M5 app list yet; refresh it first"))
 		}
 		app, ok := view.Catalog.Find(pkg)
 		if !ok {
@@ -333,7 +350,7 @@ func (s *Server) storeAction(ctx context.Context, r *http.Request, tr i18n.Trans
 		}
 		view := gh0st.LoadStoreView(s.P)
 		if view.Catalog == nil {
-			return "", errConflict(tr.T("还没有 M5 应用列表，请先刷新", "No M5 app list yet; refresh it first"))
+			return "", errConflict(tr.T("还没有 M5 应用列表，先刷新", "No M5 app list yet; refresh it first"))
 		}
 		if _, ok := view.Catalog.Find(pkg); !ok {
 			return "", errBad(tr.T("该应用不在 M5 应用列表中", "That app is not in the M5 app list"))
@@ -365,6 +382,10 @@ func (s *Server) storeAction(ctx context.Context, r *http.Request, tr i18n.Trans
 
 // updateAction starts Gh0st's update engine via gh0st-helper.
 func (s *Server) updateAction(ctx context.Context, r *http.Request, tr i18n.Translator, action, password string) (string, *svcErr) {
+	if !s.P.IsGh0stOS() {
+		return "", errBad(tr.T("系统更新引擎仅适用于 Gh0st OS；原厂 Cardputer Zero 系统使用设备上的软件更新功能。",
+			"The Gh0st update engine is available only on Gh0st OS; on the stock Cardputer Zero system, use the device's own update feature."))
+	}
 	limKey := s.privKey(r)
 	var verb []string
 	switch action {
@@ -398,7 +419,7 @@ func (s *Server) verifySudoPassword(r *http.Request, tr i18n.Translator, passwor
 	now := s.nowTime()
 	if wait, ok := s.PrivLim.Check(limKey, now); !ok {
 		secs := int(math.Ceil(wait.Seconds()))
-		return errLocked(tr.Tf("特权操作尝试过于频繁，请在 %d 秒后重试", "Too many privileged attempts; retry in %d s", secs), secs)
+		return errLocked(tr.Tf("特权操作尝试过于频繁，%d 秒后重试", "Too many privileged attempts; retry in %d s", secs), secs)
 	}
 	if password == "" {
 		return errReauth(tr)
@@ -466,10 +487,10 @@ func (s *Server) installUpload(r *http.Request, tr i18n.Translator, uploadID, ex
 	up, ok := s.Uploads.Get(uploadID)
 	if !ok {
 		return nil, &svcErr{Status: http.StatusNotFound, Code: "not_found",
-			Message: tr.T("上传已过期或不存在，请重新上传", "The upload expired or does not exist; upload it again")}
+			Message: tr.T("上传已过期或不存在，重新上传", "The upload expired or does not exist; upload it again")}
 	}
 	if expectedSHA == "" || !strings.EqualFold(up.SHA256, expectedSHA) {
-		return nil, errBad(tr.T("上传文件校验和不匹配，请重新上传", "Upload checksum mismatch; upload it again"))
+		return nil, errBad(tr.T("上传文件校验和不匹配，重新上传", "Upload checksum mismatch; upload it again"))
 	}
 	if err := gh0st.ValidateDebControl(up.Control); err != nil {
 		return nil, errBad(err.Error())
@@ -482,7 +503,7 @@ func (s *Server) installUpload(r *http.Request, tr i18n.Translator, uploadID, ex
 	}
 	if _, err := os.Stat(up.Path); err != nil {
 		return nil, &svcErr{Status: http.StatusNotFound, Code: "not_found",
-			Message: tr.T("上传文件已不存在，请重新上传", "The upload file is gone; upload it again")}
+			Message: tr.T("上传文件已不存在，重新上传", "The upload file is gone; upload it again")}
 	}
 	limKey := s.privKey(r)
 	if e := s.verifySudoPassword(r, tr, password, limKey); e != nil {
@@ -573,6 +594,7 @@ type storeRow struct {
 }
 
 type storeData struct {
+	Gh0stOS     bool
 	Rows        []storeRow
 	Categories  []string
 	Category    string
@@ -602,7 +624,7 @@ func (s *Server) buildStoreData(r *http.Request) storeData {
 	for _, u := range view.Updates {
 		updSet[u] = true
 	}
-	d := storeData{View: view, Query: strings.TrimSpace(r.URL.Query().Get("q")),
+	d := storeData{Gh0stOS: s.P.IsGh0stOS(), View: view, Query: strings.TrimSpace(r.URL.Query().Get("q")),
 		Category: r.URL.Query().Get("cat"), Tab: r.URL.Query().Get("tab"),
 		Mirror: storeMirrorFromSettings(s.P)}
 	if d.Tab == "" {

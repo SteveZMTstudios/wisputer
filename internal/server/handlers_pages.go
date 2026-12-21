@@ -76,6 +76,7 @@ type appRow struct {
 
 type appsData struct {
 	i18n.Translator
+	Gh0stOS      bool
 	Rows         []appRow
 	Ctl          bool
 	CtlPath      string
@@ -89,7 +90,7 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 	_ = sess
 	tr := s.langForReq(r)
 	snap := gh0st.LoadSnapshot(s.P)
-	d := appsData{Translator: tr, Ctl: s.ctlAvailable(), CtlPath: gh0st.ShellCtlSocket(), Pins: snap.Pins, InputMethods: snap.InputMethods}
+	d := appsData{Translator: tr, Gh0stOS: snap.Gh0stOS, Ctl: s.ctlAvailable(), CtlPath: gh0st.ShellCtlSocket(), Pins: snap.Pins, InputMethods: snap.InputMethods}
 	for _, a := range snap.Apps {
 		st := snap.States[a.Stem]
 		// Hide NoDisplay apps from the list unless they are ours (system entries stay visible).
@@ -98,16 +99,16 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Rows = append(d.Rows, appRow{App: a, St: st, Icon: a.IconKind == "png"})
 	}
-	if !d.Ctl {
+	if snap.Gh0stOS && !d.Ctl {
 		d.Warnings = append(d.Warnings, tr.T("Gh0st shell 控制补丁未安装：只能查看运行状态，启动/停止/聚焦按钮已禁用。", "The Gh0st shell control patch is not installed: running state is read-only and open/stop buttons are disabled."))
 	}
-	if snap.SettingsBroken {
+	if snap.Gh0stOS && snap.SettingsBroken {
 		d.Warnings = append(d.Warnings, tr.T("settings.json 无法解析，已按默认权限显示；为避免覆盖损坏文件，相关写入会被拒绝。", "settings.json could not be parsed; default permissions are shown and writes that would overwrite the broken file are refused."))
 	}
-	if snap.ConfigBroken {
+	if snap.Gh0stOS && snap.ConfigBroken {
 		d.Warnings = append(d.Warnings, tr.T("config.json 无法解析，已按默认值显示。", "config.json could not be parsed; defaults are shown."))
 	}
-	if snap.RootListsBad {
+	if snap.Gh0stOS && snap.RootListsBad {
 		d.Warnings = append(d.Warnings, tr.T("有 root 名单文件（/etc/gh0st/*）不受 root 保护或不可读，已按空名单处理。", "A root-owned list under /etc/gh0st is missing root-only protection or unreadable and is treated as empty."))
 	}
 	s.renderPage(w, r, http.StatusOK, "apps.html", tr.T("应用", "Apps"), "apps", d)
@@ -115,6 +116,7 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 
 type appDetailData struct {
 	i18n.Translator
+	Gh0stOS      bool
 	App          gh0st.App
 	St           gh0st.AppState
 	Icon         bool
@@ -138,15 +140,15 @@ func (s *Server) handleAppDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	d := appDetailData{Translator: tr, App: app, St: snap.States[app.Stem], Icon: app.IconKind == "png",
+	d := appDetailData{Translator: tr, Gh0stOS: snap.Gh0stOS, App: app, St: snap.States[app.Stem], Icon: app.IconKind == "png",
 		Ctl: s.ctlAvailable(), InputMethods: snap.InputMethods, Pins: snap.Pins, Action: "/apps/" + app.Stem + "/action"}
-	if !d.Ctl {
+	if snap.Gh0stOS && !d.Ctl {
 		d.Warnings = append(d.Warnings, tr.T("Gh0st shell 控制补丁未安装：启动/停止按钮不可用。", "The Gh0st shell control patch is not installed: open/stop are unavailable."))
 	}
-	if snap.SettingsBroken || snap.ConfigBroken {
+	if snap.Gh0stOS && (snap.SettingsBroken || snap.ConfigBroken) {
 		d.Warnings = append(d.Warnings, tr.T("用户配置文件无法解析，写入会被拒绝以免覆盖损坏内容。", "A user config file could not be parsed; writes are refused so the broken file is not overwritten."))
 	}
-	if snap.RootListsBad {
+	if snap.Gh0stOS && snap.RootListsBad {
 		d.Warnings = append(d.Warnings, tr.T("部分 root 名单不受保护或不可读，已按空名单处理。", "Some root-owned lists are not protected or unreadable and are treated as empty."))
 	}
 	s.renderPage(w, r, http.StatusOK, "app_detail.html", tr.T("应用详情", "App details")+" · "+app.Name, "apps", d)
@@ -204,13 +206,18 @@ func (s *Server) handleStoreStatusFragment(w http.ResponseWriter, r *http.Reques
 
 type storeDetailData struct {
 	i18n.Translator
-	App       gh0st.StoreApp
-	About     gh0st.AboutApp
-	Installed string
-	HasUpdate bool
-	HasIcon   bool
-	Flags     []string
-	Mirror    string
+	App          gh0st.StoreApp
+	About        gh0st.AboutApp
+	Installed    string
+	HasUpdate    bool
+	HasIcon      bool
+	Flags        []string
+	Mirror       string
+	Gh0stOS      bool
+	Gh0stApp     *gh0st.App // installed app that matches this Store entry
+	Gh0stState   gh0st.AppState
+	InputMethods bool
+	Ctl          bool
 }
 
 var storeFlagLabels = map[string][2]string{
@@ -228,7 +235,7 @@ func (s *Server) handleStoreDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	view := gh0st.LoadStoreView(s.P)
 	if view.Catalog == nil {
-		http.Redirect(w, r, "/store?msg="+tr.T("还没有 M5 应用列表，请先刷新", "No M5 app list yet; refresh it first"), http.StatusSeeOther)
+		http.Redirect(w, r, "/store?msg="+tr.T("还没有 M5 应用列表，先刷新", "No M5 app list yet; refresh it first"), http.StatusSeeOther)
 		return
 	}
 	app, ok := view.Catalog.Find(pkg)
@@ -238,7 +245,16 @@ func (s *Server) handleStoreDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	d := storeDetailData{Translator: tr, App: app, About: view.About[pkg], Installed: view.Installed[pkg],
 		HasUpdate: gh0st.NewerDebVersion(app.Version, view.Installed[pkg]) && view.Installed[pkg] != "",
-		Mirror:    storeMirrorFromSettings(s.P)}
+		Mirror:    storeMirrorFromSettings(s.P), Gh0stOS: s.P.IsGh0stOS()}
+	if d.Gh0stOS && d.Installed != "" {
+		snap := gh0st.LoadSnapshot(s.P)
+		if ga, st, ok := gh0st.FindStoreApp(snap, app.Package, app.Desktop); ok {
+			d.Gh0stApp = &ga
+			d.Gh0stState = st
+			d.InputMethods = snap.InputMethods
+			d.Ctl = s.ctlAvailable()
+		}
+	}
 	for _, f := range strings.Split(app.Flags, ",") {
 		f = strings.TrimSpace(f)
 		if f != "" && f != "-" {
@@ -304,6 +320,7 @@ type uploadView struct {
 
 type packagesData struct {
 	i18n.Translator
+	Gh0stOS        bool
 	Update         gh0st.UpdateState
 	UpdateText     string
 	UpdateTone     string
@@ -326,7 +343,7 @@ func (s *Server) handlePackages(w http.ResponseWriter, r *http.Request) {
 func (s *Server) buildPackagesData(r *http.Request, tr i18n.Translator, up *uploadView) packagesData {
 	cfg := s.Config()
 	d := packagesData{
-		Translator: tr, Update: gh0st.LoadUpdateState(s.P), Progress: gh0st.UpdateProgress(s.P),
+		Translator: tr, Gh0stOS: s.P.IsGh0stOS(), Update: gh0st.LoadUpdateState(s.P), Progress: gh0st.UpdateProgress(s.P),
 		Query: strings.TrimSpace(r.URL.Query().Get("q")), MaxUploadMB: cfg.Limits.MaxUploadMB, RecentJobs: s.Jobs.Recent(5),
 		DeviceUser: cfg.Auth.DeviceUser, Upload: up,
 	}
@@ -370,12 +387,13 @@ func (s *Server) handlePackagesStatusFragment(w http.ResponseWriter, r *http.Req
 
 type logsData struct {
 	i18n.Translator
-	Batch  gh0st.LogBatch
-	Source string
-	Unit   string
-	Lines  int
-	Units  []string
-	Poll   bool
+	Batch    gh0st.LogBatch
+	Source   string
+	Unit     string
+	UserUnit string
+	Lines    int
+	Units    []string
+	Poll     bool
 }
 
 func (s *Server) buildLogs(r *http.Request) logsData {
@@ -385,8 +403,11 @@ func (s *Server) buildLogs(r *http.Request) logsData {
 		src = "user"
 	}
 	unit := r.URL.Query().Get("unit")
+	userUnit := s.P.UserJournalUnit()
 	if src == "user" {
-		unit = "gh0st.service"
+		if unit != "gh0st.service" && unit != "APPLaunch.service" {
+			unit = userUnit
+		}
 	} else if unit != "" {
 		// keep only allowlisted units
 		ok := false
@@ -400,7 +421,7 @@ func (s *Server) buildLogs(r *http.Request) logsData {
 		}
 	}
 	lines := parseIntDefault(r.URL.Query().Get("lines"), 200, 20, 2000)
-	return logsData{Translator: tr, Source: src, Unit: unit, Lines: lines, Units: gh0st.SystemLogUnits,
+	return logsData{Translator: tr, Source: src, Unit: unit, UserUnit: userUnit, Lines: lines, Units: gh0st.SystemLogUnits,
 		Batch: gh0st.ReadLogs(r.Context(), s.Runner, s.P, src, unit, lines)}
 }
 

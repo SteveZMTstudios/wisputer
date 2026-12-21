@@ -360,6 +360,28 @@ func TestComputeStates(t *testing.T) {
 	}
 }
 
+func TestFindStoreAppFallsBackToPackageName(t *testing.T) {
+	snap := Snapshot{
+		Apps:   []App{{Stem: "zerodesk", File: "zerodesk.desktop"}, {Stem: "foo", File: "foo.desktop"}},
+		States: map[string]AppState{"zerodesk": {Isolation: "sandboxed"}, "foo": {Isolation: "unsandboxed"}},
+	}
+	// The real gh0st-store catalog leaves desktop empty; <package>.desktop wins.
+	a, st, ok := FindStoreApp(snap, "zerodesk", "")
+	if !ok || a.Stem != "zerodesk" || st.Isolation != "sandboxed" {
+		t.Errorf("package fallback = %+v %+v %v", a, st, ok)
+	}
+	a, _, ok = FindStoreApp(snap, "other", "foo.desktop")
+	if !ok || a.Stem != "foo" {
+		t.Errorf("explicit desktop = %+v %v", a, ok)
+	}
+	if _, _, ok := FindStoreApp(snap, "missing", "missing.desktop"); ok {
+		t.Error("missing app found")
+	}
+	if _, _, ok := FindStoreApp(snap, "", ""); ok {
+		t.Error("empty lookup found")
+	}
+}
+
 func TestRootListTrust(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "unsandboxed")

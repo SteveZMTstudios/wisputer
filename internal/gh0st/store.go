@@ -309,7 +309,7 @@ func StoreOutcomeText(word string) string {
 	case "space":
 		return "not enough disk space"
 	case "battery":
-		return "battery too low; charge above 30%"
+		return "battery is too low; charge to at least 30%"
 	case "failed":
 		return "failed"
 	}

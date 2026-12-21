@@ -95,7 +95,7 @@ func errText(m *Model, err error) string {
 	var ae *APIError
 	if ok := asAPI(err, &ae); ok {
 		if ae.Code == "locked" && ae.RetryIn > 0 {
-			return m.Tf("暂时锁定，请在 %d 秒后重试：%s", "Locked for %d s: %s", ae.RetryIn, ae.Message)
+			return m.Tf("暂时锁定，%d 秒后重试：%s", "Locked for %d s: %s", ae.RetryIn, ae.Message)
 		}
 		return ae.Message
 	}
@@ -247,14 +247,19 @@ func (v *overviewView) pairs(m *Model) [][2]string {
 		}
 		pairs = append(pairs, [2]string{m.T("服务", "Services"), strings.Join(svc, "  ")})
 	}
-	upd := fmt.Sprintf("%s · %s · %d %s", d.UpdateText, d.Update.Channel, len(d.Update.Packages), m.T("个更新", "updates"))
-	pairs = append(pairs, [2]string{m.T("更新", "Updates"), upd})
-	if d.Progress != nil {
-		pct := "-"
-		if d.Progress.Percent != nil {
-			pct = fmt.Sprintf("%d%%", *d.Progress.Percent)
+	if !d.Gh0stOS {
+		pairs = append(pairs, [2]string{m.T("平台", "Platform"), m.T("原厂 Cardputer Zero 系统（APPLaunch）", "Stock Cardputer Zero system (APPLaunch)")})
+	}
+	if d.Gh0stOS {
+		upd := fmt.Sprintf("%s · %s · %d %s", d.UpdateText, d.Update.Channel, len(d.Update.Packages), m.T("个更新", "updates"))
+		pairs = append(pairs, [2]string{m.T("更新", "Updates"), upd})
+		if d.Progress != nil {
+			pct := "-"
+			if d.Progress.Percent != nil {
+				pct = fmt.Sprintf("%d%%", *d.Progress.Percent)
+			}
+			pairs = append(pairs, [2]string{m.T("进度", "Progress"), fmt.Sprintf("%s %s %s", d.Progress.Phase, d.Progress.Item, pct)})
 		}
-		pairs = append(pairs, [2]string{m.T("进度", "Progress"), fmt.Sprintf("%s %s %s", d.Progress.Phase, d.Progress.Item, pct)})
 	}
 	return pairs
 }
@@ -446,7 +451,8 @@ func (v *appsView) current() *appEntry {
 	}
 	return &list[v.sel]
 }
-func (v *appsView) ctl() bool { return v.data != nil && v.data.CtlAvailable }
+func (v *appsView) ctl() bool     { return v.data != nil && v.data.CtlAvailable }
+func (v *appsView) gh0stOS() bool { return v.data != nil && v.data.Gh0stOS }
 
 func (v *appsView) Body(m *Model, w, h int) []row {
 	if v.data == nil {
@@ -467,7 +473,7 @@ func (v *appsView) Body(m *Model, w, h int) []row {
 	var rows []row
 	if len(list) == 0 {
 		msg := m.T("没有应用", "No apps")
-		if v.data != nil && !v.ctl() {
+		if v.gh0stOS() && !v.ctl() {
 			msg = m.T("没有应用（shell 控制补丁未安装）", "No apps (shell control patch not installed)")
 		}
 		rows = emptyRows(msg, w, cGrey)
@@ -515,19 +521,23 @@ func (v *appsView) Body(m *Model, w, h int) []row {
 			}
 			r.add(dot, style{fg: dotCol, bg: bg})
 			r.add(" "+pad(e.App.Name, nameW, false), style{fg: cWhite, bg: bg, bold: sel})
-			r.add(" "+pad(stateWord, stateW, false), style{fg: stateCol, bg: bg})
-			var flagTxt string
-			var flagCol = cGrey
-			if e.St.Isolation == "unsandboxed" {
-				flagTxt, flagCol = m.T("无沙箱", "unsandboxed"), cRed
-			} else if e.St.Isolation == "built_in" {
-				flagTxt, flagCol = m.T("内置", "built-in"), cLtBlue
-			} else if e.St.Pinned {
-				flagTxt, flagCol = m.T("置顶", "pinned"), cYellow
-			} else if e.St.Background {
-				flagTxt, flagCol = m.T("后台", "bg"), cGreen
+			if v.gh0stOS() {
+				r.add(" "+pad(stateWord, stateW, false), style{fg: stateCol, bg: bg})
+				var flagTxt string
+				var flagCol = cGrey
+				if e.St.Isolation == "unsandboxed" {
+					flagTxt, flagCol = m.T("无沙箱", "unsandboxed"), cRed
+				} else if e.St.Isolation == "built_in" {
+					flagTxt, flagCol = m.T("内置", "built-in"), cLtBlue
+				} else if e.St.Pinned {
+					flagTxt, flagCol = m.T("置顶", "pinned"), cYellow
+				} else if e.St.Background {
+					flagTxt, flagCol = m.T("后台", "bg"), cGreen
+				}
+				r.add(" "+clip(flagTxt, flagW), style{fg: flagCol, bg: bg})
+			} else {
+				r.add(" "+clip(m.T("原厂 Cardputer Zero", "stock Cardputer Zero"), maxInt(w-3-nameW, 8)), style{fg: cGrey, bg: bg})
 			}
-			r.add(" "+clip(flagTxt, flagW), style{fg: flagCol, bg: bg})
 			rows = append(rows, r)
 		}
 	}
@@ -541,6 +551,13 @@ func (v *appsView) Body(m *Model, w, h int) []row {
 }
 
 func (v *appsView) Chips(m *Model) []chip {
+	menuChip := chip{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd { return m.push(newMenuView(m, m.T("应用", "Apps"), v.menu(m))) }}
+	if !v.gh0stOS() {
+		return []chip{
+			{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }},
+			menuChip,
+		}
+	}
 	canCtl := v.ctl()
 	openLabel := m.T("打开|开", "Open")
 	stopLabel := m.T("停止", "Stop")
@@ -577,7 +594,6 @@ func (v *appsView) Chips(m *Model) []chip {
 		pinChip.style = ""
 		pinChip.act = func(m *Model) tea.Cmd { return v.togglePin(m) }
 	}
-	menuChip := chip{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd { return m.push(newMenuView(m, m.T("应用", "Apps"), v.menu(m))) }}
 	return []chip{openChip, stopChip, pinChip, menuChip}
 }
 func (v *appsView) togglePin(m *Model) tea.Cmd {
@@ -594,25 +610,29 @@ func (v *appsView) togglePin(m *Model) tea.Cmd {
 func (v *appsView) menu(m *Model) []menuItem {
 	items := []menuItem{}
 	if e := v.current(); e != nil {
-		items = append(items,
-			menuItem{Label: m.T("详情", "Details"), Hint: "d", Action: func(m *Model) tea.Cmd { return m.push(newAppDetailView(e.App.Stem)) }},
-			menuItem{Label: m.T("打开 / 聚焦", "Open / focus"), Hint: "o", Action: func(m *Model) tea.Cmd {
-				return m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "open"}})
-			}},
-			menuItem{Label: m.T("停止", "Stop"), Hint: "t", Action: func(m *Model) tea.Cmd {
-				return m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "stop"}})
-			}},
-			menuItem{Label: m.T("置顶 / 取消置顶", "Pin / unpin"), Hint: "p", Action: func(m *Model) tea.Cmd { return v.togglePin(m) }},
-		)
+		items = append(items, menuItem{Label: m.T("详情", "Details"), Hint: "d", Action: func(m *Model) tea.Cmd { return m.push(newAppDetailView(e.App.Stem)) }})
+		if v.gh0stOS() {
+			items = append(items,
+				menuItem{Label: m.T("打开 / 聚焦", "Open / focus"), Hint: "o", Action: func(m *Model) tea.Cmd {
+					return m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "open"}})
+				}},
+				menuItem{Label: m.T("停止", "Stop"), Hint: "t", Action: func(m *Model) tea.Cmd {
+					return m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "stop"}})
+				}},
+				menuItem{Label: m.T("置顶 / 取消置顶", "Pin / unpin"), Hint: "p", Action: func(m *Model) tea.Cmd { return v.togglePin(m) }},
+			)
+		}
 	}
 	items = append(items,
 		menuItem{Label: m.T("过滤", "Filter"), Hint: "/", Action: func(m *Model) tea.Cmd { v.filter.active = true; return nil }},
 		menuItem{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
-		menuItem{Label: m.T("重新加载 shell 配置 (SIGHUP)", "Reload shell config (SIGHUP)"), Action: func(m *Model) tea.Cmd {
-			return m.runAction(&pendingAction{Path: "/api/apps/reload", Body: map[string]any{}})
-		}},
-		menuItem{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
 	)
+	if v.gh0stOS() {
+		items = append(items, menuItem{Label: m.T("重新加载 shell 配置 (SIGHUP)", "Reload shell config (SIGHUP)"), Action: func(m *Model) tea.Cmd {
+			return m.runAction(&pendingAction{Path: "/api/apps/reload", Body: map[string]any{}})
+		}})
+	}
+	items = append(items, menuItem{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }})
 	return items
 }
 func (v *appsView) Typing() bool { return v.filter.active }
@@ -656,15 +676,21 @@ func (v *appsView) Keys(m *Model, k string) (bool, tea.Cmd) {
 		}
 		return true, nil
 	case k == "o":
-		if e := v.current(); e != nil {
-			return true, m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "open"}})
+		if v.gh0stOS() {
+			if e := v.current(); e != nil {
+				return true, m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "open"}})
+			}
 		}
 	case k == "t":
-		if e := v.current(); e != nil {
-			return true, m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "stop"}})
+		if v.gh0stOS() {
+			if e := v.current(); e != nil {
+				return true, m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "stop"}})
+			}
 		}
 	case k == "p":
-		return true, v.togglePin(m)
+		if v.gh0stOS() {
+			return true, v.togglePin(m)
+		}
 	case k == "r":
 		return true, v.Refresh(m)
 	}
@@ -694,6 +720,7 @@ func (v *appDetailView) app() (*appEntry, bool) {
 	}
 	return &appEntry{App: a, St: v.data.Snapshot.States[a.Stem]}, true
 }
+func (v *appDetailView) gh0stOS() bool { return v.data != nil && v.data.Gh0stOS }
 func (v *appDetailView) Title(m *Model) string {
 	if e, ok := v.app(); ok {
 		return e.App.Name
@@ -771,6 +798,12 @@ func (v *appDetailView) menu(m *Model) []menuItem {
 		return []menuItem{{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }}}
 	}
 	a, s := e.App, e.St
+	if !v.gh0stOS() {
+		return []menuItem{
+			{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
+			{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
+		}
+	}
 	var items []menuItem
 	onOff := func(on bool) string {
 		if on {
@@ -849,6 +882,14 @@ func (v *appDetailView) pairs(m *Model) [][2]string {
 	if a.Ours {
 		src = "Gh0st"
 	}
+	if !v.gh0stOS() {
+		return [][2]string{
+			{m.T("标识", "ID"), fmt.Sprintf("%s · %s", a.File, src)},
+			{"Exec", a.Exec},
+			{m.T("平台", "Platform"), m.T("原厂 Cardputer Zero 系统（APPLaunch）", "Stock Cardputer Zero system (APPLaunch)")},
+			{m.T("说明", "Note"), m.T("隔离、Root 权限、权限访问与后台运行设置仅适用于 Gh0st OS。", "Isolation, root access, permissions and background settings apply only to Gh0st OS.")},
+		}
+	}
 	iso := m.T("沙箱中", "sandboxed")
 	switch s.Isolation {
 	case "built_in":
@@ -920,6 +961,9 @@ func (v *appDetailView) Chips(m *Model) []chip {
 	if !ok {
 		return []chip{{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }}, {slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd { return m.push(newMenuView(m, m.T("应用", "App"), v.menu(m))) }}}
 	}
+	if !v.gh0stOS() {
+		return []chip{{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }}, {slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd { return m.push(newMenuView(m, e.App.Name, v.menu(m))) }}}
+	}
 	ctl := v.data.CtlAvailable
 	openStyle := "main"
 	if !ctl {
@@ -968,6 +1012,17 @@ func (v *appDetailView) Keys(m *Model, k string) (bool, tea.Cmd) {
 	case isPgDn(k):
 		v.scroll += 8
 		return true, nil
+	}
+	if !v.gh0stOS() {
+		switch {
+		case k == "r":
+			return true, v.Refresh(m)
+		case isOK(k):
+			return true, m.push(newMenuView(m, v.Title(m), v.menu(m)))
+		}
+		return false, nil
+	}
+	switch {
 	case k == "o":
 		return true, v.run(m, "open", nil)
 	case k == "t":
@@ -1058,12 +1113,17 @@ func (v *storeView) current() *gh0st.StoreApp {
 	}
 	return &list[v.sel]
 }
+func (v *storeView) gh0stOS() bool { return v.data != nil && v.data.Gh0stOS }
 func (v *storeView) Body(m *Model, w, h int) []row {
 	if v.data == nil {
 		if v.err != nil {
 			return errorRows(m, v.err, w)
 		}
 		return []row{{bg: cNone}, textRow(" "+m.T("加载中…", "Loading…"), cGrey, cNone)}
+	}
+	if !v.gh0stOS() {
+		return emptyRows(m.T("M5 Store 管理仅适用于 Gh0st OS。原厂 Cardputer Zero 系统使用设备上的 App Store 安装、更新或卸载应用。",
+			"M5 Store management is available only on Gh0st OS. On the stock Cardputer Zero system, use the App Store on the device to install, update or remove apps."), w, cYellow)
 	}
 	showFilter := v.filter.active || v.filter.text != ""
 	bodyH := h
@@ -1177,6 +1237,9 @@ func (v *storeView) cycleMirror(m *Model) tea.Cmd {
 	return m.setFlash(m.T("镜像: ", "Mirror: ")+next, cGreen)
 }
 func (v *storeView) menu(m *Model) []menuItem {
+	if !v.gh0stOS() {
+		return []menuItem{{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }}}
+	}
 	return []menuItem{
 		{Label: m.T("刷新目录", "Refresh catalog"), Hint: "r", Action: func(m *Model) tea.Cmd {
 			return m.runAction(&pendingAction{Path: "/api/store/action", Body: map[string]any{"action": "refresh"}})
@@ -1185,12 +1248,15 @@ func (v *storeView) menu(m *Model) []menuItem {
 			return m.runAction(&pendingAction{Path: "/api/store/action", Body: map[string]any{"action": "upgrade", "mirror": v.mirror}, Tool: "helper",
 				Reason: m.T("更新全部 Store 应用需要设备密码。", "Updating all Store apps requires the device password.")})
 		}},
-		{Label: m.T("切换镜像（当前 ", "Cycle mirror (now ") + v.mirrorLabel(m) + ")", Hint: "m", Action: func(m *Model) tea.Cmd { return v.cycleMirror(m) }},
+		{Label: m.T("切换镜像: ", "Mirror: ") + v.mirrorLabel(m) + ")", Hint: "m", Action: func(m *Model) tea.Cmd { return v.cycleMirror(m) }},
 		{Label: m.T("过滤", "Filter"), Hint: "/", Action: func(m *Model) tea.Cmd { v.filter.active = true; return nil }},
 		{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
 	}
 }
 func (v *storeView) Chips(m *Model) []chip {
+	if !v.gh0stOS() {
+		return nil
+	}
 	return []chip{
 		{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd {
 			return m.runAction(&pendingAction{Path: "/api/store/action", Body: map[string]any{"action": "refresh"}})
@@ -1220,6 +1286,9 @@ func (v *storeView) Back(m *Model) (bool, tea.Cmd) {
 	return false, nil
 }
 func (v *storeView) Keys(m *Model, k string) (bool, tea.Cmd) {
+	if !v.gh0stOS() {
+		return false, nil
+	}
 	if v.filter.active {
 		return v.filter.key(m, k, &v.sel, &v.top, func() int { return len(v.filtered()) })
 	}
@@ -1304,6 +1373,18 @@ func (v *storeDetailView) Update(m *Model, msg tea.Msg) (bool, tea.Cmd) {
 	}
 	return false, nil
 }
+func (v *storeDetailView) gh0stOS() bool { return v.data != nil && v.data.Gh0stOS }
+func (v *storeDetailView) appEntry() (appEntry, bool) {
+	a, ok := v.app()
+	if !ok || v.data == nil {
+		return appEntry{}, false
+	}
+	ga, st, ok := gh0st.FindStoreApp(v.data.Snapshot, v.pkg, a.Desktop)
+	if !ok {
+		return appEntry{}, false
+	}
+	return appEntry{App: ga, St: st}, true
+}
 func (v *storeDetailView) installed() string {
 	if v.data == nil {
 		return ""
@@ -1324,7 +1405,7 @@ func (v *storeDetailView) install(m *Model, mirror string) tea.Cmd {
 }
 func (v *storeDetailView) confirmRemove(m *Model) tea.Cmd {
 	return m.push(newConfirmView(m.T("卸载应用？", "Remove app?"),
-		m.Tf("将卸载 %s。gh0st-store 引擎会在 apt 只移除该应用及其不再需要的依赖时执行。", "This will remove %s. The gh0st-store engine only proceeds when apt removes just this app and nothing else that is still needed."),
+		m.Tf("将卸载 %s。gh0st-store 引擎会在 apt 只移除该应用及其不再需要的依赖时执行。", "This will remove %s. The gh0st-store engine only proceeds when apt removes only this app and nothing else that is still needed."),
 		func(m *Model) tea.Cmd {
 			return m.runAction(&pendingAction{Path: "/api/store/action", Body: map[string]any{"action": "remove", "package": v.pkg}, Tool: "helper",
 				Reason: m.T("卸载 Store 应用需要设备密码（gh0st-helper 校验）。", "Removing a Store app requires the device password (checked by gh0st-helper).")})
@@ -1341,7 +1422,17 @@ func (v *storeDetailView) Body(m *Model, w, h int) []row {
 	if !ok {
 		return emptyRows(m.T("该应用不在 M5 应用列表中", "App not in the M5 app list"), w, cRed)
 	}
+	if !v.gh0stOS() {
+		return emptyRows(m.T("M5 Store 管理仅适用于 Gh0st OS。原厂 Cardputer Zero 系统使用设备上的 App Store。",
+			"M5 Store management is available only on Gh0st OS. On the stock Cardputer Zero system, use the App Store on the device."), w, cYellow)
+	}
 	inst := v.installed()
+	onOff := func(b bool) string {
+		if b {
+			return m.T("开", "on")
+		}
+		return m.T("关", "off")
+	}
 	pairs := [][2]string{
 		{m.T("包名", "Package"), a.Package},
 		{m.T("版本", "Version"), a.Version + fmt.Sprintf(" · %s", humanBytes(a.Size))},
@@ -1354,7 +1445,32 @@ func (v *storeDetailView) Body(m *Model, w, h int) []row {
 	if a.Flags != "" && a.Flags != "-" {
 		pairs = append(pairs, [2]string{"Flags", strings.ReplaceAll(a.Flags, ",", ", ")})
 	}
-	rows := kvRows(m, pairs, w, 10)
+	if inst != "" {
+		if e, ok := v.appEntry(); ok {
+			iso := m.T("沙箱中", "sandboxed")
+			switch e.St.Isolation {
+			case "built_in":
+				iso = m.T("内置（无沙箱）", "built-in (no sandbox)")
+			case "unsandboxed":
+				iso = m.T("已退出沙箱", "unsandboxed")
+			}
+			if !e.App.BuiltIn() {
+				pairs = append(pairs, [2]string{m.T("隔离", "Isolation"), iso})
+			}
+			pairs = append(pairs,
+				[2]string{m.T("后台", "Background"), onOff(e.St.Background)},
+				[2]string{m.T("置顶", "Pinned"), onOff(e.St.Pinned)},
+			)
+			if !e.App.Ours {
+				pairs = append(pairs, [2]string{m.T("Root 权限", "Root access"), e.St.RootAccess})
+			}
+			pairs = append(pairs, [2]string{m.T("权限", "Permissions"), fmt.Sprintf("%s %s · %s %s · %s %s · %s %s",
+				m.T("网络", "Network"), onOff(e.St.Grants.Network), m.T("相机", "Camera"), onOff(e.St.Grants.Camera),
+				m.T("麦克风", "Microphone"), onOff(e.St.Grants.Mic), m.T("键盘", "Keyboard"), onOff(e.St.Grants.Keyboard))})
+			pairs = append(pairs, [2]string{m.T("设置", "Settings"), m.T("按 8 打开菜单（隔离、Root、权限、后台、置顶、文件夹）", "Press 8 for the menu (isolation, root, permissions, background, pin, folder)")})
+		}
+	}
+	rows := kvRows(m, pairs, w, 12)
 	if ab, ok := v.data.View.About[v.pkg]; ok && ab.Description != "" {
 		rows = append(rows, row{bg: cNone})
 		for _, l := range wrapText(ab.Description, w-2) {
@@ -1389,6 +1505,9 @@ func statusLabel(m *Model, inst string, upd bool) string {
 }
 
 func (v *storeDetailView) Chips(m *Model) []chip {
+	if !v.gh0stOS() {
+		return nil
+	}
 	if _, ok := v.app(); !ok {
 		return []chip{{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }},
 			{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd { return m.push(newMenuView(m, "M5 Store", v.menu(m))) }}}
@@ -1416,10 +1535,111 @@ func (v *storeDetailView) Chips(m *Model) []chip {
 	return []chip{installedChip, removeChip, refreshChip, menuChip}
 }
 
+// settingsMenu exposes Gh0st OS per-app settings for an installed Store app.
+func (v *storeDetailView) settingsMenu(m *Model) []menuItem {
+	e, ok := v.appEntry()
+	if !ok {
+		return nil
+	}
+	stem := e.App.Stem
+	path := "/api/apps/" + stem + "/action"
+	onOff := func(on bool) string {
+		if on {
+			return "→ " + m.T("关", "off")
+		}
+		return "→ " + m.T("开", "on")
+	}
+	var items []menuItem
+	if !e.App.BuiltIn() {
+		if e.St.Isolation == "unsandboxed" {
+			items = append(items, menuItem{Label: m.T("重新开启沙箱隔离", "Re-enable sandbox isolation"), Action: func(m *Model) tea.Cmd {
+				return m.runAction(&pendingAction{Path: path, Body: map[string]any{"action": "isolation", "value": "on"}, Tool: "helper",
+					Reason: m.T("开启沙箱隔离需要设备密码（gh0st-helper 校验）。", "Re-enabling sandbox isolation requires the device password (checked by gh0st-helper).")})
+			}})
+		} else {
+			items = append(items, menuItem{Label: m.T("关闭沙箱隔离（危险）", "Turn isolation off (dangerous)"), Action: func(m *Model) tea.Cmd {
+				return m.push(newConfirmView(m.T("关闭沙箱隔离？", "Turn isolation off?"),
+					m.T("关闭后该应用可以读取 ~/.ssh、其它应用数据与所有输入设备。修改从下次启动起生效。", "With isolation off this app can read ~/.ssh, other apps' data and every input device. The change takes effect on the next start."),
+					func(m *Model) tea.Cmd {
+						return m.runAction(&pendingAction{Path: path, Body: map[string]any{"action": "isolation", "value": "off"}, Tool: "helper",
+							Reason: m.T("关闭沙箱隔离需要设备密码（gh0st-helper 校验）。", "Turning isolation off requires the device password (checked by gh0st-helper).")})
+					}))
+			}})
+		}
+	}
+	grant := func(leaf, label string, on bool) menuItem {
+		val := "on"
+		if on {
+			val = "off"
+		}
+		return menuItem{Label: label + ": " + m.onOffLabel(on) + " " + onOff(on), Action: func(m *Model) tea.Cmd {
+			return m.runAction(&pendingAction{Path: path, Body: map[string]any{"action": leaf, "value": val}})
+		}}
+	}
+	items = append(items,
+		grant("network", m.T("网络", "Network"), e.St.Grants.Network),
+		grant("camera", m.T("相机", "Camera"), e.St.Grants.Camera),
+		grant("mic", m.T("麦克风", "Microphone"), e.St.Grants.Mic),
+	)
+	if !e.App.Ours && v.data.Snapshot.InputMethods {
+		items = append(items, grant("input", m.T("输入法", "Input methods"), e.St.Grants.Input))
+	}
+	if !e.App.Ours {
+		items = append(items, grant("keyboard", m.T("直接键盘", "Direct keyboard"), e.St.Grants.Keyboard))
+	}
+	bgVal := "on"
+	if e.St.Background {
+		bgVal = "off"
+	}
+	items = append(items, menuItem{Label: m.T("后台运行", "Run in background") + ": " + m.onOffLabel(e.St.Background) + " " + onOff(e.St.Background), Action: func(m *Model) tea.Cmd {
+		return m.runAction(&pendingAction{Path: path, Body: map[string]any{"action": "background", "value": bgVal}})
+	}})
+	if e.App.Asks("nettools") {
+		val := "on"
+		if e.St.Grants.Nettools {
+			val = "off"
+		}
+		items = append(items, menuItem{Label: m.T("网络工具", "Network tools") + ": " + m.onOffLabel(e.St.Grants.Nettools) + " " + onOff(e.St.Grants.Nettools), Action: func(m *Model) tea.Cmd {
+			return m.runAction(&pendingAction{Path: path, Body: map[string]any{"action": "nettools", "value": val}, Tool: "helper",
+				Reason: m.T("修改 Network tools 授权需要设备密码（gh0st-helper 校验）。", "Changing the Network tools grant requires the device password (checked by gh0st-helper).")})
+		}})
+	}
+	if !e.App.Ours {
+		next := map[string]string{"ask": "always", "always": "never", "never": "ask"}[e.St.RootAccess]
+		items = append(items, menuItem{Label: m.T("Root 权限", "Root access") + ": " + e.St.RootAccess + " → " + next, Action: func(m *Model) tea.Cmd {
+			return m.runAction(&pendingAction{Path: path, Body: map[string]any{"action": "root", "value": next}, Tool: "helper",
+				Reason: m.T("修改 Root 权限需要设备密码（gh0st-helper 校验）。", "Changing Root access requires the device password (checked by gh0st-helper).")})
+		}})
+	}
+	pinAct := "pin"
+	if e.St.Pinned {
+		pinAct = "unpin"
+	}
+	items = append(items, menuItem{Label: m.T("置顶 / 取消置顶", "Pin / unpin") + ": " + m.onOffLabel(e.St.Pinned), Action: func(m *Model) tea.Cmd {
+		return m.runAction(&pendingAction{Path: path, Body: map[string]any{"action": pinAct}})
+	}})
+	items = append(items, menuItem{Label: m.T("设置文件夹", "Set folder"), Action: func(m *Model) tea.Cmd {
+		iv := &inputView{title: m.T("主屏文件夹", "Home folder"), prompt: m.T("为应用设置主屏文件夹；留空表示移出文件夹。最长 32 个字符。", "Home folder for this app; leave empty for none. Max 32 characters."), value: e.St.Folder}
+		iv.onSubmit = func(m *Model, val string) tea.Cmd {
+			return m.runAction(&pendingAction{Path: path, Body: map[string]any{"action": "folder", "value": val}})
+		}
+		return m.push(iv)
+	}})
+	return items
+}
+
 func (v *storeDetailView) menu(m *Model) []menuItem {
+	if !v.gh0stOS() {
+		return []menuItem{{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }}}
+	}
 	items := []menuItem{
 		{Label: m.T("安装 / 更新", "Install / update"), Hint: "i", Action: func(m *Model) tea.Cmd { return v.install(m, v.mirror) }},
 		{Label: m.T("卸载", "Remove"), Hint: "x", Action: func(m *Model) tea.Cmd { return v.confirmRemove(m) }},
+	}
+	if v.installed() != "" {
+		if _, ok := v.appEntry(); ok {
+			items = append(items, v.settingsMenu(m)...)
+		}
 	}
 	order := []string{"auto", "github", "china"}
 	cur := v.mirror
@@ -1433,7 +1653,7 @@ func (v *storeDetailView) menu(m *Model) []menuItem {
 		}
 	}
 	items = append(items,
-		menuItem{Label: m.T("切换镜像（当前 ", "Cycle mirror (now ") + cur + ")", Hint: "m", Action: func(m *Model) tea.Cmd { v.mirror = next; return m.setFlash(m.T("镜像: ", "Mirror: ")+next, cGreen) }},
+		menuItem{Label: m.T("切换镜像: ", "Mirror: ") + cur + ")", Hint: "m", Action: func(m *Model) tea.Cmd { v.mirror = next; return m.setFlash(m.T("镜像: ", "Mirror: ")+next, cGreen) }},
 		menuItem{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
 		menuItem{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
 	)
@@ -1456,6 +1676,17 @@ func (v *storeDetailView) Keys(m *Model, k string) (bool, tea.Cmd) {
 	case isPgDn(k):
 		v.scroll += 8
 		return true, nil
+	}
+	if !v.gh0stOS() {
+		switch {
+		case isOK(k):
+			return true, m.push(newMenuView(m, v.Title(m), v.menu(m)))
+		case k == "r":
+			return true, v.Refresh(m)
+		}
+		return false, nil
+	}
+	switch {
 	case k == "i" || isOK(k):
 		if _, ok := v.app(); ok && (v.installed() == "" || v.hasUpdate()) {
 			return true, v.install(m, v.mirror)
@@ -1582,7 +1813,7 @@ func (v *packagesView) Body(m *Model, w, h int) []row {
 		}
 		return []row{{bg: cNone}, textRow(" "+m.T("加载中…", "Loading…"), cGrey, cNone)}
 	}
-	if v.showUpdates {
+	if v.gh0stOS() && v.showUpdates {
 		return v.bodyUpdates(m, w, h)
 	}
 	showFilter := v.filter.active || v.filter.text != ""
@@ -1594,26 +1825,28 @@ func (v *packagesView) Body(m *Model, w, h int) []row {
 		bodyH = 2
 	}
 	var rows []row
-	head := fmt.Sprintf(m.T("系统更新: %s · %d 个可更新", "System updates: %s · %d available"), v.data.UpdateText, len(v.data.Update.Packages))
-	headStyle := style{fg: cGrey, bg: cNone}
-	switch v.data.Update.Outcome {
-	case "ok":
-		headStyle.fg = cGreen
-	case "offline", "clock", "space", "battery", "battery-kernel", "locked":
-		headStyle.fg = cYellow
-	case "", "none":
-		headStyle.fg = cGrey
-	default:
-		headStyle.fg = cRed
-	}
-	rows = append(rows, mkRow(" "+clip(head, w-2), headStyle))
-	if v.data.Progress != nil {
-		p := v.data.Progress
-		txt := fmt.Sprintf("%s %s", p.Phase, p.Item)
-		if p.Percent != nil {
-			txt += fmt.Sprintf(" %d%%", *p.Percent)
+	if v.gh0stOS() {
+		head := fmt.Sprintf(m.T("系统更新: %s · %d 个可更新", "System updates: %s · %d available"), v.data.UpdateText, len(v.data.Update.Packages))
+		headStyle := style{fg: cGrey, bg: cNone}
+		switch v.data.Update.Outcome {
+		case "ok":
+			headStyle.fg = cGreen
+		case "offline", "clock", "space", "battery", "battery-kernel", "locked":
+			headStyle.fg = cYellow
+		case "", "none":
+			headStyle.fg = cGrey
+		default:
+			headStyle.fg = cRed
 		}
-		rows = append(rows, mkRow(" "+clip(txt, w-2), style{fg: cBlue, bg: cNone}))
+		rows = append(rows, mkRow(" "+clip(head, w-2), headStyle))
+		if v.data.Progress != nil {
+			p := v.data.Progress
+			txt := fmt.Sprintf("%s %s", p.Phase, p.Item)
+			if p.Percent != nil {
+				txt += fmt.Sprintf(" %d%%", *p.Percent)
+			}
+			rows = append(rows, mkRow(" "+clip(txt, w-2), style{fg: cBlue, bg: cNone}))
+		}
 	}
 	list := v.filtered()
 	listH := bodyH - len(rows)
@@ -1713,7 +1946,7 @@ func (v *packagesView) bodyUpdates(m *Model, w, h int) []row {
 		lines = append(lines, textRow(" "+m.T("没有可更新的系统包", "No system updates"), cGrey, cNone))
 	}
 	if len(u.Unused) > 0 {
-		lines = append(lines, row{bg: cNone}, textRow(m.Tf(" 另有 %d 个不再需要的包（请在设备 Updates 应用中移除）", "  %d unused packages (remove them in the device's Updates app)"), cGrey, cNone))
+		lines = append(lines, row{bg: cNone}, textRow(m.Tf(" 另有 %d 个不再需要的包（在设备 Updates 应用中移除）", "  %d unused packages (remove them in the device's Updates app)"), cGrey, cNone))
 	}
 	bodyH := h - len(rows)
 	if bodyH < 1 {
@@ -1741,8 +1974,9 @@ func (v *packagesView) bodyUpdates(m *Model, w, h int) []row {
 	return rows
 }
 
+func (v *packagesView) gh0stOS() bool { return v.data != nil && v.data.Gh0stOS }
 func (v *packagesView) Chips(m *Model) []chip {
-	if v.showUpdates {
+	if v.gh0stOS() && v.showUpdates {
 		return []chip{
 			{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }},
 			{slot: 2, label: m.T("检查", "Check"), act: func(m *Model) tea.Cmd { return v.checkUpdates(m) }},
@@ -1755,15 +1989,27 @@ func (v *packagesView) Chips(m *Model) []chip {
 		removeChip.style = "danger"
 		removeChip.act = func(m *Model) tea.Cmd { return v.removeSelected(m) }
 	}
+	menuChip := chip{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd { return m.push(newMenuView(m, v.Title(m), v.menu(m))) }}
+	if !v.gh0stOS() {
+		return []chip{removeChip, menuChip}
+	}
 	return []chip{
 		removeChip,
 		{slot: 2, label: m.T("检查", "Check"), act: func(m *Model) tea.Cmd { return v.checkUpdates(m) }},
 		{slot: 3, label: m.T("安装更新|更新", "Install|Upd"), style: "main", act: func(m *Model) tea.Cmd { return v.installUpdates(m) }},
-		{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd { return m.push(newMenuView(m, v.Title(m), v.menu(m))) }},
+		menuChip,
 	}
 }
 
 func (v *packagesView) menu(m *Model) []menuItem {
+	if !v.gh0stOS() {
+		return []menuItem{
+			{Label: m.T("移除所选软件包", "Remove selected package"), Hint: "d", Action: func(m *Model) tea.Cmd { return v.removeSelected(m) }},
+			{Label: m.T("过滤", "Filter"), Hint: "/", Action: func(m *Model) tea.Cmd { v.filter.active = true; return nil }},
+			{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
+			{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
+		}
+	}
 	items := []menuItem{
 		{Label: m.T("检查系统更新", "Check for updates"), Hint: "c", Action: func(m *Model) tea.Cmd { return v.checkUpdates(m) }},
 		{Label: m.T("安装系统更新", "Install updates"), Hint: "i", Action: func(m *Model) tea.Cmd { return v.installUpdates(m) }},
@@ -1795,14 +2041,14 @@ func (v *packagesView) Back(m *Model) (bool, tea.Cmd) {
 		v.filter.active, v.filter.text = false, ""
 		return true, nil
 	}
-	if v.showUpdates {
+	if v.gh0stOS() && v.showUpdates {
 		v.showUpdates = false
 		return true, v.Refresh(m)
 	}
 	return false, nil
 }
 func (v *packagesView) Keys(m *Model, k string) (bool, tea.Cmd) {
-	if v.showUpdates {
+	if v.gh0stOS() && v.showUpdates {
 		switch {
 		case isUp(k):
 			v.scroll--
@@ -1850,16 +2096,20 @@ func (v *packagesView) Keys(m *Model, k string) (bool, tea.Cmd) {
 	case k == "d":
 		return true, v.removeSelected(m)
 	case k == "c":
-		return true, v.checkUpdates(m)
+		if v.gh0stOS() {
+			return true, v.checkUpdates(m)
+		}
 	case k == "i" || isOK(k):
-		if k == "i" {
+		if k == "i" && v.gh0stOS() {
 			return true, v.installUpdates(m)
 		}
 		return true, nil
 	case k == "u":
-		v.showUpdates = true
-		v.scroll = 0
-		return true, nil
+		if v.gh0stOS() {
+			v.showUpdates = true
+			v.scroll = 0
+			return true, nil
+		}
 	case k == "r":
 		return true, v.Refresh(m)
 	}
@@ -1882,7 +2132,7 @@ func (v *logsView) Title(m *Model) string {
 	if v.source == "system" {
 		return m.T("系统日志", "System journal")
 	}
-	return m.T("Gh0st 用户日志", "Gh0st user journal")
+	return m.T("用户日志", "User journal")
 }
 func (v *logsView) Right(m *Model) string {
 	if v.data != nil {
@@ -2057,6 +2307,10 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 	if d.CtlAvailable {
 		ctl = m.T("可用", "available") + " · " + d.CtlPath
 	}
+	platform := m.T("原厂 Cardputer Zero 系统（APPLaunch）", "Stock Cardputer Zero system (APPLaunch)")
+	if d.Gh0stOS {
+		platform = "Gh0st OS"
+	}
 	owner := d.Listen
 	if d.RootMode {
 		owner += " · " + m.T("以 root 运行（特权操作仍校验设备密码）", "running as root (privileged calls still verify the device password)")
@@ -2064,16 +2318,22 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 	pairs := [][2]string{
 		{"wisputer", d.Version},
 		{m.T("主机", "Host"), d.Hostname},
+		{m.T("平台", "Platform"), platform},
 		{m.T("监听", "Listen"), owner},
 		{"TLS", tls},
 		{m.T("管理员密码", "Admin password"), admin},
-		{"Shell ctl", ctl},
 		{m.T("界面语言", "Language"), lang},
-		{m.T("更新", "Updates"), fmt.Sprintf("%s · %d", d.UpdateText, len(d.Update.Packages))},
+	}
+	if d.Gh0stOS {
+		pairs = append(pairs,
+			[2]string{"Shell ctl", ctl},
+			[2]string{m.T("更新", "Updates"), fmt.Sprintf("%s · %d", d.UpdateText, len(d.Update.Packages))},
+		)
 	}
 	rows := kvRows(m, pairs, w, 14)
 	rows = append(rows, row{bg: cNone})
-	for _, l := range wrapText(m.T("TUI 只通过本机 Unix socket（/run/user/1000/wisputer/ctl.sock）连接 wisputer daemon；密码只在需要时由 daemon 交给 gh0st-helper / sudo，不写入磁盘或日志。Web 面板默认 http://<设备IP>:8080（可在 Web 设置页管理独立管理员密码）。", "The TUI only talks to the wisputer daemon over the local Unix socket (/run/user/1000/wisputer/ctl.sock); passwords are only passed by the daemon to gh0st-helper / sudo when needed and are never written to disk or logs. The web panel defaults to http://<device-ip>:8080 (manage the standalone admin password from the web Settings page)."), w-2) {
+	for _, l := range wrapText(m.T("TUI 只通过本机 Unix socket 连接 wisputer daemon；密码只在需要时由 daemon 交给 gh0st-helper / sudo，不写入磁盘或日志。Web 面板地址由“监听”一行给出（默认 0.0.0.0:443，使用 Tailscale 受信 HTTPS 证书）。",
+		"The TUI talks only to the wisputer daemon over the local Unix socket; passwords are passed by the daemon to gh0st-helper or sudo only when needed and are never written to disk or logs. The web panel address is shown on the Listen row (default 0.0.0.0:443 with a trusted Tailscale HTTPS certificate)."), w-2) {
 		rows = append(rows, textRow(" "+l, cGrey, cNone))
 	}
 	return rows

@@ -1,9 +1,11 @@
 # wisputer 实施计划 v5（Go 后端 + Terminal UI（参照 Peers）+ 现成 Web 组件库）
 
 > 项目名：**wisputer**（`wisputer` 二进制、`wisputer.service`、`/etc/wisputer/config.json`）。
-> 状态（2026-12-22 更新）：M1–M5、M7 已在本仓库实现（Go 单二进制 + Web + TUI + 测试 +
-> `.deb` 打包脚本）；**M6 `gh0st-shell` 控制 socket 补丁未实现**（应用启停 UI 只读降级）；
-> 设备上的写入类操作/部署待用户明确授权后执行，设备除只读探测外未被修改。
+> 状态（v0.1.1）：本文是实施计划与调研记录，部分默认值已按部署需求调整：默认监听
+> `0.0.0.0:443` 并使用 HTTPS（`tls.tailscale=true` 时经 `tailscale cert` 获取受信证书），
+> 支持 Gh0st OS 与 Stock Cardputer Zero 系统（APPLaunch），Store 详情页提供已安装应用的
+> Gh0st 设置菜单。运行与部署细节以 `README.md`、`INSTALL.md`、`SECURITY.md` 为准。
+> M6 `gh0st-shell` 控制 socket 补丁的代码不在本仓库中；没有该补丁时应用启停界面显示只读状态。
 >
 > 版本说明（把之前几次误判一并了结）：
 > - v1 独立 Go 实现 → v2 改推 ZeroDesk 上游补丁（依据“最后提交 3 周前、378 commits”误判为活跃）

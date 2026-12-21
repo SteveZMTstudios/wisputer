@@ -184,7 +184,7 @@ func jobError(code int, lines []string) error {
 		}
 	}
 	if msg == "" {
-		msg = "命令失败（退出码 " + itoa(code) + "），请查看输出日志"
+		msg = "命令失败（退出码 " + itoa(code) + "），查看输出日志"
 	}
 	if len(msg) > 300 {
 		msg = msg[:300]

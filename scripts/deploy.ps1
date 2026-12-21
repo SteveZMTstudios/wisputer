@@ -15,12 +15,24 @@
   SSH target, default cardputer.lan.
 .PARAMETER SkipVerify
   Skip the post-install verification checks.
+.PARAMETER Scheme
+  Scheme used for verification and the printed URL: https (default) or http.
+.PARAMETER Port
+  Port used for verification and the printed URL (default 443 for https,
+  8080 for http).
 #>
 param(
     [string]$Version = '',
     [string]$HostName = 'cardputer.lan',
-    [switch]$SkipVerify
+    [switch]$SkipVerify,
+    [ValidateSet('https', 'http')]
+    [string]$Scheme = 'https',
+    [int]$Port = 0
 )
+
+if ($Port -eq 0) {
+    if ($Scheme -eq 'https') { $Port = 443 } else { $Port = 8080 }
+}
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -67,7 +79,9 @@ if ($rc -ne 0) { throw "dpkg -i failed on $HostName (exit $rc)" }
 
 if (-not $SkipVerify) {
     Write-Host "Verifying service, doctor and login page..."
-    $verifyCmd = "systemctl is-active wisputer.service && /usr/bin/wisputer doctor --config /etc/wisputer/config.json && curl -fsS -o /dev/null -w 'http_login=%{http_code}\n' http://127.0.0.1:8080/login"
+    $curlTls = ''
+    if ($Scheme -eq 'https') { $curlTls = '-k ' }
+    $verifyCmd = "systemctl is-active wisputer.service && /usr/bin/wisputer doctor --config /etc/wisputer/config.json && curl ${curlTls}-fsS -o /dev/null -w 'http_login=%{http_code}\n' ${Scheme}://127.0.0.1:${Port}/login"
     & ssh -o BatchMode=yes -o ConnectTimeout=15 $HostName $verifyCmd
     if ($LASTEXITCODE -ne 0) {
         Write-Warning "post-install verification failed; check 'systemctl status wisputer' and 'journalctl -u wisputer -n 50' on $HostName"
@@ -75,9 +89,14 @@ if (-not $SkipVerify) {
     }
 }
 
+$portSuffix = ''
+if (-not (($Scheme -eq 'https' -and $Port -eq 443) -or ($Scheme -eq 'http' -and $Port -eq 80))) {
+    $portSuffix = ":$Port"
+}
 Write-Host ""
-Write-Host "wisputer $Version installed on $HostName."
-Write-Host "  Web UI : http://${HostName}:8080  (login with the device user password)"
+Write-Host "wisputer $Version installed on $HostName and running in the background as wisputer.service."
+Write-Host "  Web UI : ${Scheme}://${HostName}${portSuffix}  (login with the device user password)"
 Write-Host "  TUI    : open the Wisputer app on the device, or run 'ssh $HostName' then 'wisputer tui'"
-Write-Host "  HTTPS  : sudo wisputer gen-cert --host ${HostName},<device-ip>  (then edit /etc/wisputer/config.json)"
-Write-Host "  Note   : app open/stop needs the optional gh0st-shell control-socket patch; until then state is read-only."
+Write-Host "  HTTPS  : when Tailscale is connected, the default config uses port 443 with a trusted certificate from tailscale cert."
+Write-Host "  Logs   : sudo journalctl -u wisputer -n 50 --no-pager"
+Write-Host "  Note   : app open/stop needs the optional gh0st-shell control-socket patch on Gh0st OS; stock Cardputer Zero systems show apps read-only."

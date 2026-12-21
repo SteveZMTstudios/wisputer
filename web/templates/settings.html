@@ -8,7 +8,7 @@
           <div class="datagrid-item"><div class="datagrid-title">wisputer</div><div class="datagrid-content">{{$.Version}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "监听地址" "Listen address"}}</div><div class="datagrid-content">{{.Config.Listen}}{{if .Config.TLSEnabled}} · HTTPS{{else}} · HTTP{{end}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "仅允许 LAN/Tailscale 来源" "LAN/Tailscale sources only"}}</div><div class="datagrid-content">{{if .Config.LanOnly}}{{.T "是" "yes"}} ({{.Config.AllowedCount}} CIDR){{else}}{{.T "否（允许任意来源）" "no (any source allowed)"}}{{end}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "运行身份" "Running as"}}</div><div class="datagrid-content">{{if .Config.RootMode}}root ({{.T "特权调用仍校验设备密码" "privileged calls still verify the device password"}}){{else}}{{.Config.DeviceUser}} ({{.T "非 root，经 pkexec/sudo 提权" "non-root, escalates via pkexec/sudo"}}){{end}}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{{.T "运行身份" "Running as"}}</div><div class="datagrid-content">{{if .Config.RootMode}}root ({{.T "特权调用仍校验设备密码" "privileged calls still verify the device password"}}){{else}}{{.Config.DeviceUser}} ({{.T "非 root，经 pkexec/sudo 提权" "non-root, escalates with pkexec and sudo"}}){{end}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "设备密码登录" "Device password login"}}</div><div class="datagrid-content">{{if .Config.DeviceAuthOn}}{{.T "开启" "on"}}{{else}}{{.T "关闭" "off"}}{{end}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "独立管理员密码" "Standalone admin password"}}</div><div class="datagrid-content">{{if .AdminEnabled}}{{.T "已配置" "configured"}} ({{.AdminSource}}){{else}}{{.T "未配置" "not configured"}}{{end}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "会话" "Sessions"}}</div><div class="datagrid-content">{{.Config.SessionCount}} · {{.Tf "空闲 %d 分钟 / 最长 %d 小时" "idle %d min / max %d h" .Config.IdleMinutes .Config.AbsHours}}</div></div>
@@ -26,7 +26,7 @@
     <div class="card">
       <div class="card-header"><h3 class="card-title">{{icon "key"}} {{.T "独立管理员密码" "Standalone admin password"}}</h3></div>
       <div class="card-body">
-        <p class="text-secondary small">{{.T "可选：设置一个只用于浏览器登录的独立密码（至少 8 个字符）。特权操作（隔离、Store、apt 等）仍然需要上面的设备密码。修改或清除需要先验证设备密码，并使其他浏览器会话退出。" "Optional: set a separate password for signing in to the browser (at least 8 characters). Privileged actions (isolation, Store, apt, ...) still require the device password above. Changing or clearing it verifies the device password first and signs out other browser sessions."}}</p>
+        <p class="text-secondary small">{{.T "可选：设置一个只用于浏览器登录的独立密码（至少 8 个字符）。特权操作（隔离、Store、apt 等）仍然需要上面的设备密码。修改或清除需要先验证设备密码，并使其他浏览器会话退出。" "Optional: set a separate password for signing in to the browser (at least 8 characters). Privileged actions (isolation, Store, apt, ...) still require the device password on this page. Changing or clearing it verifies the device password first and signs out other browser sessions."}}</p>
         <form method="post" action="/settings/admin-password" class="mb-3">
           <input type="hidden" name="_csrf" value="{{$.CSRF}}">
           <div class="mb-2"><label class="form-label" for="admin-device-pw">{{.Tf "设备用户 %s 的密码" "Password for device user %s" .Config.DeviceUser}}</label><input class="form-control" id="admin-device-pw" type="password" name="password" autocomplete="current-password" required></div>
@@ -65,7 +65,7 @@
           <tbody>
           {{range .Sessions}}
           <tr>
-            <td class="small-mono">{{.ID}}{{if .Current}} <span class="badge bg-green-lt">{{$.T "当前" "current"}}</span>{{end}}</td>
+            <td class="small-mono">{{.ID}}{{if .Current}} <span class="badge bg-green-lt">{{$.T "本次" "current"}}</span>{{end}}</td>
             <td><span class="badge {{if eq .Kind "device"}}bg-blue-lt{{else}}bg-purple-lt{{end}}">{{.Kind}}</span></td>
             <td class="small">{{.IP}}</td>
             <td class="small text-secondary">{{short .UserAgent 60}}</td>

@@ -209,7 +209,7 @@ func (s *Server) verifyDevicePasswordForWeb(r *http.Request, tr i18n.Translator,
 	now := s.nowTime()
 	if wait, ok := s.PrivLim.Check(key, now); !ok {
 		secs := int(wait.Seconds()) + 1
-		return "", errLocked(tr.Tf("尝试过于频繁，请在 %d 秒后重试", "Too many attempts; retry in %d s", secs), secs)
+		return "", errLocked(tr.Tf("尝试过于频繁，%d 秒后重试", "Too many attempts; retry in %d s", secs), secs)
 	}
 	if pw == "" {
 		return "", errReauth(tr)
@@ -264,7 +264,7 @@ func (s *Server) handleAdminPasswordForm(w http.ResponseWriter, r *http.Request)
 	if tok := sessionToken(r); tok != "" {
 		s.Sessions.RevokeAll(tok)
 	}
-	s.log.Info("admin password updated via web")
+	s.log.Info("admin password updated from web settings")
 	s.redirectFlash(w, r, "/settings", "success", tr.T("独立管理员密码已更新；其他浏览器会话已退出。", "The standalone admin password was updated; other browser sessions were signed out."))
 }
 
@@ -290,7 +290,7 @@ func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
 	id := r.PathValue("id")
 	if sess != nil && id == sess.ID {
-		s.redirectFlash(w, r, "/settings", "warning", tr.T("不能在设置页吊销当前会话，请使用退出登录。", "The current session cannot be revoked here; use Sign out."))
+		s.redirectFlash(w, r, "/settings", "warning", tr.T("设置页不能吊销本次会话，使用退出登录。", "The current session cannot be revoked here; use Sign out."))
 		return
 	}
 	if !s.Sessions.RevokeID(id) {

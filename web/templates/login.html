@@ -27,7 +27,7 @@
         {{if .Error}}<div class="alert alert-danger" role="alert">{{.Error}}</div>{{end}}
         {{if .Data.PlainHTTP}}
         <div class="alert alert-warning" role="alert">
-          {{.T "当前是明文 HTTP，密码与 Cookie 在局域网内未加密传输。远程访问请启用 HTTPS 或通过 Tailscale 访问。" "This page is served over plain HTTP; the password and cookies are not encrypted on the LAN. Use HTTPS or Tailscale for remote access."}}
+          {{.T "此连接使用明文 HTTP，密码与 Cookie 在局域网内未加密传输。远程访问使用 HTTPS 或 Tailscale。" "This page is served over plain HTTP; the password and cookies are not encrypted on the LAN. Use HTTPS or Tailscale for remote access."}}
         </div>
         {{end}}
         <form method="post" action="/login" autocomplete="off">

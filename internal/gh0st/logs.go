@@ -38,8 +38,8 @@ func JournalArgs(source, unit string, lines int) ([]string, error) {
 		if unit == "" {
 			unit = "gh0st.service"
 		}
-		if unit != "gh0st.service" {
-			return nil, errors.New("only the gh0st.service user journal is available")
+		if unit != "gh0st.service" && unit != "APPLaunch.service" {
+			return nil, errors.New("only the gh0st.service and APPLaunch.service user journals are available")
 		}
 		args = append(args, "-u", unit)
 	case "system":

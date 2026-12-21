@@ -1,10 +1,12 @@
 {
-  "listen": "0.0.0.0:8080",
+  "listen": "0.0.0.0:443",
   "lan_only": true,
   "tls": {
-    "enabled": false,
-    "cert": "",
-    "key": ""
+    "enabled": true,
+    "cert": "/var/lib/wisputer/tls/tls.crt",
+    "key": "/var/lib/wisputer/tls/tls.key",
+    "tailscale": true,
+    "tailscale_min_validity_hours": 720
   },
   "auth": {
     "device_user": "steve",

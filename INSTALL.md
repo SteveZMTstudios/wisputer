@@ -1,249 +1,279 @@
-# wisputer 安装与部署
+# wisputer 安装与运维
 
-目标设备：Cardputer Zero，Gh0st OS（Debian 13 trixie arm64，414 MB RAM，默认设备用户 `steve`），
-示例主机名 `cardputer.lan`（`192.168.1.148`）。默认 Web 端口 `8080`。
+目标设备为 M5Stack Cardputer Zero。Gh0st OS 与 Stock Cardputer Zero 系统（APPLaunch）均受支持。默认 Web 端口为 443，使用 Tailscale 签发的受信 HTTPS 证书；端口与 TLS 可在 `/etc/wisputer/config.json` 中修改。
 
-## 1. 前置条件
+## 1 前置条件
 
-| 用途 | 需要 |
+| 用途 | 要求 |
 |---|---|
-| 构建 Go 二进制 | Go 1.26+（`go.mod`/`vendor/` 已固定依赖，离线可构建） |
-| 打包 `.deb` | Linux 或 WSL，含 `dpkg-deb`（Windows 下 `scripts/build.ps1` 自动调用 WSL `Ubuntu-24.04`） |
-| 部署 | 到设备的 SSH 免密密钥登录（`ssh cardputer.lan` 可用）；部署时交互输入设备密码 |
-| 设备运行 | systemd、`sudo`、`pkexec` + `gh0st-helper`、`unix_chkpwd`（`libpam-modules`）——Gh0st OS 默认自带 |
+| 构建二进制 | Go 1.26 或更高版本。`go.mod` 与 `vendor/` 已固定依赖，可离线构建。 |
+| 打包 `.deb` | Linux 或 WSL，含 `dpkg-deb`。Windows 下 `scripts/build.ps1` 调用 WSL 发行版 `Ubuntu-24.04`。 |
+| 部署 | 到设备的 SSH 密钥登录。部署脚本交互读取设备密码，经 stdin 传给远端 `sudo`。 |
+| 运行 | systemd、`sudo`、`pkexec`、`gh0st-helper`（Gh0st OS）、`unix_chkpwd`、`tailscale`（用于自动 HTTPS 证书）。 |
 
-设备上已有 ZeroDesk 安装（`zerodesk-cp0`/`zerodesk`）时不需要、也不应该先卸载它们：
-wisputer 默认使用 8080（不与 80/8686/8443 冲突），部署脚本不会动它们。
+设备上已有的 ZeroDesk 安装保持原样。安装脚本不停止或卸载 `zerodesk-cp0` 与 `zerodesk`，不修改 apt 源、apt preferences 或 Tailscale 配置。
 
-## 2. 构建
+## 2 构建
 
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.1.0
-# -> bin/wisputer-linux-arm64
-# -> dist/wisputer_0.1.0_arm64.deb (+ .sha256)
+.\scripts\build.ps1 -Version 0.1.1
 ```
 
-- 仅重新编译二进制（不打包）：`.\scripts\build.ps1 -Version 0.1.0 -SkipDeb`。
-- 若 WSL 发行版不叫 `Ubuntu-24.04`：`.\scripts\build.ps1 -WslDistro <name>`。
+产物为 `bin/wisputer-linux-arm64` 与 `dist/wisputer_0.1.1_arm64.deb`。只构建二进制时加 `-SkipDeb`。WSL 发行版名称不同时使用 `-WslDistro <名称>`。
 
-Linux / WSL：
+Linux 或 WSL：
 
 ```bash
-bash scripts/build.sh 0.1.0
+bash scripts/build.sh 0.1.1
 ```
 
-构建参数：`GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w -X main.version=0.1.0"`。
-`vendor/` 与 `web/static/vendor/` 已随仓库提供，不需要联网下载依赖。
+构建命令为 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w -X main.version=0.1.1"`。
 
-## 3. 部署
+## 3 部署
 
-### 3.1 自动脚本（推荐）
+### 3.1 使用部署脚本
 
 ```powershell
-.\scripts\deploy.ps1 -Version 0.1.0
+.\scripts\deploy.ps1 -Version 0.1.1
 ```
 
-步骤：`scp` 上传 `dist/wisputer_0.1.0_arm64.deb` 到 `/tmp/` → 交互式隐藏输入设备密码 →
-`ssh cardputer.lan "sudo -S -p '' dpkg -i /tmp/wisputer_0.1.0_arm64.deb; ..."`（密码仅经 stdin，
-不落盘、不打印、不进命令行/历史）→ 自动校验 `systemctl is-active wisputer`、
-`wisputer doctor` 与 `http://127.0.0.1:8080/login` 返回 200。
+脚本依次完成以下操作：用 `scp` 把 `.deb` 上传到 `/tmp/`。隐藏输入设备密码，经 stdin 传给远端 `sudo -S -p '' dpkg -i`。`dpkg` 的 `postinst` 创建配置、状态目录、证书目录与 systemd drop-in，启用并重启 `wisputer.service`，并在配置启用 Tailscale 时启用 `wisputer-cert-refresh.timer`。脚本随后检查服务状态、`wisputer doctor` 与登录页响应。
 
-参数：`-HostName`（默认 `cardputer.lan`）、`-SkipVerify`。脚本不会修改 apt 源/preferences、
-Tailscale、`/etc/gh0st/*` 或其它软件包。
+选项：
+
+- `-HostName <主机名>`，默认 `cardputer.lan`。
+- `-Scheme https|http` 与 `-Port <端口>`。默认值为 `https` 与 `443`。未连接 Tailscale 的 Stock Cardputer Zero 系统使用 `-Scheme http -Port 8080` 校验。
+- `-SkipVerify` 跳过安装后检查。
 
 ### 3.2 手动部署
 
 ```bash
-scp dist/wisputer_0.1.0_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.1.1_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.1.0_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.1.1_arm64.deb
 systemctl status wisputer --no-pager
 wisputer doctor --config /etc/wisputer/config.json
 ```
 
-包内容：
+### 3.3 包内文件
 
 | 路径 | 说明 |
 |---|---|
-| `/usr/bin/wisputer` | 静态 arm64 二进制 |
-| `/lib/systemd/system/wisputer.service` | 系统服务（`User=steve`、`KillMode=process`、内存/任务/`Nice` 限制） |
-| `/usr/share/gh0st/applications/wisputer.desktop` | 设备上的 **Wisputer** 应用条目（`Terminal=true`、`X-Gh0st-Sandbox=false`） |
-| `/usr/share/APPLaunch/share/images/wisputer.png` | 应用图标 |
-| `/usr/lib/wisputer/config.example.json` | 默认配置模板（`postinst` 用它创建 `/etc/wisputer/config.json`） |
-| `/usr/share/doc/wisputer/` | 文档、示例配置、第三方许可证（注意：Gh0st OS 的 dpkg `path-exclude` 只保留其中的 `copyright`，完整文档在仓库 `README.md`/`INSTALL.md`/`SECURITY.md`） |
-| `/etc/wisputer/config.json` | 仅当不存在时由 `postinst` 创建：`0640 root:steve` |
-| `/var/lib/wisputer/` | 状态目录（`0700 steve:steve`）：会话、管理员哈希覆盖、作业日志、上传临时文件 |
+| `/usr/bin/wisputer` | 静态 arm64 二进制。`postinst` 在可用时执行 `setcap cap_net_bind_service=+ep`，允许非 root 绑定 443。 |
+| `/lib/systemd/system/wisputer.service` | 系统服务。包含 `AmbientCapabilities=CAP_NET_BIND_SERVICE`、`KillMode=process`、`GOMEMLIMIT=24MiB`、`GOGC=50`、`MemoryHigh=32M`、`MemoryMax=48M`、`Nice=5`、`TasksMax=64`。 |
+| `/lib/systemd/system/wisputer-cert-refresh.service` 与 `.timer` | 每日运行 `wisputer cert --tailscale --quiet`，在证书剩余有效期不足 30 天时续期。 |
+| `/usr/lib/wisputer/config.https-tailscale.json` | 默认 HTTPS 模板：监听 443，开启 `tls.tailscale`。 |
+| `/usr/lib/wisputer/config.http.json` | HTTP 回退模板：监听 8080，关闭 TLS。设备未连接 Tailscale 时由 `postinst` 使用。 |
+| `/usr/lib/wisputer/wisputer.desktop` | 启动器条目的来源文件。`postinst` 将其复制到 `/usr/share/gh0st/applications/`（Gh0st OS）或 `/usr/share/APPLaunch/applications/`（Stock）。 |
+| `/usr/share/APPLaunch/share/images/wisputer.png` | 启动器图标。 |
+| `/usr/lib/wisputer/config.example.json` | 配置模板。Gh0st OS 的 dpkg `path-exclude` 会去掉大部分 `/usr/share/doc/*`，因此运行时模板放在 `/usr/lib/wisputer`。 |
+| `/usr/share/doc/wisputer/` | 文档与许可证。Gh0st OS 上通常只保留 `copyright`，完整文档在源码仓库中。 |
 
-`postinst` 执行 `systemctl daemon-reload`、`systemctl enable wisputer.service`、
-`systemctl restart wisputer.service`；服务启动失败只警告不阻塞 `dpkg`。服务启动时创建
-`/run/user/1000/wisputer/ctl.sock`（目录 0700、socket 0600）。
+`postinst` 还会执行以下操作：
 
-### 3.3 手动安装（不使用 deb）
+- 读取 UID 1000 对应的账户名。Gh0st OS 上为 `steve`，Stock Cardputer Zero 系统上为首次启动向导创建的账户。
+- 写入 `/etc/systemd/system/wisputer.service.d/10-device-user.conf`，设置 `User`、`Group`、`XDG_RUNTIME_DIR` 与 `DBUS_SESSION_BUS_ADDRESS`。
+- 创建 `/etc/wisputer/config.json`（`0640`，属组为设备用户组）与 `/var/lib/wisputer/tls`（`0700`，属主为设备用户）。已有配置保持不变。
+- 在现有配置不含 Tailscale 时停用证书刷新定时器；配置启用 Tailscale 时启用该定时器。
 
-```bash
-sudo install -m 0755 bin/wisputer-linux-arm64 /usr/bin/wisputer
-sudo install -d -m 0755 /etc/wisputer
-sudo install -m 0640 packaging/config.json /etc/wisputer/config.json
-sudo chown root:steve /etc/wisputer/config.json
-sudo install -m 0644 packaging/wisputer.service /lib/systemd/system/wisputer.service
-sudo install -m 0644 packaging/wisputer.desktop /usr/share/gh0st/applications/wisputer.desktop
-sudo install -D -m 0644 packaging/icons/wisputer.png /usr/share/APPLaunch/share/images/wisputer.png
-sudo install -d -m 0700 -o steve -g steve /var/lib/wisputer
-sudo systemctl daemon-reload && sudo systemctl enable --now wisputer
+`postinst` 不修改 `~/.config/gh0st`、`~/.config/cardputerzero`、`/etc/gh0st/*`、apt 配置、Tailscale 配置或其它软件包。
+
+## 4 首次使用
+
+- Web：打开 `https://cardputer.tail02c4c8.ts.net`（或设备的 MagicDNS 名称）。用设备用户密码登录。
+- TUI：在设备应用列表中打开 **Wisputer**，或运行 `ssh cardputer.lan` 后执行 `wisputer tui`。
+- 独立管理员密码：在 Web **设置** 页设置，或运行 `sudo wisputer passwd`。Web 设置要求输入设备密码，只保存 Argon2id 哈希到 `/var/lib/wisputer/admin.json`，并吊销其他会话。设备密码继续用于所有特权操作。
+- 界面语言：Web 按 `Accept-Language` 与 `wisputer_lang` cookie 选择中文或 English，`/lang/zh` 与 `/lang/en` 可切换。TUI 使用 `--lang zh|en`、`WISPUTER_LANG` 或 `LANG`；在根页面与关于页按 `L` 切换。
+
+### TUI 按键
+
+| 按键 | 动作 |
+|---|---|
+| `4` | 返回。过滤或输入状态下清空过滤或退出输入；根页面退出程序。 |
+| `5`、`6`、`7` | 执行底部动作条对应动作。 |
+| `8`（≡） | 打开该页面的动作菜单。Store 详情页的菜单包含已安装应用的应用设置。 |
+| `F`/`↑`、`X`/`↓` | 上下移动或滚动列表。`PgUp`/`PgDn` 翻页。 |
+| `Enter`、`→`、`c` | 打开或确认。 |
+| `/` | 过滤列表。 |
+| `?` | 打开帮助。 |
+| `q`、`Esc`、`←`、`z` | 返回。根页面按 `q` 退出。 |
+| `5`、`7`（确认对话框） | 选择 No 或 Yes。`y` 与 `n` 同样有效。 |
+
+过滤、输入与密码状态会隐藏动作条，数字按键作为字符写入输入内容。密码输入显示为 `*`。
+
+## 5 配置详解
+
+`/etc/wisputer/config.json` 的字段与默认值见 [README.md](README.md#配置)。常用修改：
+
+- 仅监听本机：设 `listen` 为 `127.0.0.1:8080`，设 `tls.enabled` 为 `false`。TUI 仍通过本地 socket 访问。
+- 使用指定端口：修改 `listen`，例如 `0.0.0.0:8443`。使用 443 以外的端口时，systemd 与 `setcap` 的授权仍然有效。
+- 关闭自动证书：设 `tls.tailscale` 为 `false`，并把 `tls.cert`、`tls.key` 指向可用证书与私钥。
+- 关闭 TLS：设 `tls.enabled` 为 `false`。此配置只适用于受信局域网或本机监听。
+
+修改配置后运行 `sudo systemctl restart wisputer`。
+
+## 6 HTTPS 与证书
+
+### 6.1 Tailscale 受信证书
+
+设备已连接 Tailscale 且 tailnet 启用 HTTPS 证书时，安装程序写入 HTTPS 配置。`wisputer.service` 启动时调用 `tailscale cert` 获取证书；证书文件位于 `/var/lib/wisputer/tls/tls.crt` 与 `tls.key`，权限分别为 `0644` 与 `0600`，属主为设备用户。
+
+`wisputer-cert-refresh.timer` 每日运行以下命令：
+
+```sh
+/usr/bin/wisputer cert --config /etc/wisputer/config.json --tailscale --quiet
 ```
 
-（`wisputer.desktop` 放在 `/usr/share/gh0st/applications` 属于系统自带应用，因此需要
-`X-Gh0st-Sandbox=false` 才能在 gh0st-term 中运行；如果设备上的 Gh0st 对自家目录图标处理
-不同，可改放到 `/usr/share/APPLaunch/applications`，并在应用详情里把 Isolation 设为 off。）
+证书剩余有效期不足 `tls.tailscale_min_validity_hours`（默认 720 小时）或证书域名不匹配时，命令调用 `tailscale cert --min-validity ...` 获取新证书并原子替换文件。守护进程在下次 TLS 握手时读取新文件，不需要重启。
 
-## 4. 首次使用
+手动检查或续期：
 
-1. 浏览器打开 `http://cardputer.lan:8080`（或 `http://192.168.1.148:8080`）。
-2. 输入设备用户 `steve` 的**设备密码**登录。密码只经 stdin 交给 `unix_chkpwd` 校验，
-   不写入任何文件/日志。
-3. 设备端打开 **Wisputer** 应用（或在 SSH 里运行 `wisputer tui`），直接连接本机 socket，
-   无需再次登录；特权动作仍会要求设备密码（helper 成功后 5 分钟内共享 grace）。
-4. 可选：在 Web **设置** 页设置**独立管理员密码**（需要输入设备密码）。设置后可用它
-   单独登录 Web（`admin` 会话），设备密码仍可用于特权操作；修改时会吊销其他会话。
-   命令行等价：`sudo wisputer passwd`（交互式两次输入）或
-   `printf '%s\n' "$PW" | sudo wisputer passwd --stdin`（避免进入 shell 历史）；
-   `sudo wisputer passwd --clear` 清除。Web 设置的管理员哈希保存在
-   `/var/lib/wisputer/admin.json`（0600），优先于 `config.json` 中的初始哈希。
+```sh
+wisputer cert --config /etc/wisputer/config.json --tailscale
+sudo systemctl start wisputer-cert-refresh.service
+systemctl list-timers wisputer-cert-refresh.timer --no-pager
+```
 
-### 界面语言
+证书只对 Tailscale MagicDNS 名称有效。通过局域网 IP 或 `cardputer.lan` 访问 443 时，浏览器会报告证书域名不匹配；使用 MagicDNS 名称可完成受信校验。`https://cardputer.tail02c4c8.ts.net` 是该设备的受信地址。
 
-- Web：按 `Accept-Language` 或 cookie `wisputer_lang`；`/lang/zh`、`/lang/en` 切换。
-- TUI：`--lang zh|en`，否则读取 `WISPUTER_LANG`、`LC_ALL`/`LANG`，默认英文；根页面/关于页按
-  `L` 可即时切换中英文。
-
-### TUI 按键速查
-
-- `4` 返回（过滤/编辑时清空或退出输入；根页面退出）；`5/6/7` 执行底部动作条对应动作；
-  `8`（≡，也显示为 `≡`）打开当前页动作菜单。
-- `F`/`↑` 上、`X`/`↓` 下（或方向键），`PgUp`/`PgDn` 翻页，`Enter`/`→`/`c` 打开/确认。
-- `/` 过滤列表；`?` 帮助；`q`/`Esc`/`←`/`z` 返回（根页面 `q` 退出）。
-- 确认框：`5`=否、`7`=是（`y`/`n` 亦可）。输入/过滤/密码态：底部动作条隐藏，数字按字符
-  输入，密码显示为 `*`；`Del` 删除/为空时返回。
-- 过滤态下 `Esc`/`←` 或空过滤按退格清除过滤；过滤未清空时 `4` 先清过滤。
-
-## 5. 配置详解（`/etc/wisputer/config.json`）
-
-| 字段 | 默认 | 说明 |
-|---|---|---|
-| `listen` | `0.0.0.0:8080` | 监听地址；仅本机可设 `127.0.0.1:8080`（此时 TUI 仍可用本地 socket） |
-| `lan_only` | `true` | 仅允许 `allowed_cidrs` 来源；公网返回 403 文本 |
-| `allowed_cidrs` | 回环/私网/链路本地/`100.64.0.0/10`/`fc00::/7`/`fe80::/10` | 白名单 CIDR 或单个 IP；缺省字段自动填默认列表 |
-| `tls.enabled` / `tls.cert` / `tls.key` | `false` / 空 | 开启后 `serve` 直接以 TLS 监听；`cert`/`key` 不能为空 |
-| `auth.device_user` | `steve` | 设备用户名（不能含空白、`:`、`/`） |
-| `auth.allow_device_password` | `true` | 是否允许设备密码登录 Web |
-| `auth.admin_password_hash` | 空 | 初始独立管理员密码哈希（`wisputer passwd` 写入）；Web 修改会另存到 `/var/lib/wisputer/admin.json` |
-| `session.idle_minutes` | `30` | 空闲超时（滑动） |
-| `session.absolute_hours` | `12` | 绝对会话时长 |
-| `limits.max_upload_mb` | `256` | `.deb` 上传大小上限 |
-| `limits.max_terminal_sessions` | `4` | 并发 Web 终端上限 |
-| `limits.login_failures` | `3` | 免费失败次数；之后 `login_backoff_seconds` 起指数退避 |
-| `limits.login_backoff_seconds` / `login_backoff_max_seconds` | `5` / `300` | 登录退避参数（按 IP 与全局） |
-| `limits.max_body_kb` | `64` | 普通请求体上限（上传端点除外） |
-| `logging.level` | `info` | `debug`/`info`/`warn`/`error`；不记录密码、cookie、CSRF、请求体、终端内容 |
-
-修改后 `sudo systemctl restart wisputer`。`/etc/wisputer/config.json` 不是 dpkg conffile，
-升级不会覆盖；`--purge` 才删除。
-
-## 6. HTTPS
+### 6.2 自签证书或自有证书
 
 ```sh
 sudo wisputer gen-cert --host cardputer.lan,192.168.1.148 --days 825
-# 写入 /etc/wisputer/tls.crt (0644) 与 /etc/wisputer/tls.key (0600)，打印 SHA-256 指纹
 ```
 
-然后编辑 `/etc/wisputer/config.json`：
+该命令写入 `/etc/wisputer/tls.crt` 与 `/etc/wisputer/tls.key`（或 `--cert`、`--key` 指定的路径），并输出 SHA-256 指纹。随后在 `/etc/wisputer/config.json` 中设置：
 
 ```json
-"tls": { "enabled": true, "cert": "/etc/wisputer/tls.crt", "key": "/etc/wisputer/tls.key" }
+"tls": {
+  "enabled": true,
+  "cert": "/etc/wisputer/tls.crt",
+  "key": "/etc/wisputer/tls.key",
+  "tailscale": false
+}
 ```
 
-`sudo systemctl restart wisputer`。也可用自己的证书/私钥。开启后 cookie 带 `Secure`、
-HSTS；Web 端连接地址改为 `https://cardputer.lan:8080`。自签证书首次访问需在浏览器确认
-例外，或把 `tls.crt` 导入客户端信任。`wisputer doctor` 会显示 TLS 是否启用。
+运行 `sudo systemctl restart wisputer`。也可使用公有 CA 或内部 CA 签发的证书。
 
-## 7. 系统日志（可选）
+### 6.3 从 HTTP 8080 切换到 HTTPS 443
 
-默认只显示 `steve` 用户的 `gh0st.service` 日志。要查看系统 journal（单元白名单：
-`wisputer.service`、`gh0st-store.service`、`gh0st-update-install.service`、
-`gh0st-update-daily.service`、`ssh.service`、`NetworkManager.service`、`tailscaled.service`、
-`polkit.service`，或留空 = 全部系统日志）：
+设备已有 HTTP 配置时，部署 0.1.1 包不会覆盖现有 `/etc/wisputer/config.json`。执行以下步骤切换：
+
+```sh
+wisputer cert --config /etc/wisputer/config.json --tailscale
+sudo install -o root -g steve -m 0640 \
+  /usr/lib/wisputer/config.https-tailscale.json /etc/wisputer/config.json
+sudo systemctl enable --now wisputer-cert-refresh.timer
+sudo systemctl restart wisputer
+wisputer doctor --config /etc/wisputer/config.json
+```
+
+Stock Cardputer Zero 系统或未连接 Tailscale 的设备使用 `/usr/lib/wisputer/config.http.json`。切换前确认 443 端口空闲，并确认 `tailscale status` 显示 `Running`。
+
+## 7 Stock Cardputer Zero 系统
+
+Stock 系统（APPLaunch）使用 `/usr/share/APPLaunch/applications`，日志单元为 `APPLaunch.service`。`wisputer` 在该系统上提供：
+
+- 仪表盘、系统与服务状态。
+- 应用列表、图标、启动命令与详情。
+- `.deb` 上传预演、安装与移除。
+- 用户日志与 Web 终端。
+- 管理员密码、会话、语言切换。
+
+以下 Gh0st OS 能力在 Stock 系统上隐藏，对应 API 返回错误：
+
+- Isolation、Network tools、Root access 与权限开关。
+- 后台运行、置顶与主屏文件夹设置。
+- Gh0st Store 引擎管理（使用设备上的 App Store）。
+- Gh0st 系统更新引擎。
+- 经 shell 控制 socket 打开或停止应用。
+
+`postinst` 根据 `/usr/share/gh0st/applications` 是否存在选择启动器条目位置。Stock 系统上条目写入 `/usr/share/APPLaunch/applications/wisputer.desktop`。TUI 通过 `Terminal=true` 在 APPLaunch 中运行；若 Stock 系统的启动器未启动带 `Terminal=true` 的条目，可改用 `ssh cardputer.lan` 后运行 `wisputer tui`。
+
+## 8 系统日志
+
+用户日志默认读取所在平台的启动器单元：Gh0st OS 上为 `gh0st.service`，Stock 系统上为 `APPLaunch.service`。
+
+查看系统 journal 需要把设备用户加入 `systemd-journal` 组：
 
 ```sh
 sudo usermod -aG systemd-journal steve
 ```
 
-重新登录（或重启会话）后生效；`journalctl` 输出按控制字符清洗、截断。也可不修改用户组，
-改用 root 模式（见下）。
+重新登录后生效。也可改用 root 模式。系统日志可选单元为 `wisputer.service`、`gh0st-store.service`、`gh0st-update-install.service`、`gh0st-update-daily.service`、`ssh.service`、`NetworkManager.service`、`tailscaled.service`、`polkit.service`，或留空读取全部系统日志。
 
-## 8. 以 root 运行（可选）
+## 9 root 模式
+
+默认服务以设备用户运行。需要直接读取系统 journal 时，可添加 systemd drop-in：
 
 ```sh
 sudo mkdir -p /etc/systemd/system/wisputer.service.d
-sudo tee /etc/systemd/system/wisputer.service.d/root.conf >/dev/null <<'EOF'
+sudo tee /etc/systemd/system/wisputer.service.d/20-root.conf >/dev/null <<'EOF'
 [Service]
 User=root
 Group=root
 EOF
-sudo systemctl daemon-reload && sudo systemctl restart wisputer
+sudo systemctl daemon-reload
+sudo systemctl restart wisputer
 ```
 
-- root 模式下 helper 直接执行但仍带 `PKEXEC_UID=<device uid>`，helper 依然校验设备密码/grace；
-  非 root 时走 `pkexec /usr/libexec/gh0st-helper`。
-- 运行目录/socket 会 chown 给设备用户（`steve`），TUI 仍以 `steve` 连接；写
-  `~/.config/gh0st/settings.json`、`config.json`、pinned 时自动 chown 回设备用户。
-- 优点：可直接读取系统 journal、不受 polkit 对 system service 的限制；代价：守护进程
-  自身拥有 root 权限，攻击面变大。仅在需要时启用；默认保持 `User=steve`。
+root 模式下：
 
-若从 root 模式退回：删除 drop-in、`daemon-reload`、`restart`；检查
-`/var/lib/wisputer` 内文件所有权（`chown -R steve:steve /var/lib/wisputer`）。
-回退警告：若 root 模式下写入了 `~/.config/gh0st/*` 之外的新文件，用
-`find /home/steve/.config /home/steve/.local/state -user root` 检查并 chown 回 `steve`。
+- 调用 helper 时直接执行 `/usr/libexec/gh0st-helper`，同时设置 `PKEXEC_UID=<设备用户 uid>`。helper 继续校验设备密码与 grace 周期。
+- 本地 socket 与证书文件的属主保持为设备用户。
+- 写入用户设置文件时，`WriteAtomic` 把属主恢复为设备用户。
+- Web 终端仍以设备用户凭据运行。
 
-## 9. 卸载 / 回滚
+删除 `20-root.conf` 并重启服务即可恢复非 root 模式。切换后检查 `/var/lib/wisputer` 与用户设置目录的属主：
 
 ```sh
-sudo sh scripts/uninstall.sh       # 或：sudo apt-get purge wisputer
+sudo chown -R steve:steve /var/lib/wisputer
+find /home/steve/.config /home/steve/.local/state -user root -print
 ```
 
-- 移除：`/usr/bin/wisputer`、`/lib/systemd/system/wisputer.service`、desktop 条目、图标、
-  `/etc/wisputer`、`/var/lib/wisputer`、`/run/user/1000/wisputer`。
-- 保留：`~/.config/gh0st`、`~/.config/cardputerzero`、`~/.local/state/gh0st`、`/etc/gh0st/*`、
-  Store/更新状态、apt 配置、其它软件包（包括 ZeroDesk）。
-- 回滚到旧版本：安装旧 `.deb` 即可（`sudo dpkg -i wisputer_<old>_arm64.deb`）；配置与状态保留。
-  若需重新生成默认配置：`sudo mv /etc/wisputer/config.json /etc/wisputer/config.json.bak && sudo systemctl restart wisputer`
-  （缺失配置会使用默认值，但不会自动写回文件）。
+## 10 卸载与回滚
 
-## 10. 故障排查
+```sh
+sudo apt-get purge wisputer
+```
+
+或运行 `sudo sh scripts/uninstall.sh`。
+
+`prerm` 停止并停用 `wisputer.service` 与 `wisputer-cert-refresh.timer`，删除由 `postinst` 安装的启动器条目。`postrm` 删除 drop-in，并在 `purge` 时删除 `/etc/wisputer`、`/var/lib/wisputer` 与 `/run/user/*/wisputer`。用户设置、`/etc/gh0st/*`、Store 状态、apt 配置与其它软件包保持原样。
+
+回滚时安装旧版本 `.deb`。已有配置与状态保留。
+
+## 11 故障排查
 
 | 症状 | 检查 |
 |---|---|
-| 服务未启动 | `systemctl status wisputer`；`journalctl -u wisputer -n 100 --no-pager`；端口占用 `ss -ltnp | grep 8080` |
-| 浏览器返回 403 | 来源不在 `allowed_cidrs`（默认仅私网/Tailscale）；或 `lan_only=false` 下反代来源问题 |
-| 登录一直失败/被限速 | 确认设备用户 `steve` 的密码；`unix_chkpwd` 是否存在；等待退避（Retry-After）；`wisputer doctor` |
-| 特权操作提示需要密码/失败 | helper 退出码 10=需要密码、11=密码错、12=锁定（按提示等待秒数）、1/126/127 看错误信息；确认 `pkexec` 与 `/usr/libexec/gh0st-helper` 存在；`polkit` 规则 |
-| TUI 应用启动即退出 | `ssh cardputer.lan` 运行 `wisputer tui` 看错误；确认 `wisputer.service` 活跃且 `/run/user/1000/wisputer/ctl.sock` 存在；desktop 的 `X-Gh0st-Sandbox=false` |
-| 应用启停按钮不可用 | 正常：需要可选的 `gh0st-shell` 控制 socket 补丁（见 PLAN.md §7，M6）；当前只读运行状态 |
-| 系统日志不可读 | 把 `steve` 加入 `systemd-journal` 组，或使用 root 模式 |
-| 上传 `.deb` 被拒 | 查看页面上的预演/错误信息：非 `.deb`、架构非 `arm64/all`、`Essential/Protected`、受保护包、或预演出现任一 `Remv`/受保护变更 |
-| 安装脚本提示 `dpkg-deb not found` | 在 Linux/WSL 中运行 `packaging/build-deb.sh`；Windows 需启用 WSL |
+| 服务未运行 | `systemctl status wisputer`、`journalctl -u wisputer -n 100 --no-pager`、`ss -ltnp | grep -E ':(443|8080)'`。 |
+| 服务启动后立即退出 | 检查 `journalctl -u wisputer` 中的 `tailscale certificate:` 错误。确认 `tailscale status` 显示 `Running`，或改用 HTTP 模板、自有证书。 |
+| 端口 443 绑定失败 | 确认没有其它进程占用 443，并检查 `systemctl show -p AmbientCapabilities wisputer.service` 与 `getcap /usr/bin/wisputer`。 |
+| 浏览器提示证书错误 | 使用 `https://<MagicDNS 名称>` 访问。IP 地址不在 Tailscale 证书的 SAN 中。检查 `wisputer cert --config /etc/wisputer/config.json --tailscale`。 |
+| 浏览器返回 403 | 来源不在 `allowed_cidrs` 中，或反向代理改变了来源地址。 |
+| 登录失败或返回 429 | 确认设备用户密码，查看 `Retry-After`，等待退避时间。检查 `unix_chkpwd` 是否存在。 |
+| 跨站登录请求 | 从其他 Origin 或带 `Sec-Fetch-Site: cross-site` 的登录请求返回 403，不设置会话 cookie。 |
+| 特权操作要求密码或失败 | helper 退出码 10 表示需要密码，11 表示密码错误，12 表示锁定并附带等待秒数。确认 `pkexec`、`/usr/libexec/gh0st-helper` 与 polkit 规则存在。 |
+| TUI 启动后退出 | 在 SSH 中运行 `wisputer tui` 查看错误。确认 `wisputer.service` 活跃，且 `/run/user/1000/wisputer/ctl.sock` 存在。 |
+| 应用启停按钮不可用 | 需要 `gh0st-shell` 控制 socket 补丁与运行中的 shell。没有该 socket 时界面显示只读运行状态。 |
+| 系统日志不可读 | 把设备用户加入 `systemd-journal` 组，或启用 root 模式。 |
+| 上传 `.deb` 被拒 | 页面显示控制字段解析、apt 预演与保护策略结果。常见原因是文件不是 `.deb`、架构不是 `arm64` 或 `all`、包为 Essential 或 Protected、属于受保护包，或预演包含 `Remv`。 |
+| Store 详情无应用设置 | 应用需要处于已安装状态，并且 Store 条目对应已扫描的启动器条目。Stock 系统不提供该设置面板。 |
+| 打包提示 `dpkg-deb` 缺失 | 在 Linux 或 WSL 中运行 `packaging/build-deb.sh`。Windows 上启用 WSL。 |
 
-`wisputer doctor --config /etc/wisputer/config.json` 会只读检查配置、设备用户 uid、helper/pkexec/sudo/
-unix_chkpwd、状态/运行目录、settings/config/pinned/unsandboxed、Store catalog、shell ctl socket、
-`gh0st --version`。
+`wisputer doctor --config /etc/wisputer/config.json` 以只读方式输出平台、配置摘要、TLS 路径、设备用户、依赖文件、状态目录、运行时目录、用户配置、root 名单、Store catalog、shell ctl socket 与 `gh0st --version`。
 
-## 11. 已知需要人工授权/尚未做的设备操作
+## 12 设备写入边界
 
-- **应用运行/停止/聚焦**：需要 M6 `gh0st-shell` 控制 socket 补丁（计划见 `PLAN.md` §7），
-  当前未实现，UI 只读运行状态。
-- **写入测试**：隔离开/关、应用 grants/folder/background/pin、Store refresh/安装/卸载、
-  `.deb` 安装/卸载、系统更新安装、Web 终端交互等会修改设备或写入 root 文件的操作，需要在
-  用户明确批准后再在真机上执行。
-- **已有 ZeroDesk**：不会自动停止/卸载；如需释放约 32 MB 内存与 80/8686/8443 端口，由用户
-  自行决定并明确授权后再操作。
+`wisputer` 在设备上执行以下写入类动作时调用 helper 或 `sudo`，需要设备密码：
+
+- 应用 Isolation、Network tools 与 Root access。
+- Store 的安装、卸载与全部更新。
+- `.deb` 安装与移除。
+- Gh0st 系统更新安装。
+- 管理员密码设置与清除（需要设备密码或管理员身份）。
+
+应用 grants、后台运行、置顶与文件夹修改写入用户配置文件，并在下次启动时生效。对真机执行这些写入操作前，先确认对应应用、包或更新的回滚方式。

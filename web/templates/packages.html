@@ -1,6 +1,11 @@
 {{define "content"}}{{with .Data}}{{$d := .}}
 <div class="row row-cards">
   <div class="col-12">
+    {{if not .Gh0stOS}}
+    <div class="alert alert-info" role="alert">
+      {{.T "Gh0st 系统更新仅适用于 Gh0st OS。原厂 Cardputer Zero 系统使用设备上的更新功能；此处仍可管理 .deb 软件包。" "Gh0st system updates are available only on Gh0st OS. On the stock Cardputer Zero system, use the device's update feature; .deb package management is still available here."}}
+    </div>
+    {{else}}
     <div class="card">
       <div class="card-header">
         <h3 class="card-title">{{icon "activity"}} {{.T "Gh0st 系统更新" "Gh0st system updates"}}</h3>
@@ -56,12 +61,13 @@
           <ul class="small text-secondary mt-2">
             {{range .Update.Unused}}<li>{{.Name}} {{.Version}} · {{humanBytes .Size}} — {{.Summary}}</li>{{end}}
           </ul>
-          <div class="small text-secondary">{{.T "这里不提供自动移除；请在设备的 Updates 应用中确认后移除。" "Autoremove is not offered here; review and remove unused packages in the device's Updates app."}}</div>
+          <div class="small text-secondary">{{.T "此处不提供自动移除；在设备的 Updates 应用中确认后移除。" "Autoremove is not offered here; review and remove unused packages in the device's Updates app."}}</div>
         </details>
         {{end}}
         {{if .Update.Skipped}}<div class="small text-secondary mt-2">{{.T "跳过的源" "Skipped sources"}}: {{join .Update.Skipped ", "}}</div>{{end}}
       </div>
     </div>
+    {{end}}
   </div>
 
   {{if .Upload}}
@@ -89,7 +95,7 @@
             {{if and (not $u.Plan.Install) (not $u.Plan.Upgrade)}}<div class="text-secondary">{{.T "不会安装或升级其他包" "No other packages will be installed or upgraded"}}</div>{{end}}
           </div>
           <div class="alert alert-warning" role="alert">
-            {{.T "确认后 apt/dpkg 将以 root 运行该包的维护者脚本（preinst/postinst）。请只安装可信来源的 .deb。安装会从现有软件源补齐依赖，任何需要移除或替换受保护包（Gh0st OS、内核成套、系统关键包）的变更都会被拒绝。" "After confirmation, apt/dpkg runs this package's maintainer scripts (preinst/postinst) as root. Only install .deb files from sources you trust. Dependencies come from the existing package sources; any change that would remove or replace protected packages (Gh0st OS, kernel sets, critical system packages) is refused."}}
+            {{.T "确认后 apt/dpkg 将以 root 运行该包的维护者脚本（preinst/postinst）。只安装可信来源的 .deb。安装会从现有软件源补齐依赖，任何需要移除或替换受保护包（Gh0st OS、内核成套、系统关键包）的变更都会被拒绝。" "After confirmation, apt/dpkg runs this package's maintainer scripts (preinst/postinst) as root. Only install .deb files from sources you trust. Dependencies come from the existing package sources; any change that would remove or replace protected packages (Gh0st OS, kernel sets, critical system packages) is refused."}}
           </div>
           <form method="post" action="/packages/install" class="row g-2 align-items-end">
             <input type="hidden" name="_csrf" value="{{$.CSRF}}">

@@ -4,7 +4,7 @@
     <div class="col-12 col-md-2">
       <label class="form-label" for="log-source">{{.T "来源" "Source"}}</label>
       <select id="log-source" name="source" class="form-select">
-        <option value="user" {{if eq .Source "user"}}selected{{end}}>{{.T "Gh0st 用户日志" "Gh0st user journal"}}</option>
+        <option value="user" {{if eq .Source "user"}}selected{{end}}>{{.T "用户日志" "User journal"}} ({{.UserUnit}})</option>
         <option value="system" {{if eq .Source "system"}}selected{{end}}>{{.T "系统日志（需 systemd-journal 组）" "System journal (needs systemd-journal group)"}}</option>
       </select>
     </div>
@@ -16,7 +16,7 @@
         {{range .Units}}<option value="{{.}}" {{if eq . $.Data.Unit}}selected{{end}}>{{.}}</option>{{end}}
       </select>
       {{else}}
-      <input id="log-unit" class="form-control" value="gh0st.service" disabled>
+      <input id="log-unit" class="form-control" value="{{.UserUnit}}" disabled>
       {{end}}
     </div>
     <div class="col-6 col-md-2">
@@ -38,7 +38,7 @@
 {{define "logs_body"}}
 {{if .Batch.Denied}}
 <div class="alert alert-warning" role="alert">
-  {{.T "无法读取系统日志：需要把设备用户加入 systemd-journal 组（或从用户日志页查看 gh0st.service）。" "Cannot read the system journal: add the device user to the systemd-journal group (or use the user journal for gh0st.service)."}}
+  {{.T "无法读取系统日志：需要把设备用户加入 systemd-journal 组，或改用用户日志。" "Cannot read the system journal: add the device user to the systemd-journal group, or use the user journal."}}
   <div class="small mt-1">{{.Batch.Message}}</div>
 </div>
 {{else if .Batch.Message}}<div class="alert alert-warning" role="alert">{{.Batch.Message}}</div>{{end}}

@@ -1,34 +1,91 @@
 #!/bin/sh
 set -e
 
+# UID 1000 is steve on Gh0st OS and the setup-wizard user (for example pi) on
+# stock Cardputer Zero images. The unit ships with User=steve; a drop-in
+# selects the account that actually exists and points XDG_RUNTIME_DIR at its
+# runtime directory.
+DEVICE_USER="$(getent passwd 1000 | cut -d: -f1)"
+if [ -z "$DEVICE_USER" ] || ! id "$DEVICE_USER" >/dev/null 2>&1; then
+    DEVICE_USER=steve
+fi
+DEVICE_UID="$(id -u "$DEVICE_USER" 2>/dev/null || echo 1000)"
+DEVICE_GROUP="$(id -gn "$DEVICE_USER" 2>/dev/null || echo "$DEVICE_USER")"
+
 # Create the default config only when absent. It is deliberately not a
 # conffile: the file is preserved across upgrades and only removed on purge.
-# The template lives in /usr/lib/wisputer because Gh0st OS strips most of
+# Templates live in /usr/lib/wisputer because Gh0st OS strips most of
 # /usr/share/doc via dpkg path-exclude.
 install -d -m 0755 /etc/wisputer
 if [ ! -e /etc/wisputer/config.json ]; then
-    install -m 0640 /usr/lib/wisputer/config.example.json /etc/wisputer/config.json
-    if getent group steve >/dev/null 2>&1; then
-        chgrp steve /etc/wisputer/config.json || true
+    USE_TAILSCALE=0
+    if command -v tailscale >/dev/null 2>&1 && \
+       tailscale status --json 2>/dev/null | grep -Eq '"BackendState"[[:space:]]*:[[:space:]]*"Running"'; then
+        USE_TAILSCALE=1
+    fi
+    if [ "$USE_TAILSCALE" = 1 ]; then
+        SRC=/usr/lib/wisputer/config.https-tailscale.json
+    else
+        SRC=/usr/lib/wisputer/config.http.json
+    fi
+    install -m 0640 "$SRC" /etc/wisputer/config.json
+    sed -i "s/\"device_user\": \"steve\"/\"device_user\": \"$DEVICE_USER\"/" /etc/wisputer/config.json || true
+    if getent group "$DEVICE_GROUP" >/dev/null 2>&1; then
+        chgrp "$DEVICE_GROUP" /etc/wisputer/config.json || true
     fi
 fi
 
-# Private state directory for sessions, admin hash override, jobs and uploads.
-if [ ! -d /var/lib/wisputer ]; then
-    install -d -m 0700 /var/lib/wisputer
+# Private state directory, job/upload directories and the Tailscale
+# certificate directory (the refresh timer writes new certificates there and
+# the daemon reloads them without a restart).
+install -d -m 0700 /var/lib/wisputer /var/lib/wisputer/tls
+if id "$DEVICE_USER" >/dev/null 2>&1; then
+    chown -R "$DEVICE_USER:$DEVICE_GROUP" /var/lib/wisputer || true
 fi
-if getent passwd steve >/dev/null 2>&1; then
-    chown -R steve:steve /var/lib/wisputer || true
+
+# Select the device account for the systemd service.
+install -d -m 0755 /etc/systemd/system/wisputer.service.d
+cat > /etc/systemd/system/wisputer.service.d/10-device-user.conf <<EOF
+[Service]
+User=$DEVICE_USER
+Group=$DEVICE_GROUP
+Environment=XDG_RUNTIME_DIR=/run/user/$DEVICE_UID
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$DEVICE_UID/bus
+EOF
+chmod 0644 /etc/systemd/system/wisputer.service.d/10-device-user.conf
+
+# The Wisputer launcher entry lives in the Gh0st application directory on
+# Gh0st OS (unsandboxed system app) and in APPLaunch's directory on the stock
+# Cardputer Zero system.
+if [ -d /usr/share/gh0st/applications ]; then
+    DEST=/usr/share/gh0st/applications/wisputer.desktop
+    rm -f /usr/share/APPLaunch/applications/wisputer.desktop
+else
+    DEST=/usr/share/APPLaunch/applications/wisputer.desktop
+    rm -f /usr/share/gh0st/applications/wisputer.desktop
+fi
+install -d -m 0755 "$(dirname "$DEST")"
+install -m 0644 /usr/lib/wisputer/wisputer.desktop "$DEST"
+
+# Allow the unprivileged binary to bind port 443 when run outside systemd.
+if command -v setcap >/dev/null 2>&1; then
+    setcap cap_net_bind_service=+ep /usr/bin/wisputer 2>/dev/null || true
 fi
 
 if [ "$1" = "configure" ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
     systemctl enable wisputer.service >/dev/null 2>&1 || true
+    if grep -Eq '"tailscale"[[:space:]]*:[[:space:]]*true' /etc/wisputer/config.json 2>/dev/null; then
+        systemctl enable --now wisputer-cert-refresh.timer >/dev/null 2>&1 || true
+    else
+        systemctl disable --now wisputer-cert-refresh.timer >/dev/null 2>&1 || true
+    fi
     if ! systemctl restart wisputer.service >/dev/null 2>&1; then
         echo "wisputer: warning: service did not start; run 'systemctl status wisputer' for details" >&2
     fi
 fi
 
 # Never touch the device user's ~/.config/gh0st, ~/.config/cardputerzero,
-# /etc/gh0st/*, apt sources/preferences, Tailscale or any other installed app.
+# /etc/gh0st/*, apt sources/preferences, Tailscale configuration, or any other
+# installed app.
 exit 0

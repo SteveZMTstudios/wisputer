@@ -477,7 +477,9 @@ func (s *Server) TLSConfig() (*tls.Config, error) {
 	if !cfg.TLS.Enabled {
 		return nil, nil
 	}
-	return config.LoadTLS(cfg.TLS)
+	// Re-read the certificate files on change so a renewed Tailscale
+	// certificate takes effect without restarting the daemon.
+	return config.LoadTLSReloading(cfg.TLS.Cert, cfg.TLS.Key)
 }
 
 // maxUploadBytes is the configured upload limit with multipart overhead room.

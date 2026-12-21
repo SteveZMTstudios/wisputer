@@ -92,7 +92,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 		s.renderLogin(w, r, http.StatusTooManyRequests,
-			"尝试次数过多，请在 "+strconv.Itoa(secs)+" 秒后重试", next)
+			"尝试次数过多，"+strconv.Itoa(secs)+" 秒后重试", next)
 		return
 	}
 	if wait, ok := s.LoginLim.Check("login:global", now); !ok {
@@ -101,7 +101,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 			secs = 1
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		s.renderLogin(w, r, http.StatusTooManyRequests, "登录尝试过于频繁，请稍后再试", next)
+		s.renderLogin(w, r, http.StatusTooManyRequests, "登录尝试过于频繁，等待后重试", next)
 		return
 	}
 
@@ -186,7 +186,7 @@ func (s *Server) runHelperAction(r *http.Request, verb []string, password string
 	now := s.nowTime()
 	if wait, ok := s.PrivLim.Check(limKey, now); !ok {
 		return privResult{Outcome: privLocked, Tool: "helper", RetryIn: int(math.Ceil(wait.Seconds())),
-			Message: "特权操作尝试过于频繁，请稍后再试"}
+			Message: "特权操作尝试过于频繁，等待后重试"}
 	}
 	res := s.Helper.Run(r.Context(), verb, []byte(password))
 	switch {
@@ -219,7 +219,7 @@ func (s *Server) helperFormError(w http.ResponseWriter, r *http.Request, res pri
 	case privNeedPassword:
 		s.renderReauth(w, r, action, fields, "helper", reason, "")
 	case privWrongPassword:
-		s.renderReauth(w, r, action, fields, "helper", reason, "设备密码错误，请重试")
+		s.renderReauth(w, r, action, fields, "helper", reason, "设备密码错误，重试")
 	case privLocked:
 		s.renderReauth(w, r, action, fields, "helper", reason, res.Message)
 	default:

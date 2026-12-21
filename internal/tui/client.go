@@ -132,6 +132,8 @@ type apiSystem struct {
 	Hostname     string            `json:"hostname"`
 	Version      string            `json:"version"`
 	RootMode     bool              `json:"root_mode"`
+	Gh0stOS      bool              `json:"gh0st_os"`
+	DeviceUser   string            `json:"device_user"`
 	Overview     system.Overview   `json:"overview"`
 	Update       gh0st.UpdateState `json:"update"`
 	UpdateText   string            `json:"update_text"`
@@ -149,12 +151,15 @@ type apiApps struct {
 	Snapshot     gh0st.Snapshot `json:"snapshot"`
 	CtlAvailable bool           `json:"ctl_available"`
 	CtlPath      string         `json:"ctl_path"`
+	Gh0stOS      bool           `json:"gh0st_os"`
 }
 
 type apiStore struct {
 	View        gh0st.StoreView `json:"view"`
+	Snapshot    gh0st.Snapshot  `json:"snapshot"`
 	Mirror      string          `json:"mirror"`
 	OutcomeText string          `json:"outcome_text"`
+	Gh0stOS     bool            `json:"gh0st_os"`
 }
 
 type apiPackage struct {
@@ -180,6 +185,7 @@ type apiJob struct {
 }
 
 type apiPackages struct {
+	Gh0stOS        bool              `json:"gh0st_os"`
 	Packages       []apiPackage      `json:"packages"`
 	TotalInstalled int               `json:"total_installed"`
 	Update         gh0st.UpdateState `json:"update"`

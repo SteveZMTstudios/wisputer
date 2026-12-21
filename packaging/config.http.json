@@ -1,0 +1,30 @@
+{
+  "listen": "0.0.0.0:8080",
+  "lan_only": true,
+  "tls": {
+    "enabled": false,
+    "cert": "",
+    "key": "",
+    "tailscale": false
+  },
+  "auth": {
+    "device_user": "steve",
+    "allow_device_password": true,
+    "admin_password_hash": ""
+  },
+  "session": {
+    "idle_minutes": 30,
+    "absolute_hours": 12
+  },
+  "limits": {
+    "max_upload_mb": 256,
+    "max_terminal_sessions": 4,
+    "login_failures": 3,
+    "login_backoff_seconds": 5,
+    "login_backoff_max_seconds": 300,
+    "max_body_kb": 64
+  },
+  "logging": {
+    "level": "info"
+  }
+}

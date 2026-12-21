@@ -28,18 +28,23 @@ install -d -m 0755 \
     "$PKG/usr/bin" \
     "$PKG/usr/lib/wisputer" \
     "$PKG/lib/systemd/system" \
-    "$PKG/usr/share/gh0st/applications" \
     "$PKG/usr/share/APPLaunch/share/images" \
     "$PKG/usr/share/doc/wisputer/licenses"
 
 install -m 0755 "$BIN" "$PKG/usr/bin/wisputer"
 install -m 0644 packaging/wisputer.service "$PKG/lib/systemd/system/wisputer.service"
-install -m 0644 packaging/wisputer.desktop "$PKG/usr/share/gh0st/applications/wisputer.desktop"
+install -m 0644 packaging/wisputer-cert-refresh.service "$PKG/lib/systemd/system/wisputer-cert-refresh.service"
+install -m 0644 packaging/wisputer-cert-refresh.timer "$PKG/lib/systemd/system/wisputer-cert-refresh.timer"
+# postinst copies the launcher entry into the Gh0st or APPLaunch directory,
+# depending on which system is installed.
+install -m 0644 packaging/wisputer.desktop "$PKG/usr/lib/wisputer/wisputer.desktop"
 install -m 0644 packaging/icons/wisputer.png "$PKG/usr/share/APPLaunch/share/images/wisputer.png"
-# Runtime template lives outside /usr/share/doc: Gh0st OS images strip most of
+# Runtime templates live outside /usr/share/doc: Gh0st OS images strip most of
 # /usr/share/doc (dpkg path-exclude), keeping only copyright files.
-install -m 0644 packaging/config.json "$PKG/usr/lib/wisputer/config.example.json"
+install -m 0644 packaging/config.json "$PKG/usr/lib/wisputer/config.https-tailscale.json"
+install -m 0644 packaging/config.http.json "$PKG/usr/lib/wisputer/config.http.json"
 install -m 0644 packaging/config.json "$PKG/usr/share/doc/wisputer/config.example.json"
+install -m 0644 packaging/config.http.json "$PKG/usr/share/doc/wisputer/config.http.example.json"
 install -m 0644 packaging/debian/copyright "$PKG/usr/share/doc/wisputer/copyright"
 
 for f in README.md INSTALL.md SECURITY.md THIRD_PARTY_NOTICES.md; do

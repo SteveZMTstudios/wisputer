@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestDefaultsAndValidation(t *testing.T) {
@@ -16,8 +17,11 @@ func TestDefaultsAndValidation(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatalf("default invalid: %v", err)
 	}
-	if c.Listen != "0.0.0.0:8080" || !c.LanOnly || c.Limits.LoginFailures != 3 || c.Session.IdleMinutes != 30 {
+	if c.Listen != "0.0.0.0:443" || !c.LanOnly || c.Limits.LoginFailures != 3 || c.Session.IdleMinutes != 30 {
 		t.Errorf("unexpected defaults: %+v", c)
+	}
+	if !c.TLS.Enabled || !c.TLS.Tailscale || c.TLS.Cert != DefaultTLSCert || c.TLS.Key != DefaultTLSKey || c.TLS.MinValidity() != 720*time.Hour {
+		t.Errorf("unexpected TLS defaults: %+v", c.TLS)
 	}
 	bad := *c
 	bad.AllowedCIDRs = []string{"not-a-cidr"}
@@ -39,7 +43,7 @@ func TestDefaultsAndValidation(t *testing.T) {
 func TestLoadMissingAndPartial(t *testing.T) {
 	dir := t.TempDir()
 	c, err := Load(filepath.Join(dir, "missing.json"))
-	if err != nil || c.Listen != "0.0.0.0:8080" {
+	if err != nil || c.Listen != "0.0.0.0:443" {
 		t.Fatalf("missing config: %+v %v", c, err)
 	}
 	path := filepath.Join(dir, "config.json")

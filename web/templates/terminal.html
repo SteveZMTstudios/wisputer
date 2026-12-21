@@ -1,13 +1,13 @@
 {{define "content"}}{{with .Data}}
 <div class="alert alert-warning" role="alert">
-  {{.T "浏览器终端以设备用户身份运行登录 shell，权限等同于 SSH。会话只接受已登录的浏览器（Cookie + CSRF + 同源检查）；不记录按键与输出。明文 HTTP 下请仅在受信局域网使用。" "This browser terminal runs a login shell as the device user with the same power as SSH. Only signed-in browsers are accepted (cookie + CSRF + same-origin check); keystrokes and output are not logged. Over plain HTTP use it only on a trusted LAN."}}
+  {{.T "浏览器终端以设备用户身份运行登录 shell，权限等同于 SSH。会话只接受已登录的浏览器（Cookie + CSRF + 同源检查）；不记录按键与输出。明文 HTTP 下仅限受信局域网使用。" "This browser terminal runs a login shell as the device user with the same power as SSH. Only signed-in browsers are accepted (cookie + CSRF + same-origin check); keystrokes and output are not logged. Over plain HTTP use it only on a trusted LAN."}}
 </div>
 <div class="card">
   <div class="card-header">
     <ul class="nav nav-tabs card-header-tabs term-tabs" id="term-tabs" role="tablist"></ul>
     <div class="card-actions btn-list">
       <button type="button" class="btn btn-sm btn-primary" id="term-new">{{icon "plus"}} {{.T "新建终端" "New terminal"}}</button>
-      <button type="button" class="btn btn-sm btn-outline-secondary" id="term-close">{{.T "关闭当前" "Close current"}}</button>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="term-close">{{.T "关闭终端" "Close terminal"}}</button>
     </div>
   </div>
   <div class="card-body">
