@@ -12,6 +12,7 @@ import (
 	"wisputer/internal/gh0st"
 	"wisputer/internal/i18n"
 	"wisputer/internal/runner"
+	"wisputer/internal/system"
 )
 
 type aptSearchRow struct {
@@ -192,7 +193,8 @@ func (s *Server) aptStorage() aptStorage {
 	if path == "" {
 		path = s.P.Home
 	}
-	total, free, avail, err := diskSpace(path)
+	st, err := system.Statfs(path)
+	total, free, avail := st.Total, st.Free, st.Avail
 	if err != nil || total == 0 {
 		return aptStorage{Path: path}
 	}
@@ -254,46 +256,24 @@ func (s *Server) installPackageByName(r *http.Request, tr i18n.Translator, name,
 		argv = s.Sudoer.AptUpgradeArgv(name)
 		title = tr.Tf("升级软件包 %s", "Upgrade package %s", name)
 	}
-	limKey := s.privKey(r)
-	if e := s.verifySudoPassword(r, tr, password, limKey); e != nil {
-		return nil, e
-	}
-	s.PrivLim.Success(limKey)
 	s.invalidateAptCache()
-	sudoPath, args := s.Sudoer.SudoArgv(argv)
-	stdin := s.Sudoer.PasswordStdin([]byte(password))
-	job, err := s.Jobs.StartPackageJob("install", title, "/", append([]string{sudoPath}, args...), stdin, func() {
-		s.Sudoer.Clear(context.Background())
+	job, serr := s.startSudoJob("install", title, "/", r, tr, password, argv, func() {
 		s.invalidateAptCache()
 	})
-	for i := range stdin {
-		stdin[i] = 0
-	}
-	if err != nil {
-		s.Sudoer.Clear(context.Background())
-		return nil, errFail(err.Error())
+	if serr != nil {
+		return nil, serr
 	}
 	return job, nil
 }
 
 func (s *Server) startAptUpdate(r *http.Request, tr i18n.Translator, password string) (*Job, *svcErr) {
-	limKey := s.privKey(r)
-	if e := s.verifySudoPassword(r, tr, password, limKey); e != nil {
-		return nil, e
-	}
-	s.PrivLim.Success(limKey)
 	s.invalidateAptCache()
-	sudoPath, args := s.Sudoer.SudoArgv(s.Sudoer.AptUpdateArgv())
-	stdin := s.Sudoer.PasswordStdin([]byte(password))
-	job, err := s.Jobs.StartPackageJob("refresh", tr.T("刷新 APT 软件源索引", "Refresh APT package index"), "/", append([]string{sudoPath}, args...), stdin, func() {
-		s.Sudoer.Clear(context.Background())
-		s.invalidateAptCache()
-	})
-	for i := range stdin {
-		stdin[i] = 0
-	}
-	if err != nil {
-		return nil, errFail(err.Error())
+	job, serr := s.startSudoJob("refresh", tr.T("刷新 APT 软件源索引", "Refresh APT package index"), "/",
+		r, tr, password, s.Sudoer.AptUpdateArgv(), func() {
+			s.invalidateAptCache()
+		})
+	if serr != nil {
+		return nil, serr
 	}
 	return job, nil
 }
@@ -352,26 +332,16 @@ func (s *Server) handlePackageSourceSave(w http.ResponseWriter, r *http.Request)
 		s.redirectFlash(w, r, "/packages", "danger", tr.T("配置文件内容无效或超过 64 KB", "Configuration content is invalid or exceeds 64 KB"))
 		return
 	}
-	limKey := s.privKey(r)
-	if e := s.verifySudoPassword(r, tr, password, limKey); e != nil {
-		s.handleActionSvcErr(w, r, e, "/packages/source-save",
+	path, args, stdin, serr := s.prepareSudo(r, tr, password, []string{"/usr/bin/tee", path})
+	if serr != nil {
+		s.handleActionSvcErr(w, r, serr, "/packages/source-save",
 			map[string]string{"file": which, "content": content}, "sudo",
 			tr.T("修改 apt/dpkg 源配置需要设备用户密码（由 sudo 校验）。", "Saving apt/dpkg source configuration requires the device user's password (checked by sudo)."))
 		return
 	}
-	s.PrivLim.Success(limKey)
-	var argv []string
-	if gh0st.IsRoot() {
-		argv = []string{"/usr/bin/tee", path}
-	} else {
-		sudoPath, args := s.Sudoer.SudoArgv([]string{"/usr/bin/tee", path})
-		argv = append([]string{sudoPath}, args...)
-	}
-	stdin := append(s.Sudoer.PasswordStdin([]byte(password)), []byte(content)...)
-	res := s.Runner.Run(r.Context(), runner.Request{Path: argv[0], Args: argv[1:], Stdin: stdin, Env: runner.CleanEnv(s.P.Home), Timeout: 8 * time.Second})
-	for i := range stdin {
-		stdin[i] = 0
-	}
+	stdin = append(stdin, []byte(content)...)
+	res := s.Runner.Run(r.Context(), runner.Request{Path: path, Args: args, Stdin: stdin, Env: runner.CleanEnv(s.P.Home), Timeout: 8 * time.Second})
+	zeroStdin(stdin)
 	s.Sudoer.Clear(context.Background())
 	if res.ExitCode != 0 {
 		s.redirectFlash(w, r, "/packages", "danger", tr.T("保存源配置失败：", "Failed to save source configuration: ")+runner.Sanitize(string(res.Stderr), 160))

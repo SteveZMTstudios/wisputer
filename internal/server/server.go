@@ -57,6 +57,7 @@ type Server struct {
 	vdesk      *vdeskManager
 	cam        webcamManager
 	findMu     sync.Mutex
+	findStart  sync.Mutex
 	find       *findSoundState
 	aptMu      sync.Mutex
 	aptCache   []aptUpgradeRow

@@ -193,7 +193,12 @@ func stopGroup(cmd *exec.Cmd, done chan struct{}) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		<-done
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			// An unkillable (D-state) child must not wedge every later
+			// virtual-desktop acquisition.
+		}
 	}
 }
 

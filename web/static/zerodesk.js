@@ -42,9 +42,11 @@
   var iconSeq = 0;
   function iconSvg(art) {
     var mode = root.classList.contains("zd-dark") ? "dark" : "light";
+    var tilePath = document.querySelector("#zd-icon-tile path");
+    if (!tilePath) return "";
     var id = "zdic" + (++iconSeq);
     return '<svg class="zd-app-icon" viewBox="0 0 100 100" width="100%" height="100%" role="img" aria-hidden="true">' +
-      '<defs><clipPath id="' + id + '"><path d="' + (document.querySelector("#zd-icon-tile path") || {}).getAttribute("d") + '"/></clipPath></defs>' +
+      '<defs><clipPath id="' + id + '"><path d="' + tilePath.getAttribute("d") + '"/></clipPath></defs>' +
       '<image href="/static/zd-icons/' + art + '-' + mode + '.webp" x="9.88" y="9.88" width="80.24" height="80.24" preserveAspectRatio="xMidYMid slice" clip-path="url(#' + id + ')"/>' +
       '<use href="#zd-icon-rim-path" fill="none" stroke="url(#zd-icon-rim)" stroke-width="1.1"/>' +
       '</svg>';
@@ -208,16 +210,20 @@
     var body = document.createElement("div"); body.className = "zd-window-body";
     var ifr = document.createElement("iframe");
     ifr.src = app.url; ifr.title = app.title;
+    ifr.style.opacity = "0";
+    ifr.style.transition = "opacity 120ms ease";
     ifr.addEventListener("load", function () {
       try {
         var doc = ifr.contentDocument; if (!doc || !doc.head) return;
         var t = doc.querySelector(".page-title");
         if (t && t.textContent) title.textContent = t.textContent;
-        if (doc.getElementById("zd-embed-style")) return;
-        var st = doc.createElement("style"); st.id = "zd-embed-style";
-        st.textContent = ".navbar-vertical,.page-wrapper>header,.page-wrapper>footer{display:none!important}.page-wrapper{margin-left:0!important}.page-body{padding:0!important}.page-body>.container-xl{padding:0!important;max-width:none!important}.page-title,.page-pretitle{display:none!important}.page-body .container-xl{animation:none!important}a[href=\"/desktop\"]{display:none!important}";
-        doc.head.appendChild(st);
+        if (!doc.getElementById("zd-embed-style")) {
+          var st = doc.createElement("style"); st.id = "zd-embed-style";
+          st.textContent = ".navbar-vertical,.page-wrapper>header,.page-wrapper>footer{display:none!important}.page-wrapper{margin-left:0!important}.page-body{padding:0!important}.page-body>.container-xl{padding:0!important;max-width:none!important}.page-title,.page-pretitle{display:none!important}.page-body .container-xl{animation:none!important}a[href=\"/desktop\"]{display:none!important}";
+          doc.head.appendChild(st);
+        }
       } catch (e) { /* same-origin iframe; ignore if not ready */ }
+      ifr.style.opacity = "1";
     });
     body.appendChild(ifr);
     state.iframe = ifr;
@@ -290,6 +296,8 @@
 
   function openWindow(app) {
     closeMenus();
+    if (!launchpad.classList.contains("hidden")) toggleLaunchpad(false);
+    launchpadReturnFocus = null;
     var w = windows[app.id];
     if (w) {
       if (w.minimized) {
@@ -410,14 +418,13 @@
     });
   }
   function resetDockMagnify() {
-    var base = window.innerWidth < 768 ? 44 : 50;
     dock.querySelectorAll(".zd-dock-item").forEach(function (it) {
-      it.style.width = base + "px";
+      it.style.width = "";
       var icon = it.querySelector(".zd-dock-icon");
-      if (icon) { icon.style.width = base + "px"; icon.style.height = base + "px"; }
+      if (icon) { icon.style.width = ""; icon.style.height = ""; }
     });
   }
-  dock.addEventListener("pointermove", function (ev) { magnify(ev.clientX); });
+  dock.addEventListener("pointermove", function (ev) { if (ev.pointerType && ev.pointerType !== "mouse") return; magnify(ev.clientX); });
   dock.addEventListener("pointerleave", resetDockMagnify);
 
   // Launchpad.
@@ -449,7 +456,8 @@
   }
   function toggleLaunchpad(force) {
     closeMenus();
-    var show = force === undefined ? launchpad.classList.contains("hidden") : force;
+    var isShown = !launchpad.classList.contains("hidden") && !launchpad.classList.contains("zd-lp-closing");
+    var show = force === undefined ? !isShown : force;
     if (lpCloseTimer) { clearTimeout(lpCloseTimer); lpCloseTimer = null; }
     if (show) {
       launchpad.classList.remove("hidden", "zd-lp-closing");

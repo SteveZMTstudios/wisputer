@@ -131,8 +131,9 @@ func (s *Server) loadTemplates() error {
 			}
 			return *p
 		},
-		"grantRow": grantRow,
-		"intList":  func(vals ...int) []int { return vals },
+		"grantRow":    grantRow,
+		"grantRowFor": grantRowFor,
+		"intList":     func(vals ...int) []int { return vals },
 	}
 	s.Icons = map[string]template.HTML{}
 	ents, err := fs.ReadDir(web.FS, "templates")
@@ -164,12 +165,17 @@ func (s *Server) loadTemplates() error {
 // grantRowData feeds the shared app permission row template.
 type grantRowData struct {
 	i18n.Translator
-	Leaf, Label, Description, Stem, CSRF string
-	On                                   bool
+	Leaf, Label, Description, Stem, CSRF, Back string
+	On                                         bool
 }
 
 // grantRow builds a localized permission row for app_detail.html.
 func grantRow(leaf string, on bool, stem, csrf string, tr i18n.Translator) grantRowData {
+	return grantRowFor(leaf, on, stem, csrf, "/apps/"+stem, tr)
+}
+
+// grantRowFor is grantRow with an explicit return URL (Store detail pages).
+func grantRowFor(leaf string, on bool, stem, csrf, back string, tr i18n.Translator) grantRowData {
 	var label, desc string
 	switch leaf {
 	case "network":
@@ -188,7 +194,7 @@ func grantRow(leaf string, on bool, stem, csrf string, tr i18n.Translator) grant
 		label = tr.T("直接键盘 (Direct keyboard)", "Direct keyboard")
 		desc = tr.T("应用直接读取设备键盘、鼠标和手柄，并且可向设备键盘注入按键；仅在应用需要时开启。", "The app reads the device keyboard, mouse and gamepads directly and can inject keys into the device keyboard; enable only if the app requires it.")
 	}
-	return grantRowData{Translator: tr, Leaf: leaf, Label: label, Description: desc, Stem: stem, CSRF: csrf, On: on}
+	return grantRowData{Translator: tr, Leaf: leaf, Label: label, Description: desc, Stem: stem, CSRF: csrf, Back: back, On: on}
 }
 
 func iconFunc(name string) template.HTML {
@@ -307,12 +313,12 @@ func humanUptime(seconds float64) string {
 	h := (s % 86400) / 3600
 	m := (s % 3600) / 60
 	if d > 0 {
-		return fmt.Sprintf("%d 天 %d 小时 %d 分", d, h, m)
+		return fmt.Sprintf("%dd %dh %dm", d, h, m)
 	}
 	if h > 0 {
-		return fmt.Sprintf("%d 小时 %d 分", h, m)
+		return fmt.Sprintf("%dh %dm", h, m)
 	}
-	return fmt.Sprintf("%d 分 %d 秒", m, s%60)
+	return fmt.Sprintf("%dm %ds", m, s%60)
 }
 
 func humanBytes(v any) string {

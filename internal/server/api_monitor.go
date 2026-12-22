@@ -93,24 +93,14 @@ func (s *Server) processSignal(ctx context.Context, r *http.Request, tr i18n.Tra
 		return tr.Tf("已向 PID %d（%s）发送 SIG%s", "Signalled PID %d (%s) with SIG%s",
 			pid, proc.Name, spec.name), nil
 	}
-	limKey := s.privKey(r)
-	if e := s.verifySudoPassword(r, tr, password, limKey); e != nil {
-		return "", e
-	}
-	s.PrivLim.Success(limKey)
 	killPath := s.P.Kill
 	if killPath == "" {
 		killPath = "/usr/bin/kill"
 	}
-	sudoPath, args := s.Sudoer.SudoArgv([]string{killPath, "-s", spec.name, strconv.Itoa(pid)})
-	stdin := s.Sudoer.PasswordStdin([]byte(password))
-	res := s.Runner.Run(ctx, runner.Request{
-		Path: sudoPath, Args: args, Stdin: stdin, Timeout: 10 * time.Second, Env: runner.CleanEnv(""),
-	})
-	for i := range stdin {
-		stdin[i] = 0
+	res, serr := s.runSudo(ctx, r, tr, []string{killPath, "-s", spec.name, strconv.Itoa(pid)}, password, 10*time.Second)
+	if serr != nil {
+		return "", serr
 	}
-	s.Sudoer.Clear(context.Background())
 	if res.TimedOut {
 		return "", errFail(tr.T("发送信号超时", "Sending the signal timed out"))
 	}
@@ -179,23 +169,14 @@ func (s *Server) serviceAction(ctx context.Context, r *http.Request, tr i18n.Tra
 	}
 	argv = append(argv, action, unit)
 	var res runner.Result
+	var serr *svcErr
 	if scope == "user" {
 		res = s.Runner.Run(ctx, runner.Request{Path: argv[0], Args: argv[1:], Timeout: 25 * time.Second})
 	} else {
-		limKey := s.privKey(r)
-		if e := s.verifySudoPassword(r, tr, password, limKey); e != nil {
-			return "", e
+		res, serr = s.runSudo(ctx, r, tr, argv, password, 25*time.Second)
+		if serr != nil {
+			return "", serr
 		}
-		s.PrivLim.Success(limKey)
-		sudoPath, args := s.Sudoer.SudoArgv(argv)
-		stdin := s.Sudoer.PasswordStdin([]byte(password))
-		res = s.Runner.Run(ctx, runner.Request{
-			Path: sudoPath, Args: args, Stdin: stdin, Timeout: 25 * time.Second, Env: runner.CleanEnv(""),
-		})
-		for i := range stdin {
-			stdin[i] = 0
-		}
-		s.Sudoer.Clear(context.Background())
 	}
 	if res.TimedOut {
 		return "", errFail(tr.T("systemctl 超时", "systemctl timed out"))

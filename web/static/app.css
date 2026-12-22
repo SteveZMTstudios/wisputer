@@ -1,3 +1,6 @@
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; animation-timing-function: ease; }
+
 /* Structural fixes only; all visual design comes from Tabler. */
 /* ZeroDesk desktop mode must hide/chrome-lock the layout even before
    zerodesk.css arrives on a soft navigation. */
@@ -89,7 +92,6 @@ html, body { height: 100%; }
 }
 body.nav-busy .page-body { pointer-events: none; }
 body.nav-busy .page-body .container-xl { opacity: .62; transition: opacity .14s ease; }
-.page-body.nav-leaving { opacity: .5; transform: translateY(-2px); transition: opacity 120ms ease, transform 120ms ease; }
 .page-body .container-xl { animation: page-in .24s var(--ease-out, cubic-bezier(.22,1,.36,1)); }
 @keyframes page-in { from { opacity: .55; transform: translateY(4px) scale(.995); } to { opacity: 1; transform: none; } }
 

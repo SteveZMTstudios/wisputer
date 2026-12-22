@@ -396,6 +396,8 @@
     fileAbort ? { signal: fileAbort.signal, capture: true } : true);
   window.addEventListener("wisputer:leave", function () {
     if (fileAbort) { try { fileAbort.abort(); } catch (e) {} }
+    var toastEl = document.getElementById("file-toast");
+    if (toastEl) { clearTimeout(toastEl._timer); toastEl.remove(); }
   }, { once: true });
   // A successful move redirects with &moved=1; only then clear a cut clipboard.
   try {

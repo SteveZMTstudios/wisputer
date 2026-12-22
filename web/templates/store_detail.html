@@ -107,53 +107,18 @@
                 {{end}}
               </div>
 
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "网络" "Network"}}</div><div class="small text-secondary">{{.T "允许应用访问网络（默认开启）。" "Lets the app reach the network (on by default)."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="network"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Network}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Network}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
+              {{template "grant_row" (grantRowFor "network" .Gh0stState.Grants.Network .Gh0stApp.Stem $.CSRF "/store/{{.App.Package}}" .Translator)}}
 
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "相机" "Camera"}}</div><div class="small text-secondary">{{.T "允许应用使用摄像头（默认开启）。" "Lets the app use the camera (on by default)."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="camera"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Camera}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Camera}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
+              {{template "grant_row" (grantRowFor "camera" .Gh0stState.Grants.Camera .Gh0stApp.Stem $.CSRF "/store/{{.App.Package}}" .Translator)}}
 
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "麦克风" "Microphone"}}</div><div class="small text-secondary">{{.T "允许应用录音（默认开启）。" "Lets the app record audio (on by default)."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="mic"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Mic}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Mic}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
+              {{template "grant_row" (grantRowFor "mic" .Gh0stState.Grants.Mic .Gh0stApp.Stem $.CSRF "/store/{{.App.Package}}" .Translator)}}
 
               {{if and (not .Gh0stApp.Ours) .InputMethods}}
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "输入法" "Input methods"}}</div><div class="small text-secondary">{{.T "允许输入法桥接库读取按键并输入文字。" "Lets an input-method bridge read keys and type into the app."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="input"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Input}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Input}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
+              {{template "grant_row" (grantRowFor "input" .Gh0stState.Grants.Input .Gh0stApp.Stem $.CSRF "/store/{{.App.Package}}" .Translator)}}
               {{end}}
 
               {{if not .Gh0stApp.Ours}}
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "直接键盘" "Direct keyboard"}}</div><div class="small text-secondary">{{.T "允许应用直接读取设备键盘并可注入按键。" "Lets the app read the device keyboard directly and inject keys."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="keyboard"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Keyboard}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Keyboard}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
+              {{template "grant_row" (grantRowFor "keyboard" .Gh0stState.Grants.Keyboard .Gh0stApp.Stem $.CSRF "/store/{{.App.Package}}" .Translator)}}
               {{end}}
             </div>
           </div>

@@ -10,6 +10,7 @@
   var csrf = root.getAttribute("data-csrf") || "";
   var rfb = null;
   var connecting = false;
+  var connectTimer = null;
 
   function attr(key, fallback) {
     var v = root.getAttribute("data-s-" + key);
@@ -37,6 +38,13 @@
       var url = proto + "//" + location.host + "/ws/vdesk?csrf=" + encodeURIComponent(csrf);
       var conn = new RFB(host, url, { wsProtocols: ["binary"] });
       rfb = conn;
+      if (connectTimer) clearTimeout(connectTimer);
+      connectTimer = setTimeout(function () {
+        if (rfb !== conn) return;
+        connecting = false;
+        setStatus(attr("error", "Connection failed"), "err");
+        try { conn.disconnect(); } catch (e) {}
+      }, 12000);
       conn.scaleViewport = true;
       conn.resizeSession = false;
       conn.background = "#111";
@@ -48,12 +56,14 @@
       conn.showDotCursor = true;
       conn.addEventListener("connect", function () {
         if (rfb !== conn) return;
+        if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
         connecting = false;
         setStatus(attr("ready", "Connected"), "ok");
         try { conn.focus(); } catch (e) {}
       });
       conn.addEventListener("disconnect", function (ev) {
         if (rfb !== conn) return;
+        if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
         connecting = false;
         if (!ev || !ev.detail || !ev.detail.clean) {
           setStatus(attr("error", "Connection failed"), "err");
@@ -66,6 +76,7 @@
         setStatus(attr("error", "Connection failed"), "err");
       });
     } catch (e) {
+      if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
       connecting = false;
       setStatus(attr("error", "Connection failed") + (e && e.message ? ": " + e.message : ""), "err");
     }
@@ -83,6 +94,7 @@
     });
   }
   window.addEventListener("wisputer:leave", function () {
+    if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
     if (rfb) { try { rfb.disconnect(); } catch (e) {} }
     rfb = null;
   }, { once: true });

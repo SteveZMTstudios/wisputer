@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"wisputer/internal/gh0st"
+	"wisputer/internal/i18n"
 )
 
 type loginData struct {
@@ -224,7 +225,7 @@ type privResult struct {
 
 // runHelperAction enforces web-side backoff, calls gh0st-helper with the given
 // password (may be empty inside helper grace) and maps the outcome.
-func (s *Server) runHelperAction(r *http.Request, verb []string, password string, limKey string) privResult {
+func (s *Server) runHelperAction(r *http.Request, tr i18n.Translator, verb []string, password string, limKey string) privResult {
 	now := s.nowTime()
 	if wait, ok := s.PrivLim.Check(limKey, now); !ok {
 		return privResult{Outcome: privLocked, Tool: "helper", RetryIn: int(math.Ceil(wait.Seconds())),
@@ -237,11 +238,11 @@ func (s *Server) runHelperAction(r *http.Request, verb []string, password string
 		return privResult{Outcome: privOK, Tool: "helper", Res: res}
 	case res.Reauth():
 		return privResult{Outcome: privNeedPassword, Tool: "helper", Res: res,
-			Message: "需要设备密码"}
+			Message: tr.T("需要设备密码", "Device password required")}
 	case res.Code == gh0st.HelperWrongPass:
 		s.PrivLim.Fail(limKey, now)
 		return privResult{Outcome: privWrongPassword, Tool: "helper", Res: res,
-			Message: "设备密码错误"}
+			Message: tr.T("设备密码错误", "Wrong device password")}
 	case res.Code == gh0st.HelperLocked:
 		retry := res.LockSeconds
 		if retry <= 0 {
@@ -251,23 +252,6 @@ func (s *Server) runHelperAction(r *http.Request, verb []string, password string
 			Message: "gh0st-helper 已暂时锁定（" + strconv.Itoa(retry) + " 秒）；这也会影响设备 Settings 的密码输入"}
 	default:
 		return privResult{Outcome: privFailed, Tool: "helper", Res: res, Message: res.Message()}
-	}
-}
-
-// helperFormError renders the right response for a form action whose helper
-// call failed: reauth modal for missing password, or an alert fragment.
-func (s *Server) helperFormError(w http.ResponseWriter, r *http.Request, res privResult, action string, fields map[string]string, reason string) {
-	switch res.Outcome {
-	case privNeedPassword:
-		s.renderReauth(w, r, action, fields, "helper", reason, "")
-	case privWrongPassword:
-		s.renderReauth(w, r, action, fields, "helper", reason, "设备密码错误，重试")
-	case privLocked:
-		s.renderReauth(w, r, action, fields, "helper", reason, res.Message)
-	default:
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(alertFragment("danger", res.Message)))
 	}
 }
 

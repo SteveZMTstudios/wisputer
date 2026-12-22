@@ -8,9 +8,11 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"wisputer/internal/gh0st"
 	"wisputer/internal/i18n"
+	"wisputer/internal/runner"
 )
 
 // svcErr is a domain error with an HTTP classification shared by the JSON API
@@ -212,7 +214,7 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 		if !on {
 			state = "off"
 		}
-		res := s.runHelperAction(r, []string{"isolation", app.Stem, state}, password, limKey)
+		res := s.runHelperAction(r, tr, []string{"isolation", app.Stem, state}, password, limKey)
 		if res.Outcome != privOK {
 			return "", privToErr(res, tr)
 		}
@@ -233,7 +235,7 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 		if !on {
 			state = "off"
 		}
-		res := s.runHelperAction(r, []string{"nettools", app.Stem, state}, password, limKey)
+		res := s.runHelperAction(r, tr, []string{"nettools", app.Stem, state}, password, limKey)
 		if res.Outcome != privOK {
 			return "", privToErr(res, tr)
 		}
@@ -250,7 +252,7 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 		if app.Ours {
 			return "", errBad(tr.T("Gh0st 自家应用没有 Root access 选项", "Built-in Gh0st apps have no Root access option"))
 		}
-		res := s.runHelperAction(r, []string{"root", app.Stem, mode}, password, limKey)
+		res := s.runHelperAction(r, tr, []string{"root", app.Stem, mode}, password, limKey)
 		if res.Outcome != privOK {
 			return "", privToErr(res, tr)
 		}
@@ -343,7 +345,7 @@ func (s *Server) storeAction(ctx context.Context, r *http.Request, tr i18n.Trans
 	default:
 		return "", errBad(tr.T("未知的 Store 操作", "Unknown Store action"))
 	}
-	res := s.runHelperAction(r, verb, password, limKey)
+	res := s.runHelperAction(r, tr, verb, password, limKey)
 	if res.Outcome != privOK {
 		return "", privToErr(res, tr)
 	}
@@ -377,7 +379,7 @@ func (s *Server) updateAction(ctx context.Context, r *http.Request, tr i18n.Tran
 	default:
 		return "", errBad(tr.T("未知的更新操作", "Unknown update action"))
 	}
-	res := s.runHelperAction(r, verb, password, limKey)
+	res := s.runHelperAction(r, tr, verb, password, limKey)
 	if res.Outcome != privOK {
 		return "", privToErr(res, tr)
 	}
@@ -414,6 +416,64 @@ func (s *Server) verifySudoPassword(r *http.Request, tr i18n.Translator, passwor
 	return nil
 }
 
+// prepareSudo performs the shared privileged-command preamble exactly once:
+// rate-limit check, sudo password verification, limiter success, sudo argv and
+// password stdin. Callers must zero/clear the returned stdin/credentials after
+// handing them to runner.Run or JobManager.StartPackageJob.
+func (s *Server) prepareSudo(r *http.Request, tr i18n.Translator, password string, argv []string) (string, []string, []byte, *svcErr) {
+	limKey := s.privKey(r)
+	if e := s.verifySudoPassword(r, tr, password, limKey); e != nil {
+		return "", nil, nil, e
+	}
+	s.PrivLim.Success(limKey)
+	path, args := s.Sudoer.SudoArgv(argv)
+	return path, args, s.Sudoer.PasswordStdin([]byte(password)), nil
+}
+
+func zeroStdin(stdin []byte) {
+	for i := range stdin {
+		stdin[i] = 0
+	}
+}
+
+// runSudo is the single synchronous privileged-command path used by services
+// and process signals. The sudo timestamp and password buffer are always
+// cleared, including on timeout or error.
+func (s *Server) runSudo(ctx context.Context, r *http.Request, tr i18n.Translator, argv []string, password string, timeout time.Duration) (runner.Result, *svcErr) {
+	path, args, stdin, serr := s.prepareSudo(r, tr, password, argv)
+	if serr != nil {
+		return runner.Result{}, serr
+	}
+	res := s.Runner.Run(ctx, runner.Request{Path: path, Args: args, Stdin: stdin, Timeout: timeout, Env: runner.CleanEnv("")})
+	zeroStdin(stdin)
+	s.Sudoer.Clear(context.Background())
+	return res, nil
+}
+
+// startSudoJob starts an exclusive package job after the shared privileged
+// verification. onDone runs after the job, before the package lock is released.
+func (s *Server) startSudoJob(kind, title, dir string, r *http.Request, tr i18n.Translator, password string, argv []string, onDone func()) (*Job, *svcErr) {
+	path, args, stdin, serr := s.prepareSudo(r, tr, password, argv)
+	if serr != nil {
+		return nil, serr
+	}
+	job, err := s.Jobs.StartPackageJob(kind, title, dir, append([]string{path}, args...), stdin, func() {
+		s.Sudoer.Clear(context.Background())
+		if onDone != nil {
+			onDone()
+		}
+	})
+	zeroStdin(stdin)
+	if err != nil {
+		s.Sudoer.Clear(context.Background())
+		if errors.Is(err, ErrBusy) {
+			return nil, errConflict(tr.T("另一个软件包操作仍在运行", "Another package operation is already running"))
+		}
+		return nil, errFail(err.Error())
+	}
+	return job, nil
+}
+
 // removePackage validates and starts an apt remove job.
 func (s *Server) removePackage(r *http.Request, tr i18n.Translator, name, password string) (*Job, *svcErr) {
 	name = strings.TrimSpace(name)
@@ -441,27 +501,12 @@ func (s *Server) removePackage(r *http.Request, tr i18n.Translator, name, passwo
 	if err := gh0st.CheckRemovePlan(plan, name); err != nil {
 		return nil, errConflict(err.Error())
 	}
-	limKey := s.privKey(r)
-	if e := s.verifySudoPassword(r, tr, password, limKey); e != nil {
-		return nil, e
-	}
-	s.PrivLim.Success(limKey)
 	s.invalidateAptCache()
-	sudoPath, args := s.Sudoer.SudoArgv(s.Sudoer.AptRemoveArgv(name))
-	stdin := s.Sudoer.PasswordStdin([]byte(password))
-	job, err := s.Jobs.StartPackageJob("remove", tr.Tf("移除软件包 %s", "Remove package %s", name), "/", append([]string{sudoPath}, args...), stdin, func() {
-		s.Sudoer.Clear(context.Background())
+	job, serr := s.startSudoJob("remove", tr.Tf("移除软件包 %s", "Remove package %s", name), "/", r, tr, password, s.Sudoer.AptRemoveArgv(name), func() {
 		s.invalidateAptCache()
 	})
-	for i := range stdin {
-		stdin[i] = 0
-	}
-	if err != nil {
-		s.Sudoer.Clear(context.Background())
-		if errors.Is(err, ErrBusy) {
-			return nil, errConflict(tr.T("已有另一个安装/卸载任务在运行", "Another package operation is already running"))
-		}
-		return nil, errFail(err.Error())
+	if serr != nil {
+		return nil, serr
 	}
 	return job, nil
 }
@@ -490,30 +535,16 @@ func (s *Server) installUpload(r *http.Request, tr i18n.Translator, uploadID, ex
 		return nil, &svcErr{Status: http.StatusNotFound, Code: "not_found",
 			Message: tr.T("上传文件已不存在，重新上传", "The upload file is gone; upload it again")}
 	}
-	limKey := s.privKey(r)
-	if e := s.verifySudoPassword(r, tr, password, limKey); e != nil {
-		return nil, e
-	}
-	s.PrivLim.Success(limKey)
 	s.invalidateAptCache()
-	sudoPath, args := s.Sudoer.SudoArgv(s.Sudoer.AptInstallArgv(up.Path))
-	stdin := s.Sudoer.PasswordStdin([]byte(password))
-	job, err := s.Jobs.StartPackageJob("install",
+	job, serr := s.startSudoJob("install",
 		tr.Tf("安装 %s %s", "Install %s %s", up.Control.Package, up.Control.Version), "/",
-		append([]string{sudoPath}, args...), stdin, func() {
-			s.Sudoer.Clear(context.Background())
+		r, tr, password, s.Sudoer.AptInstallArgv(up.Path),
+		func() {
 			s.invalidateAptCache()
 			s.Uploads.Discard(uploadID)
 		})
-	for i := range stdin {
-		stdin[i] = 0
-	}
-	if err != nil {
-		s.Sudoer.Clear(context.Background())
-		if errors.Is(err, ErrBusy) {
-			return nil, errConflict(tr.T("已有另一个安装/卸载任务在运行", "Another package operation is already running"))
-		}
-		return nil, errFail(err.Error())
+	if serr != nil {
+		return nil, serr
 	}
 	return job, nil
 }

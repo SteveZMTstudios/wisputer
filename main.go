@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -178,28 +177,11 @@ func printWebCLIStatus(st webCLIStatus) {
 }
 
 func readWebState(dir string) bool {
-	data, err := os.ReadFile(filepath.Join(dir, "web.json"))
-	if err != nil {
-		return true
-	}
-	var st struct {
-		Enabled *bool `json:"enabled"`
-	}
-	if json.Unmarshal(data, &st) != nil || st.Enabled == nil {
-		return true
-	}
-	return *st.Enabled
+	return config.ReadWebState(filepath.Join(dir, "web.json"))
 }
 
 func writeWebState(dir string, enabled bool) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	data, err := json.Marshal(map[string]bool{"enabled": enabled})
-	if err != nil {
-		return err
-	}
-	return config.WriteAtomic(filepath.Join(dir, "web.json"), append(data, '\n'), 0o600)
+	return config.WriteWebState(filepath.Join(dir, "web.json"), enabled)
 }
 
 // cmdWeb shows or switches the browser-facing web panel over the local

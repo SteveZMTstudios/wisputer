@@ -221,7 +221,10 @@
   if (startBtn) startBtn.addEventListener("click", start);
   if (stopBtn) stopBtn.addEventListener("click", stop);
   if (micToggle) micToggle.addEventListener("change", function () {
+    var wasRecording = !!(recorder && recorder.state !== "inactive");
+    if (wasRecording) stopRecording();
     if (streaming) startAudio(); else stopAudio();
+    if (wasRecording) startRecording();
   });
   if (snapshotLink) snapshotLink.addEventListener("click", function (ev) {
     if (!streaming) return;

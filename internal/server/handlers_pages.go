@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -528,23 +529,25 @@ func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request) {
 
 // --- settings ----------------------------------------------------------------
 
+type settingsConfig struct {
+	Listen         string
+	LanOnly        bool
+	AllowedCount   int
+	TLSEnabled     bool
+	CertPath       string
+	CertFP         string
+	DeviceUser     string
+	RememberDays   int
+	TemporaryHours int
+	MaxUploadMB    int
+	MaxTerminal    int
+	SessionCount   int
+	RootMode       bool
+}
+
 type settingsData struct {
 	i18n.Translator
-	Config *struct {
-		Listen         string
-		LanOnly        bool
-		AllowedCount   int
-		TLSEnabled     bool
-		CertPath       string
-		CertFP         string
-		DeviceUser     string
-		RememberDays   int
-		TemporaryHours int
-		MaxUploadMB    int
-		MaxTerminal    int
-		SessionCount   int
-		RootMode       bool
-	}
+	Config     *settingsConfig
 	Sessions   []sessionView
 	Passkeys   []auth.PasskeyCredential
 	CurrentID  string
@@ -584,31 +587,14 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			Created: sn.Created, LastSeen: sn.LastSeen, Current: sn.ID == sess.ID})
 	}
 	// Keep listing stable: current session first, then newest.
-	for i := 1; i < len(d.Sessions); i++ {
-		for j := i; j > 0; j-- {
-			a, b := d.Sessions[j-1], d.Sessions[j]
-			if (b.Current && !a.Current) || (a.Current == b.Current && b.LastSeen.After(a.LastSeen)) {
-				d.Sessions[j-1], d.Sessions[j] = b, a
-			} else {
-				break
-			}
+	sort.SliceStable(d.Sessions, func(i, j int) bool {
+		a, b := d.Sessions[i], d.Sessions[j]
+		if a.Current != b.Current {
+			return a.Current
 		}
-	}
-	d.Config = &struct {
-		Listen         string
-		LanOnly        bool
-		AllowedCount   int
-		TLSEnabled     bool
-		CertPath       string
-		CertFP         string
-		DeviceUser     string
-		RememberDays   int
-		TemporaryHours int
-		MaxUploadMB    int
-		MaxTerminal    int
-		SessionCount   int
-		RootMode       bool
-	}{
+		return b.LastSeen.Before(a.LastSeen)
+	})
+	d.Config = &settingsConfig{
 		Listen: cfg.Listen, LanOnly: cfg.LanOnly, AllowedCount: len(cfg.AllowedCIDRs), TLSEnabled: cfg.TLS.Enabled,
 		CertPath: cfg.TLS.Cert, CertFP: certFP, DeviceUser: cfg.Auth.DeviceUser,
 		RememberDays: cfg.Session.RememberDays, TemporaryHours: cfg.Session.TemporaryHours, MaxUploadMB: cfg.Limits.MaxUploadMB,

@@ -66,7 +66,7 @@
 
 /* --- top bar (adapted from TopBar) ----------------------------------------- */
 .zd-topbar {
-	position: absolute; top: 0; left: 0; right: 0; height: 28px; z-index: 90;
+	position: absolute; top: 0; left: 0; right: 0; height: calc(28px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); z-index: 90;
 	display: flex; align-items: center; width: 100%; padding: 0 4px 0 0;
 	color: var(--system-color-light-contrast); font-size: 13px; font-weight: 500;
 }
@@ -98,7 +98,7 @@
 @media (max-width: 520px) { .zd-clock-date { display: none; } }
 
 /* --- windows (adapted from Desktop/Window) --------------------------------- */
-.zd-main { position: absolute; top: 28px; left: 0; right: 0; bottom: 0; }
+.zd-main { position: absolute; top: calc(28px + env(safe-area-inset-top, 0px)); left: 0; right: 0; bottom: 0; }
 .zd-windows { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .zd-window {
 	--shadow: 0 0 0 0.5px hsla(0, 0%, 0%, 0.18), 0 8px 24px hsla(0, 0%, 0%, 0.14), 0 24px 60px hsla(0, 0%, 0%, 0.16);

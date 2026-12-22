@@ -69,3 +69,10 @@ wisputer 是 Cardputer Zero 的系统管理面板，提供登录认证、系统/
 - **虚拟桌面**：空闲停止与重新启动互斥；连接前探测本地端口，wayvnc/sway 崩溃后不会在 90 秒内持续返回失效连接。
 - **终端**：PTY 清理按 SIGHUP→SIGTERM→(2 秒)→SIGKILL 顺序执行，并在 PID 仍保留时回收进程，避免向已复用 PID 发送信号。
 - **配置面**：移除从未生效的 `allow_device_password` 设置，避免把无作用的安全开关展示给用户。
+
+## 0.8.2 审计收口
+
+- 删除软导航后，HTTP 表单/链接恢复浏览器导航语义，页面脚本通过正常卸载释放；HTMX 轮询不触发导航状态。
+- 新增 CI 在 Linux 上强制执行竞态测试、vet、全部 Go 测试、前端语法检查，并把 `TestEnglishPagesHaveNoHan` 纳入 Linux 门禁。
+- 新增 Passkey CBOR/authData/ES256 断言/挑战生命周期/凭证持久化测试。
+- 查找提示音启动与停止互斥，静音状态未知时不再强制解除静音；vdesk 停止等待有上限；受保护升级隐藏时使用准确的空状态文案。

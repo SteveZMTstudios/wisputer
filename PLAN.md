@@ -42,3 +42,7 @@ packaging/               systemd、launcher、图标、deb 维护脚本
 
 - `go vet ./...`、`go test ./... -count=1`、WSL `go test -race ./internal/...`。
 - 设备端：服务启动、登录、管理操作（需设备密码授权）、浏览器桌面（移动端自适应）与虚拟桌面（优先 HDMI/现有 Wayland，回退无头 sway，noVNC 显示）。
+
+## 桌面产品边界
+
+wisputer 的 `/desktop` 是 ZeroDesk CP0 风格的外壳，窗口内承载的是 wisputer 自己的服务端管理页面（文件、终端、设置、软件包、商店等），不是 ZeroDesk 的原生 Svelte 应用。ZeroDesk 的 Finder、Settings 分页、Terminal 分屏、Music/Piano/Recorder、Zagent、Device screen 等依赖其独立 agent API，当前不随 wisputer 发布，也不在 UI 中伪装成可用应用。若要继续移植这些应用，需要逐项实现对应 API 与窗口嵌入契约，而不是复制组件外壳。

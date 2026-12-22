@@ -41,7 +41,7 @@
         </table>
       </div>
       {{else}}
-      <div class="card-body small text-secondary">{{.T "没有可更新的软件包（基于已缓存的 APT 索引；刷新索引后会自动重新检查）。" "No upgradable packages found (based on the cached APT index; it is re-checked after refreshing package sources)."}}</div>
+      <div class="card-body small text-secondary">{{.T "没有可更新的软件包（受保护的系统包更新不在此处显示；刷新索引后会自动重新检查）。" "No applicable upgrades (protected OS-managed package updates are not shown; checked again after refreshing package sources)."}}</div>
       {{end}}
     </div>
   </div>

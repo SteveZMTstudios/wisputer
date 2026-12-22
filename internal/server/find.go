@@ -122,7 +122,11 @@ func (s *Server) startFindSound() (time.Duration, error) {
 		return 0, err
 	}
 
-	// A previous alarm must restore the sink before we read it again.
+	// A previous alarm must restore the sink before we read it again. The
+	// start mutex covers the whole read → boost → register sequence so a
+	// simultaneous request cannot observe the temporary 150% state.
+	s.findStart.Lock()
+	defer s.findStart.Unlock()
 	s.stopFindAndWait(4 * time.Second)
 
 	ctx, cancel := context.WithTimeout(context.Background(), findSoundDuration)
@@ -130,7 +134,9 @@ func (s *Server) startFindSound() (time.Duration, error) {
 	// Above 100% raises the playback above the normal system slider ceiling;
 	// the original sink state is restored afterwards.
 	_ = pulseCommand(ctx, "pactl", "set-sink-volume", "@DEFAULT_SINK@", "150%").Run()
-	_ = pulseCommand(ctx, "pactl", "set-sink-mute", "@DEFAULT_SINK@", "0").Run()
+	if mute != "" {
+		_ = pulseCommand(ctx, "pactl", "set-sink-mute", "@DEFAULT_SINK@", "0").Run()
+	}
 
 	token := &findToken{}
 	state := &findSoundState{token: token, cancel: cancel, done: make(chan struct{}), volume: volume, mute: mute}

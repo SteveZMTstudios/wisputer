@@ -16,3 +16,6 @@ func statfs(path string) (DiskStat, error) {
 		Avail: st.Bavail * bsize,
 	}, nil
 }
+
+// Statfs exposes the platform statfs implementation to other packages.
+func Statfs(path string) (DiskStat, error) { return statfs(path) }

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -11,8 +10,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -30,10 +27,6 @@ type WebStatus struct {
 	Scheme  string `json:"scheme"`
 	TLS     bool   `json:"tls"`
 	Error   string `json:"error,omitempty"`
-}
-
-type webStateFile struct {
-	Enabled *bool `json:"enabled"`
 }
 
 // webRuntime owns the browser listener. It can start, stop or reload the
@@ -57,12 +50,7 @@ type webRuntime struct {
 
 func newWebRuntime(s *Server, log *slog.Logger, statePath string) *webRuntime {
 	rt := &webRuntime{s: s, log: log, statePath: statePath, enabled: true}
-	if data, err := os.ReadFile(statePath); err == nil {
-		var st webStateFile
-		if json.Unmarshal(data, &st) == nil && st.Enabled != nil {
-			rt.enabled = *st.Enabled
-		}
-	}
+	rt.enabled = config.ReadWebState(statePath)
 	return rt
 }
 
@@ -101,15 +89,7 @@ func (rt *webRuntime) saveState(enabled bool) error {
 	if rt.statePath == "" {
 		return nil
 	}
-	data, err := json.Marshal(webStateFile{Enabled: &enabled})
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	if err := os.MkdirAll(filepath.Dir(rt.statePath), 0o700); err != nil {
-		return err
-	}
-	if err := config.WriteAtomic(rt.statePath, data, 0o600); err != nil {
+	if err := config.WriteWebState(rt.statePath, enabled); err != nil {
 		return fmt.Errorf("save web state: %w", err)
 	}
 	return nil

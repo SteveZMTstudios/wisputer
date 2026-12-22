@@ -157,18 +157,3 @@
   {{end}}
 </div>
 {{end}}{{end}}
-
-{{define "grant_row"}}
-<div class="list-group-item d-flex justify-content-between align-items-start gap-2">
-  <div>
-    <div class="fw-semibold">{{.Label}}</div>
-    <div class="small text-secondary">{{.Description}}</div>
-  </div>
-  <form hx-post="/apps/{{.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-flex align-items-center gap-2">
-    <input type="hidden" name="_csrf" value="{{.CSRF}}">
-    <input type="hidden" name="action" value="{{.Leaf}}"><input type="hidden" name="value" value="{{if .On}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/apps/{{.Stem}}">
-    {{if .On}}<span class="badge bg-green-lt">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-    {{else}}<span class="badge bg-secondary-lt">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-  </form>
-</div>
-{{end}}

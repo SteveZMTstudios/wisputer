@@ -399,86 +399,79 @@ func uniqueCopyTarget(dir, name string) string {
 }
 
 func (s *Server) handleFilesCopy(w http.ResponseWriter, r *http.Request) {
+	s.transferFile(w, r, false)
+}
+
+func (s *Server) handleFilesMove(w http.ResponseWriter, r *http.Request) {
+	s.transferFile(w, r, true)
+}
+
+// transferFile validates the source/destination once and performs either a
+// copy or a move. The two HTTP handlers stay thin and share confinement,
+// symlink, destination and nesting checks.
+func (s *Server) transferFile(w http.ResponseWriter, r *http.Request, move bool) {
 	tr := s.langForReq(r)
+	home := filepath.Clean(s.P.Home)
 	src, err := s.resolveFileEntry(formField(r, "path"))
-	if err != nil || src == filepath.Clean(s.P.Home) {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("不能在主目录外操作", "Cannot operate outside the home directory"))
+	if err != nil || src == home {
+		s.redirectFlash(w, r, s.filesRedirect(home), "danger", tr.T("不能操作主目录之外", "Cannot operate outside the home directory"))
 		return
 	}
 	dir, err := s.resolveFile(formField(r, "dest"))
 	if err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("目标目录无效", "Invalid destination folder"))
+		s.redirectFlash(w, r, s.filesRedirect(home), "danger", tr.T("目标目录无效", "Invalid destination folder"))
 		return
 	}
 	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("目标不是目录", "Destination is not a folder"))
+		s.redirectFlash(w, r, s.filesRedirect(home), "danger", tr.T("目标不是目录", "Destination is not a folder"))
 		return
 	}
 	sfi, err := os.Lstat(src)
 	if err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("源文件不存在", "Source not found"))
+		s.redirectFlash(w, r, s.filesRedirect(home), "danger", tr.T("源文件不存在", "Source not found"))
 		return
 	}
 	if sfi.Mode()&os.ModeSymlink != 0 {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("不支持复制符号链接", "Symbolic links cannot be copied"))
+		msg := tr.T("不支持复制符号链接", "Symbolic links cannot be copied")
+		if move {
+			msg = tr.T("不支持移动符号链接", "Symbolic links cannot be moved")
+		}
+		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", msg)
 		return
 	}
 	if sfi.IsDir() && (dir == src || withinHome(src, dir)) {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("不能把文件夹复制到它自身内部", "Cannot copy a folder into itself"))
+		msg := tr.T("不能把文件夹复制到自身内部", "Cannot copy a folder into itself")
+		if move {
+			msg = tr.T("不能把文件夹移动到自身内部", "Cannot move a folder into itself")
+		}
+		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", msg)
 		return
 	}
-	target := uniqueCopyTarget(dir, filepath.Base(src))
+	base := filepath.Base(src)
+	if move {
+		target := filepath.Join(dir, base)
+		if target == src {
+			s.redirectFlash(w, r, s.filesRedirect(dir), "info", tr.T("已在目标目录中", "Already in this folder"))
+			return
+		}
+		if _, err := os.Lstat(target); err == nil {
+			s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("目标已存在同名文件", "A file with that name already exists in the destination"))
+			return
+		}
+		if err := os.Rename(src, target); err != nil {
+			s.redirectFlash(w, r, s.filesRedirect(filepath.Dir(src)), "danger", tr.T("移动失败：", "Move failed: ")+err.Error())
+			return
+		}
+		s.redirectFlash(w, r, s.filesRedirect(dir), "success", tr.Tf("已移动为 %s", "Moved as %s", base))
+		return
+	}
+	target := uniqueCopyTarget(dir, base)
 	if err := copyTree(src, target); err != nil {
 		_ = os.RemoveAll(target)
 		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("复制失败：", "Copy failed: ")+err.Error())
 		return
 	}
 	s.redirectFlash(w, r, s.filesRedirect(dir), "success", tr.Tf("已复制为 %s", "Copied as %s", filepath.Base(target)))
-}
-
-func (s *Server) handleFilesMove(w http.ResponseWriter, r *http.Request) {
-	tr := s.langForReq(r)
-	src, err := s.resolveFileEntry(formField(r, "path"))
-	if err != nil || src == filepath.Clean(s.P.Home) {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("不能在主目录外操作", "Cannot operate outside the home directory"))
-		return
-	}
-	dir, err := s.resolveFile(formField(r, "dest"))
-	if err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("目标目录无效", "Invalid destination folder"))
-		return
-	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("目标不是目录", "Destination is not a folder"))
-		return
-	}
-	sfi, err := os.Lstat(src)
-	if err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("源文件不存在", "Source not found"))
-		return
-	}
-	if sfi.Mode()&os.ModeSymlink != 0 {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("不支持移动符号链接", "Symbolic links cannot be moved"))
-		return
-	}
-	if sfi.IsDir() && (dir == src || withinHome(src, dir)) {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("不能把文件夹移动到它自身内部", "Cannot move a folder into itself"))
-		return
-	}
-	target := filepath.Join(dir, filepath.Base(src))
-	if target == src {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "info", tr.T("已在该目录中", "Already in this folder"))
-		return
-	}
-	if _, err := os.Lstat(target); err == nil {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("目标已存在同名文件", "A file with that name already exists in the destination"))
-		return
-	}
-	if err := os.Rename(src, target); err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Dir(src)), "danger", tr.T("移动失败：", "Move failed: ")+err.Error())
-		return
-	}
-	s.redirectFlash(w, r, s.filesRedirect(dir), "success", tr.Tf("已移动为 %s", "Moved as %s", filepath.Base(target)))
 }
 
 type fileEditData struct {

@@ -206,12 +206,11 @@
   }
   document.addEventListener("DOMContentLoaded", initLogsPage);
 
-  // Page navigation: soft (fetch + DOM swap) for same-origin links and GET
-  // forms so the current page stays visible with a top progress bar and a
-  // dimmed/fading body instead of a blank browser spinner.
-  var navBusy = false, navSeq = 0, navAbort = null, pendingNav = null;
-  var CORE_SCRIPTS = /^\/(?:static\/)?(?:app\.js|vendor\/(?:htmx|xterm|tabler)\/)/;
-  function isPageScript(src) { return !!src && !CORE_SCRIPTS.test(src); }
+  // Page navigation feedback. The actual navigation is a normal document
+  // load (so scripts, listeners and sockets are guaranteed to be torn down);
+  // Chromium's cross-document View Transitions keep the old page visible while
+  // the next document loads, and the progress bar covers other browsers.
+  var navTimer = null;
   function startNav() {
     var bar = document.getElementById("page-progress");
     if (bar) { bar.classList.remove("done"); bar.classList.add("on"); }
@@ -225,204 +224,46 @@
       setTimeout(function () { bar.classList.remove("done"); }, 260);
     }
     document.body.classList.remove("nav-busy");
-    document.querySelectorAll(".page-body.nav-leaving").forEach(function (el) { el.classList.remove("nav-leaving"); });
+    clearTimeout(navTimer);
   }
   window.addEventListener("pageshow", stopNav);
   window.addEventListener("beforeunload", function () {
     var bar = document.getElementById("page-progress");
     if (bar) bar.classList.add("on");
   });
-
-  function syncStyles(doc) {
-    var have = {};
-    document.querySelectorAll('link[rel="stylesheet"][href]').forEach(function (l) { have[l.getAttribute("href")] = true; });
-    doc.querySelectorAll('link[rel="stylesheet"][href]').forEach(function (l) {
-      var href = l.getAttribute("href");
-      if (!href || have[href]) return;
-      var c = document.createElement("link");
-      c.rel = "stylesheet"; c.href = href;
-      document.head.appendChild(c);
-      have[href] = true;
-    });
+  function isFragmentPoll(el) {
+    var trigger = el && el.getAttribute && (el.getAttribute("hx-trigger") || "");
+    return !!(el && el.closest && /(^|,)\s*(every|load)\b/.test(trigger));
   }
-  function navHrefFor(pathname) {
-    var best = "";
-    document.querySelectorAll(".navbar-vertical .nav-link[href]").forEach(function (a) {
-      var h = a.getAttribute("href");
-      var match = h === "/" ? pathname === "/" : (pathname === h || pathname.indexOf(h + "/") === 0);
-      if (match && h.length > best.length) best = h;
-    });
-    return best;
-  }
-  function syncSidebar(pathname) {
-    var active = navHrefFor(pathname || location.pathname);
-    document.querySelectorAll(".navbar-vertical .nav-link[href]").forEach(function (a) {
-      a.classList.toggle("active", a.getAttribute("href") === active);
-    });
-  }
-  function reexecutePageScripts(doc) {
-    var wanted = [];
-    doc.querySelectorAll("head script[src]").forEach(function (s) {
-      var src = s.getAttribute("src");
-      if (isPageScript(src) && wanted.indexOf(src) < 0) wanted.push(src);
-    });
-    // Remove the previous page's scripts so they run again against the new DOM.
-    document.head.querySelectorAll("script[src]").forEach(function (s) {
-      var src = s.getAttribute("src");
-      if (isPageScript(src) && !/novnc\.bundle\.js/.test(src)) s.remove();
-    });
-    var chain = Promise.resolve();
-    wanted.forEach(function (src) {
-      if (/novnc\.bundle\.js/.test(src) && window.WisputerNoVNC) return;
-      chain = chain.then(function () {
-        return new Promise(function (resolve, reject) {
-          var s = document.createElement("script");
-          s.src = src; s.async = false; s.setAttribute("data-wp-page", "1");
-          s.onload = function () { resolve(); };
-          s.onerror = function () { reject(new Error("page script failed: " + src)); };
-          document.head.appendChild(s);
-        });
-      });
-    });
-    // app.js owns the terminal/log initializers and is not reloaded on soft nav.
-    if (window.wisputer) {
-      if (window.wisputer.initTerminal) { try { window.wisputer.initTerminal(); } catch (e) {} }
-      if (window.wisputer.initLogs) { try { window.wisputer.initLogs(); } catch (e) {} }
-    }
-    return chain;
-  }
-  function softNavigate(url, push, force) {
-    if (navBusy) {
-      if (!force) { pendingNav = { url: url, push: push }; return; }
-      if (navAbort) { try { navAbort.abort(); } catch (e) {} }
-    }
-    var seq = ++navSeq;
-    var ctrl = window.AbortController ? new AbortController() : null;
-    navAbort = ctrl;
-    navBusy = true;
-    startNav();
-    var finished = false;
-    var watchdog = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, 15000);
-    function done(ok, target) {
-      if (finished || seq !== navSeq) return;
-      finished = true;
-      clearTimeout(watchdog);
-      navBusy = false;
-      navAbort = null;
-      stopNav();
-      if (!ok) { location.assign(target || url); return; }
-      if (pendingNav) {
-        var p = pendingNav;
-        pendingNav = null;
-        softNavigate(p.url, p.push);
-      }
-    }
-    (async function () {
-      try {
-        var opts = { credentials: "same-origin", cache: "no-store", headers: { "X-Requested-With": "wisputer-soft-nav" } };
-        if (ctrl) opts.signal = ctrl.signal;
-        var r = await fetch(url, opts);
-        if (seq !== navSeq) return;
-        if (r.redirected && new URL(r.url).pathname === "/login" && location.pathname !== "/login") {
-          done(false, r.url);
-          return;
-        }
-        var ct = r.headers.get("content-type") || "";
-        if (!r.ok || ct.indexOf("text/html") < 0) throw new Error("not html");
-        var html = await r.text();
-        if (seq !== navSeq) return;
-        var doc = new DOMParser().parseFromString(html, "text/html");
-        var newBody = doc.querySelector(".page-body");
-        if (!newBody) { done(false, r.url || url); return; }
-        try { window.dispatchEvent(new Event("wisputer:leave")); } catch (e) {}
-        var oldBody = document.querySelector(".page-body");
-        if (oldBody && window.htmx) {
-          oldBody.querySelectorAll("[hx-get],[hx-post],[hx-put],[hx-delete],[hx-trigger]").forEach(function (el) {
-            try { htmx.trigger(el, "htmx:abort"); } catch (e) {}
-          });
-        }
-        var modalRoot = document.getElementById("modal-root");
-        if (modalRoot) modalRoot.innerHTML = "";
-        syncStyles(doc);
-        var imported = document.importNode(newBody, true);
-        if (oldBody && oldBody.parentNode) oldBody.parentNode.replaceChild(imported, oldBody);
-        else document.body.appendChild(imported);
-        document.title = doc.title;
-        var nt = doc.querySelector(".page-title"), pt = doc.querySelector(".page-pretitle");
-        var ctEl = document.querySelector(".page-title"), cp = document.querySelector(".page-pretitle");
-        if (nt && ctEl) ctEl.textContent = nt.textContent;
-        if (pt && cp) cp.textContent = pt.textContent;
-        var finalUrl = r.url || url;
-        try {
-          var u = new URL(finalUrl, location.href);
-          syncSidebar(u.pathname);
-          document.body.classList.toggle("zd-mode", u.pathname === "/desktop");
-        } catch (e) {}
-        if (window.htmx && window.htmx.process) { try { htmx.process(imported); } catch (e) {} }
-        if (push !== false && new URL(finalUrl, location.href).href !== location.href) {
-          history.pushState({ wisputer: 1 }, "", finalUrl);
-        }
-        window.scrollTo(0, 0);
-        await reexecutePageScripts(doc);
-        if (seq !== navSeq) return;
-        done(true);
-      } catch (e) {
-        if (seq !== navSeq) return;
-        if (e && e.name === "AbortError") { done(false, url); return; }
-        done(false, url);
-      }
-    })();
-  }
-  window.addEventListener("popstate", function () {
-    if (window.self !== window.top) return;
-    softNavigate(location.href, false, true);
-  });
-
   document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("a[href]");
+    if (!a || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     if (window.self !== window.top) {
-      var topLink = ev.target.closest && ev.target.closest('a[href="/desktop"]');
-      if (topLink && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+      if (a.getAttribute("href") === "/desktop") {
         ev.preventDefault();
-        try { window.top.location.assign(topLink.href); } catch (e) {}
+        try { window.top.location.assign(a.href); } catch (e) {}
       }
       return;
     }
-    var a = ev.target.closest && ev.target.closest("a[href]");
-    if (!a || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     if (a.target && a.target !== "_self") return;
-    if (a.hasAttribute("download") || a.hasAttribute("data-no-soft")) return;
-    var rawHref = a.getAttribute("href") || "";
-    if (rawHref.charAt(0) === "#" || rawHref.indexOf("javascript:") === 0) return;
+    if (a.hasAttribute("download")) return;
+    var raw = a.getAttribute("href") || "";
+    if (raw.charAt(0) === "#" || raw.indexOf("javascript:") === 0) return;
     var u;
     try { u = new URL(a.href, location.href); } catch (e) { return; }
     if (u.origin !== location.origin) return;
     if (/\.(?:jpg|jpeg|png|webp|svg|pdf|deb|zip|gz|webm|ico)(?:$|\?)/i.test(u.pathname)) return;
     if (u.pathname.indexOf("/static/") === 0 || u.pathname.indexOf("/api/") === 0 || u.pathname.indexOf("/lang/") === 0) return;
     if (/\/download(?:\/|$)/.test(u.pathname) || /\/snapshot$/.test(u.pathname)) return;
-    if (u.hash) return;
-    ev.preventDefault();
-    softNavigate(u.href);
+    startNav();
   });
   document.addEventListener("submit", function (ev) {
-    if (window.self !== window.top) return;
     if (ev.defaultPrevented) return;
     var f = ev.target;
     if (!f || !f.getAttribute) return;
-    if (f.hasAttribute("data-no-soft") || f.hasAttribute("hx-post") || f.hasAttribute("hx-get")) return;
-    var method = (f.getAttribute("method") || "get").toLowerCase();
-    if (method !== "get") return;
     if (f.getAttribute("target") && f.getAttribute("target") !== "_self") return;
-    ev.preventDefault();
-    var u;
-    try { u = new URL(f.getAttribute("action") || location.href, location.href); } catch (e) { return; }
-    var fd = new FormData(f);
-    fd.forEach(function (v, k) { if (typeof v === "string") u.searchParams.append(k, v); });
-    softNavigate(u.href);
+    startNav();
   });
-  function isFragmentPoll(el) {
-    var trigger = el && el.getAttribute && (el.getAttribute("hx-trigger") || "");
-    return !!(el && el.closest && /(^|,)\s*(every|load)\b/.test(trigger));
-  }
   document.addEventListener("htmx:beforeRequest", function (ev) {
     var el = ev.detail && ev.detail.elt;
     if (el && el.closest && (el.closest(".modal") || isFragmentPoll(el))) return;
@@ -432,6 +273,8 @@
   document.addEventListener("htmx:afterRequest", function (ev) {
     var el = ev.detail && ev.detail.elt;
     if (isFragmentPoll(el)) return;
+    if (el && el.closest && el.closest(".modal")) return;
+    if (window.self !== window.top) return;
     stopNav();
   });
   document.addEventListener("htmx:historyRestore", stopNav);
@@ -610,9 +453,10 @@
     var closeBtn = document.getElementById("term-close");
     if (closeBtn) closeBtn.addEventListener("click", function (e) { e.preventDefault(); if (active) closeSession(active); });
 
-    window.addEventListener("resize", function () {
+    function onTerminalResize() {
       if (active && active.fit) { try { active.fit.fit(); } catch (e) {} }
-    });
+    }
+    window.addEventListener("resize", onTerminalResize);
     // Watch the wrapper size (sidebar collapse, font load) and refit.
     if (window.ResizeObserver) {
       var ro = new ResizeObserver(function () { if (active && active.fit) { try { active.fit.fit(); } catch (e) {} } });
@@ -627,6 +471,7 @@
       });
       sessions = [];
       active = null;
+      window.removeEventListener("resize", onTerminalResize);
       if (ro) { try { ro.disconnect(); } catch (e) {} }
       termState = null;
     };
