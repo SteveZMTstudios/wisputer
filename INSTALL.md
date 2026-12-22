@@ -60,7 +60,7 @@ wisputer doctor
 | 路径 | 说明 |
 |---|---|
 | `/usr/bin/wisputer` | 静态 arm64 二进制。 |
-| `/usr/lib/systemd/system/wisputer.service` | 以 UID 1000 运行；仅授予 `CAP_NET_BIND_SERVICE`；包含 `NoNewPrivileges`、`ProtectSystem=strict`、`ProtectHome=read-only` 与可写路径白名单。 |
+| `/usr/lib/systemd/system/wisputer.service` | 以 UID 1000 运行；仅授予 `CAP_NET_BIND_SERVICE`；包含 `NoNewPrivileges`、`ProtectSystem=full`、`ProtectKernelTunables`、`PrivateTmp` 与 `RestrictSUIDSGID`。状态写入用户自己的主目录。 |
 | `/usr/share/APPLaunch/applications/wisputer.desktop` | 启动器条目。`Exec=/usr/bin/wisputer tui`，`Terminal=true`。 |
 | `/usr/share/APPLaunch/share/images/wisputer.png` | 启动器图标。 |
 | `/usr/lib/wisputer/config*.json` | 配置模板。实际配置位于 `~/.config/wisputer/config.json`，可以省略。 |

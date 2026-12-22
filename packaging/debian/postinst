@@ -7,6 +7,11 @@ set -e
 if [ -f /usr/share/gh0st/applications/wisputer.desktop ]; then
     rm -f /usr/share/gh0st/applications/wisputer.desktop
 fi
+# Remove legacy drop-in and timer enablement from 0.1.x packages; the
+# 0.2.0 unit works for UID 1000 and has no timer.
+rm -f /etc/systemd/system/wisputer.service.d/10-device-user.conf
+rmdir /etc/systemd/system/wisputer.service.d 2>/dev/null || true
+rm -f /etc/systemd/system/timers.target.wants/wisputer-cert-refresh.timer
 
 if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true

@@ -19,7 +19,9 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -49,7 +51,15 @@ func DefaultStateDir() string {
 	if v := os.Getenv("WISPUTER_STATE_DIR"); v != "" {
 		return v
 	}
-	home := os.Getenv("HOME")
+	home := ""
+	if uid := os.Getuid(); uid >= 0 {
+		if u, err := user.LookupId(strconv.Itoa(uid)); err == nil && u.HomeDir != "" {
+			home = u.HomeDir
+		}
+	}
+	if home == "" {
+		home = os.Getenv("HOME")
+	}
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}

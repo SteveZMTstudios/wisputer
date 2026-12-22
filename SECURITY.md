@@ -4,7 +4,7 @@ wisputer 为 M5Stack Cardputer Zero 提供浏览器与终端管理界面。它�
 
 ## 1 信任边界
 
-- **后台服务**：`wisputer.service` 以 UID 1000 运行，由 systemd 管理。它不拥有 root 权限，只通过 `AmbientCapabilities=CAP_NET_BIND_SERVICE` 绑定 443。单元包含 `NoNewPrivileges=yes`、`ProtectSystem=strict`、`ProtectHome=read-only`、`PrivateTmp=yes` 与可写路径白名单。
+- **后台服务**：`wisputer.service` 以 UID 1000 运行，由 systemd 管理。它不拥有 root 权限，只通过 `AmbientCapabilities=CAP_NET_BIND_SERVICE` 绑定 443。单元包含 `NoNewPrivileges=yes`、`ProtectSystem=full`、`ProtectKernelTunables=yes`、`PrivateTmp=yes` 与 `RestrictSUIDSGID=yes`；服务的主目录由运行账户解析，状态写入该用户目录。
 - **无密码设计**：wisputer 没有登录页、管理员密码、设备密码输入框、密码哈希、密码校验或密码转发逻辑。特权操作不在应用内提供，由设备上的 Gh0st OS 应用与系统认证处理。
 - **来源限制**：`lan_only=true` 时只允许回环、RFC1918 私网、链路本地、IPv6 ULA 与 Tailscale CGNAT（`100.64.0.0/10`）来源；其它来源在请求处理前返回 403。TLS 默认使用 Tailscale 受信证书。
 - **系统写入边界**：应用只写入运行用户主目录中的配置与状态目录（`~/.config/wisputer`、`~/.local/state/wisputer`、`~/.config/gh0st`、`~/.config/cardputerzero`、`~/.local/state/gh0st`）。不写入 `/etc`、`/var/lib`、`/usr` 或其它用户目录。

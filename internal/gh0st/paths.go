@@ -6,7 +6,9 @@ package gh0st
 import (
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 
 	"wisputer/internal/config"
 )
@@ -56,7 +58,10 @@ const cgroupSuffix = "user.slice/user-1000.slice/user@1000.service/app.slice/gh0
 // DefaultPaths builds the deployment paths. HOME, XDG_RUNTIME_DIR and
 // WISPUTER_* variables override roots for tests and local development.
 func DefaultPaths() Paths {
-	home := os.Getenv("HOME")
+	home := userHome()
+	if home == "" {
+		home = os.Getenv("HOME")
+	}
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}
@@ -124,3 +129,19 @@ func DefaultPaths() Paths {
 
 // SocketPath is the daemon's local control socket used by the TUI.
 func (p Paths) SocketPath() string { return filepath.Join(p.RuntimeDir, "ctl.sock") }
+
+// userHome resolves the home directory from the account database for the
+// running uid, so a systemd unit with a root HOME still uses the service
+// user's home.
+func userHome() string {
+	if uid := os.Getuid(); uid >= 0 {
+		if u, err := user.LookupId(strconv.Itoa(uid)); err == nil && u.HomeDir != "" {
+			return u.HomeDir
+		}
+	}
+	if h := os.Getenv("HOME"); h != "" {
+		return h
+	}
+	h, _ := os.UserHomeDir()
+	return h
+}
