@@ -250,6 +250,6 @@
       recorder = null;
     }
     if (window.wisputer && window.wisputer.removeActivity) window.wisputer.removeActivity("webcam-recording");
-  }, { once: true });
+  });
   start();
 })();
