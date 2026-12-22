@@ -1600,14 +1600,17 @@ func TestLogsHorizontalScrolling(t *testing.T) {
 	if lv.hscroll != 37 {
 		t.Errorf("right arrow hscroll = %d, want 37", lv.hscroll)
 	}
-	// h/l also pan, and 0 resets to the line start.
-	press(t, m, "h")
+	// z/c also pan, matching the device's left/right keys.
+	press(t, m, "z")
 	if lv.hscroll != 33 {
-		t.Errorf("h hscroll = %d, want 33", lv.hscroll)
+		t.Errorf("z hscroll = %d, want 33", lv.hscroll)
 	}
-	press(t, m, "l")
+	if _, ok := m.top().(*logsView); !ok {
+		t.Fatalf("z left the logs view while panned: %T", m.top())
+	}
+	press(t, m, "c")
 	if lv.hscroll != 37 {
-		t.Errorf("l hscroll = %d, want 37", lv.hscroll)
+		t.Errorf("c hscroll = %d, want 37", lv.hscroll)
 	}
 	press(t, m, "0")
 	if lv.hscroll != 0 {
@@ -1615,6 +1618,11 @@ func TestLogsHorizontalScrolling(t *testing.T) {
 	}
 	if text = plain(m.View()); !strings.Contains(text, "HEADSTART") {
 		t.Errorf("resetting hscroll did not restore line start:\n%s", text)
+	}
+	// At the line start, z backs out to the root as usual.
+	press(t, m, "z")
+	if _, ok := m.top().(*logsView); ok {
+		t.Fatalf("z at column zero should leave logs")
 	}
 }
 

@@ -2272,8 +2272,8 @@ func (v *logsView) Chips(m *Model) []chip {
 			return m.push(newMenuView(m, v.Title(m), []menuItem{
 				{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
 				{Label: m.T("切换 用户 / 系统 日志", "Switch user / system journal"), Hint: "s", Action: func(m *Model) tea.Cmd { return v.switchSource(m) }},
-				{Label: m.T("向左滚动 (h / ←)", "Pan left (h / ←)"), Action: func(m *Model) tea.Cmd { v.PanX(-12); return nil }},
-				{Label: m.T("向右滚动 (l / →)", "Pan right (l / →)"), Action: func(m *Model) tea.Cmd { v.PanX(12); return nil }},
+				{Label: m.T("向左滚动 (z / ←)", "Pan left (z / ←)"), Action: func(m *Model) tea.Cmd { v.PanX(-12); return nil }},
+				{Label: m.T("向右滚动 (c / →)", "Pan right (c / →)"), Action: func(m *Model) tea.Cmd { v.PanX(12); return nil }},
 				{Label: m.T("回到行首 (0)", "Back to line start (0)"), Hint: "0", Action: func(m *Model) tea.Cmd { v.hscroll = 0; return nil }},
 				{Label: m.T("回到顶部 (g)", "Back to top (g)"), Hint: "g", Action: func(m *Model) tea.Cmd { v.scroll = 0; return nil }},
 				{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
@@ -2306,10 +2306,10 @@ func (v *logsView) Keys(m *Model, k string) (bool, tea.Cmd) {
 		return true, nil
 	case k == "s":
 		return true, v.switchSource(m)
-	case k == "h":
+	case k == "z" || k == "Z":
 		v.PanX(-4)
 		return true, nil
-	case k == "l":
+	case k == "c" || k == "C":
 		v.PanX(4)
 		return true, nil
 	case k == "0":

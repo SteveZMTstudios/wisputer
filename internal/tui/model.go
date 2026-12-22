@@ -286,17 +286,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_ = handled
 			return m, cmd
 		}
-		// Logs and similar views can claim left/right for horizontal panning;
-		// left still backs out when the view is already at column zero.
-		if k == "left" || k == "right" {
-			if p, ok := top.(horizontalPanner); ok {
-				delta := -4
-				if k == "right" {
-					delta = 4
-				}
-				if p.PanX(delta) {
-					return m, nil
-				}
+		// Logs and similar views can claim left/right (and the device's Z/C
+		// keys) for horizontal panning; Z still backs out at column zero.
+		if k == "left" || k == "z" || k == "Z" {
+			if p, ok := top.(horizontalPanner); ok && p.PanX(-4) {
+				return m, nil
+			}
+		} else if k == "right" || k == "c" || k == "C" {
+			if p, ok := top.(horizontalPanner); ok && p.PanX(4) {
+				return m, nil
 			}
 		}
 		// gh0st-term action bar: digits 4-8 trigger chips, 4 backs out.
