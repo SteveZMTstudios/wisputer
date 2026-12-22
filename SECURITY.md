@@ -15,7 +15,7 @@ wisputer 为 M5Stack Cardputer Zero 提供浏览器与终端管理界面。它�
 - 访问页面或 API 时，服务器为浏览器创建匿名会话并设置 `wisputer_session` cookie；属性为 `HttpOnly`、`SameSite=Strict`、`Path=/`，TLS 下增加 `Secure`。
 - 会话令牌为 32 字节随机数；服务端只保存 SHA-256 摘要与元数据，写入 `~/.local/state/wisputer/sessions.json`（`0600`，原子替换）。空闲默认 30 分钟，绝对默认 12 小时。
 - 状态变更请求要求会话绑定的 CSRF 令牌（`X-CSRF-Token` 或表单 `_csrf`），并拒绝跨站 `Origin` 与 `Sec-Fetch-Site: cross-site` 请求。
-- 本地 TUI 通过 Unix socket 访问 JSON API；socket 位于 `0700` 运行时目录内，权限 `0600`，只接受同 uid 连接（`SO_PEERCRED`）。
+- 本地 TUI 通过 Unix socket 访问 JSON API；socket 位于 `~/.local/state/wisputer/run/ctl.sock`（目录 `0700`，socket `0600`），只接受同 uid 连接（`SO_PEERCRED`）。该路径位于 Gh0st 应用沙箱可访问的用户状态目录内。
 
 ## 3 内容、响应头与 Web 终端
 

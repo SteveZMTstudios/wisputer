@@ -62,8 +62,7 @@ func peerUID(c *net.UnixConn) (uint32, error) {
 
 // ServeLocal listens on the Unix control socket used by the TUI and serves
 // the local JSON API until ctx is cancelled. Access is restricted to the
-// daemon's uid (or the device user when running as root) by socket mode and
-// SO_PEERCRED.
+// daemon's uid by the 0700 parent directory, socket mode and SO_PEERCRED.
 func (s *Server) ServeLocal(ctx context.Context) error {
 	dir := s.P.RuntimeDir
 	if dir == "" {

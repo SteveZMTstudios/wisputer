@@ -4,7 +4,6 @@
 package gh0st
 
 import (
-	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -47,16 +46,18 @@ type Paths struct {
 	Gh0stBin   string // /usr/bin/gh0st
 	Journalctl string // /usr/bin/journalctl
 
-	// wisputer's own runtime files under the user's home/runtime dir.
-	RuntimeDir string // $XDG_RUNTIME_DIR/wisputer (socket ctl.sock lives here)
+	// wisputer's own runtime files under the user's state directory. The
+	// Gh0st app sandbox hides /run/user/1000, so the control socket must live
+	// in a home path both the daemon and the sandboxed TUI can reach.
+	RuntimeDir string // ~/.local/state/wisputer/run (socket ctl.sock lives here)
 	StateDir   string // ~/.local/state/wisputer
 	ConfigFile string // ~/.config/wisputer/config.json
 }
 
 const cgroupSuffix = "user.slice/user-1000.slice/user@1000.service/app.slice/gh0st.service"
 
-// DefaultPaths builds the deployment paths. HOME, XDG_RUNTIME_DIR and
-// WISPUTER_* variables override roots for tests and local development.
+// DefaultPaths builds the deployment paths. HOME and WISPUTER_* variables
+// override roots for tests and local development.
 func DefaultPaths() Paths {
 	home := userHome()
 	if home == "" {
@@ -65,14 +66,7 @@ func DefaultPaths() Paths {
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}
-	uidRuntime := os.Getenv("XDG_RUNTIME_DIR")
-	if uidRuntime == "" {
-		if uid := os.Getuid(); uid >= 0 {
-			uidRuntime = fmt.Sprintf("/run/user/%d", uid)
-		} else {
-			uidRuntime = filepath.Join(os.TempDir(), "wisputer-runtime")
-		}
-	}
+	stateDir := config.DefaultStateDir()
 	p := Paths{
 		Home:        home,
 		AppsOurs:    "/usr/share/gh0st/applications",
@@ -100,8 +94,8 @@ func DefaultPaths() Paths {
 		Gh0stBin:   "/usr/bin/gh0st",
 		Journalctl: "/usr/bin/journalctl",
 
-		RuntimeDir: filepath.Join(uidRuntime, "wisputer"),
-		StateDir:   config.DefaultStateDir(),
+		RuntimeDir: filepath.Join(stateDir, "run"),
+		StateDir:   stateDir,
 		ConfigFile: filepath.Join(home, ".config/wisputer/config.json"),
 	}
 	override := func(dst *string, env string) {
