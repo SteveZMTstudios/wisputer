@@ -215,6 +215,7 @@
     var bar = document.getElementById("page-progress");
     if (bar) { bar.classList.remove("done"); bar.classList.add("on"); }
     document.body.classList.add("nav-busy");
+    navTimer = setTimeout(stopNav, 12000);
   }
   function stopNav() {
     var bar = document.getElementById("page-progress");
@@ -227,6 +228,9 @@
     clearTimeout(navTimer);
   }
   window.addEventListener("pageshow", stopNav);
+  window.addEventListener("pagehide", function () {
+    try { window.dispatchEvent(new Event("wisputer:leave")); } catch (e) {}
+  });
   window.addEventListener("beforeunload", function () {
     var bar = document.getElementById("page-progress");
     if (bar) bar.classList.add("on");
@@ -236,6 +240,16 @@
     return !!(el && el.closest && /(^|,)\s*(every|load)\b/.test(trigger));
   }
   document.addEventListener("click", function (ev) {
+    var toggler = ev.target.closest && ev.target.closest(".navbar-toggler");
+    if (toggler) {
+      var target = document.querySelector(toggler.getAttribute("data-bs-target") || "#sidebar-menu");
+      if (target) {
+        var open = !target.classList.contains("show");
+        target.classList.toggle("show", open);
+        toggler.setAttribute("aria-expanded", open ? "true" : "false");
+      }
+      return;
+    }
     var a = ev.target.closest && ev.target.closest("a[href]");
     if (!a || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     if (window.self !== window.top) {
@@ -258,6 +272,7 @@
     startNav();
   });
   document.addEventListener("submit", function (ev) {
+    if (window.self !== window.top) return;
     if (ev.defaultPrevented) return;
     var f = ev.target;
     if (!f || !f.getAttribute) return;
@@ -278,6 +293,9 @@
     stopNav();
   });
   document.addEventListener("htmx:historyRestore", stopNav);
+  document.addEventListener("htmx:sendError", stopNav);
+  document.addEventListener("htmx:timeout", stopNav);
+  document.addEventListener("htmx:sendAbort", stopNav);
 
   // Sidebar expand/collapse (persisted per browser).
   function applySidebar() {

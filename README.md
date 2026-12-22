@@ -40,21 +40,21 @@ wisputer 是 M5Stack **Cardputer Zero** 及普通 Linux（Ubuntu/Debian）服务
 ## 构建与安装
 
 ```powershell
-.\scripts\build.ps1 -Version 0.8.2
+.\scripts\build.ps1 -Version 0.8.3
 ```
 
 或在 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.8.2
+bash scripts/build.sh 0.8.3
 ```
 
-产物：`dist/wisputer_0.8.2_arm64.deb`。安装：
+产物：`dist/wisputer_0.8.3_arm64.deb`。安装：
 
 ```sh
-scp dist/wisputer_0.8.2_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.8.3_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.8.2_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.8.3_arm64.deb
 systemctl status wisputer
 ```
 
@@ -103,7 +103,7 @@ go test -race ./internal/... -count=1   # Linux / WSL
 - **页面与桌面**：同源导航使用软加载（fetch 后替换页面内容），点击后旧页面保持可见并变暗、顶部进度条动画，加载完淡入新内容，无需等待浏览器白屏转圈；支持浏览器前进/后退并在离开页面时清理终端/摄像头/虚拟桌面连接。桌面按 ZeroDesk CP0 移植图标美术（Liquid Glass 图标、Dock 悬停放大/提示、启动台搜索、顶部日期时间、窗口圆角与红绿灯），壁纸使用其内置矢量图。
 - **虚拟桌面**：优先连接正在运行的 Gh0st OS HDMI Wayland 桌面（`wayland-1` / `HDMI-A-1`），内嵌修补版 wayvnc（修复输出电源管理冲突与 pixman 下空白帧）以捕获真实 HDMI 画面并转发键盘鼠标；没有现成桌面时才回退到自带 sway。
 
-## 0.8.2 修复
+## 0.8.3 修复
 
 - **虚拟桌面光标**：为 noVNC 增加可见的十字光标回退，并在全屏时铺满视口；连接重入时丢弃旧连接的 disconnect 事件，避免“Connection failed”闪烁。
 - **页面过渡**：修复 HTMX 轮询（仪表盘 2 秒、进程 3 秒、服务/商店 5 秒、任务日志）误触发整页变暗/禁用的问题；软导航支持排队、超时、Back 取消在途请求，日志页在软导航后重新固定到底部并恢复自动刷新。
@@ -116,10 +116,17 @@ go test -race ./internal/... -count=1   # Linux / WSL
 
 wisputer 的 `/desktop` 是 ZeroDesk CP0 风格的外壳，窗口内承载的是 wisputer 自己的服务端管理页面（文件、终端、设置、软件包、商店等），不是 ZeroDesk 的原生 Svelte 应用。ZeroDesk 的 Finder、Settings 分页、Terminal 分屏、Music/Piano/Recorder、Zagent、Device screen 等依赖其独立 agent API，当前不随 wisputer 发布，也不在 UI 中伪装成可用应用。若要继续移植这些应用，需要逐项实现对应 API 与窗口嵌入契约，而不是复制组件外壳。
 
-## 0.8.2 审计收口
+## 0.8.3 审计收口
 
 - 移除手写软导航路由，恢复原生文档导航，使用 Chromium 跨文档 View Transition + 顶部进度条；页面脚本、监听器、定时器和 socket 由浏览器卸载保证回收。HTMX 轮询继续绕过导航进度。
 - 增加 GitHub Actions CI（Linux）：`go vet ./...`、`go test ./... -count=1`、`go test -race ./internal/... -count=1`、所有前端 JS `node --check`。
 - 增加 WebAuthn/CBOR/COSE/断言签名测试向量、英文页面无中文泄漏测试、web.json 状态读写测试和摄像头帧超时测试。
 - 统一 sudo 特权管线（`prepareSudo`/`runSudo`/`startSudoJob`）；统一文件复制/移动；复用 `grant_row`；命名 `settingsConfig`；将 web.json 状态移入 `internal/config`；用 `system.Statfs` 替代重复实现。
 - 按页面加载 xterm，移除 213 KB 的 Tabler JS；修复受保护升级空列表文案、find 启动互斥/静音读取、vdesk 停止等待上限、Launcher 焦点和触摸放大。
+
+## 0.8.3 审计回归修复
+
+- 恢复移动端侧边栏折叠：移除 Tabler JS 后由 app.js 直接切换 `.navbar-collapse.show` 并更新 `aria-expanded`。
+- 恢复导航 watchdog：12 秒未完成时解除 `nav-busy` 和进度条，避免取消导航后页面不可点击。
+- 修复录音中切换麦克风时共享 `chunks` 导致的两个 WebM 损坏；每段录制使用独立块数组。
+- 页面卸载通过 `pagehide` 触发资源清理并移除录音活动，避免残留永久“运行中”通知；iframe 内容增加 4 秒淡入兜底。

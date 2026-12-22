@@ -212,6 +212,7 @@
     ifr.src = app.url; ifr.title = app.title;
     ifr.style.opacity = "0";
     ifr.style.transition = "opacity 120ms ease";
+    setTimeout(function () { if (ifr.style.opacity === "0") ifr.style.opacity = "1"; }, 4000);
     ifr.addEventListener("load", function () {
       try {
         var doc = ifr.contentDocument; if (!doc || !doc.head) return;

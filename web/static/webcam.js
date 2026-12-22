@@ -21,7 +21,6 @@
   var recorder = null;
   var recordTimer = null;
   var clockTimer = null;
-  var chunks = [];
   var audioCtx = null, audioDest = null, audioController = null, audioNode = null;
   var audioFifo = new Float32Array(0), audioReadPos = 0;
   var AUDIO_RATE = 16000;
@@ -180,15 +179,15 @@
     if (audioDest) {
       try { audioDest.stream.getAudioTracks().forEach(function (tr) { stream.addTrack(tr); }); } catch (e) {}
     }
-    chunks = [];
+    var myChunks = [];
     try {
       recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp8") ? "video/webm;codecs=vp8" : "video/webm" });
     } catch (e) {
       try { recorder = new MediaRecorder(stream); } catch (e2) { setStatus(String(e2), "err"); return; }
     }
-    recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    recorder.ondataavailable = function (ev) { if (ev.data && ev.data.size) myChunks.push(ev.data); };
     recorder.onstop = function () {
-      var blob = new Blob(chunks, { type: "video/webm" });
+      var blob = new Blob(myChunks, { type: "video/webm" });
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = "webcam-" + clockText().replace(/[-: ]/g, "") + ".webm";
@@ -202,7 +201,7 @@
     recordTimer = setInterval(drawOverlay, 100);
     if (recordBtn) recordBtn.querySelector("span").textContent = "Stop recording";
     setStatus(t("recording", "Recording\u2026"), "ok");
-    if (window.wisputer && window.wisputer.addActivity) window.wisputer.addActivity("webcam-recording", "Webcam recording", "/webcam", 0);
+    if (window.wisputer && window.wisputer.addActivity) window.wisputer.addActivity("webcam-recording", "Webcam recording", "/webcam", 2 * 60 * 60 * 1000);
   }
   function stopRecording() {
     if (recordTimer) { clearInterval(recordTimer); recordTimer = null; }
@@ -240,10 +239,16 @@
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
   }
   document.addEventListener("click", resumeAudioOnClick);
-  window.addEventListener("wisputer:leave", function () {
+  window.addEventListener("pagehide", function () {
     clearInterval(clockTimer);
     document.removeEventListener("click", resumeAudioOnClick);
-    try { stop(); } catch (e) {}
+    try { stopAudio(); img.removeAttribute("src"); } catch (e) {}
+    if (recorder && recorder.state !== "inactive") {
+      recorder.onstop = null;
+      try { recorder.stop(); } catch (e) {}
+      recorder = null;
+    }
+    if (window.wisputer && window.wisputer.removeActivity) window.wisputer.removeActivity("webcam-recording");
   }, { once: true });
   start();
 })();
