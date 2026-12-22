@@ -18,6 +18,11 @@
       <button type="button" class="zd-menu-button zd-emphasis" data-menu="main">wisputer</button>
       <button type="button" class="zd-menu-button" data-action="launchpad">{{.T "应用" "Apps"}}</button>
       <a class="zd-menu-button" href="/settings" data-app="settings">{{.T "设置" "Settings"}}</a>
+      <form method="post" action="/find/sound" class="m-0">
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        <input type="hidden" name="back" value="/desktop">
+        <button type="submit" class="zd-menu-button" title="{{.T "让设备发声 8 秒以查找设备" "Play a locating tone for 8 seconds"}}">{{icon "bell"}} {{.T "查找" "Find"}}</button>
+      </form>
       <div class="zd-menu-pop" id="zd-menu-main" role="menu">
         <a href="/settings" role="menuitem" data-app="settings">{{.T "系统设置…" "System Settings…"}}</a>
         <a href="/settings#pairing" role="menuitem" data-app="settings">{{.T "浏览器配对…" "Browser pairing…"}}</a>
@@ -106,6 +111,9 @@
       </button>
       <button type="button" class="zd-dock-item" data-app="vdesk" data-title="{{.T "虚拟桌面" "Virtual desktop"}}" data-url="/virtual-desktop">
         <span class="zd-dock-icon">{{icon "device-desktop"}}</span><span class="zd-dock-label">{{.T "虚拟桌面" "Virtual desktop"}}</span>
+      </button>
+      <button type="button" class="zd-dock-item" data-app="webcam" data-title="{{.T "摄像头" "Webcam"}}" data-url="/webcam">
+        <span class="zd-dock-icon">{{icon "camera"}}</span><span class="zd-dock-label">{{.T "摄像头" "Webcam"}}</span>
       </button>
       <button type="button" class="zd-dock-item" data-app="settings" data-title="{{.T "设置" "Settings"}}" data-url="/settings">
         <span class="zd-dock-icon">{{icon "settings"}}</span><span class="zd-dock-label">{{.T "设置" "Settings"}}</span>

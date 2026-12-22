@@ -89,6 +89,7 @@ TUI 的布局、底部动作条（键 4–8）、按键语义与 16 色索引约
 
 - Version: @novnc/novnc 1.6.0 (vendored under `web/static/vendor/novnc/`, copied from the ZeroDesk CP0 Linux desktop integration).
 - License: MPL-2.0 (core library); see `web/static/vendor/novnc/LICENSE.txt` and `AUTHORS`.
+- `web/static/vendor/novnc/novnc.bundle.js` is generated from the vendored CommonJS `lib/` modules into a single browser IIFE (the async WebCodecs H264 capability probe is disabled so loading is synchronous).
 - Source: https://github.com/novnc/noVNC
 
 

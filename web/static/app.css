@@ -24,3 +24,70 @@ html, body { height: 100%; }
 .small-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .75rem; }
 .htmx-request .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Webcam */
+.webcam-stage {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; max-height: 72vh; aspect-ratio: 4 / 3;
+  background: #111; border-radius: 8px; overflow: hidden;
+}
+.webcam-stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.webcam-stage:fullscreen { max-height: none; aspect-ratio: auto; border-radius: 0; }
+
+/* File manager context menu and dialogs */
+.file-row { cursor: default; }
+.file-row:hover, .file-row:focus-visible { background: rgba(0, 0, 0, .025); outline: none; }
+.file-entry-name { display: inline-flex; align-items: center; gap: .35rem; user-select: none; -webkit-user-select: none; }
+.file-more { min-width: 2rem; line-height: 1; font-size: 1.1rem; }
+.file-ctx-backdrop, .file-modal-backdrop { position: fixed; inset: 0; z-index: 1070; background: transparent; }
+.file-ctx {
+  position: fixed; z-index: 1080; min-width: 210px; max-width: min(92vw, 300px);
+  padding: 6px; border-radius: 10px; background: var(--tblr-bg-surface, #fff);
+  border: 1px solid rgba(0, 0, 0, .12); box-shadow: 0 12px 36px rgba(0, 0, 0, .22);
+  color: var(--tblr-body-color, #1d273b);
+}
+.file-ctx[hidden], .file-ctx-backdrop[hidden], .file-modal[hidden], .file-modal-backdrop[hidden] { display: none !important; }
+.file-ctx-item {
+  display: flex; align-items: center; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: inherit; text-align: left; font: inherit; font-size: .875rem; cursor: pointer;
+}
+.file-ctx-item:hover, .file-ctx-item:focus-visible { background: rgba(0, 0, 0, .07); outline: none; }
+.file-ctx-rule { margin: 5px 4px; border: 0; border-top: 1px solid rgba(0, 0, 0, .09); }
+.file-modal-backdrop { z-index: 1090; background: rgba(0, 0, 0, .35); }
+.file-modal {
+  position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center;
+  padding: 16px; pointer-events: none;
+}
+.file-modal-card {
+  pointer-events: auto; width: min(440px, 100%); max-height: 85vh; overflow: auto;
+  background: var(--tblr-bg-surface, #fff); color: var(--tblr-body-color, #1d273b);
+  border-radius: 12px; border: 1px solid rgba(0, 0, 0, .12); box-shadow: 0 18px 50px rgba(0, 0, 0, .3);
+  padding: 16px;
+}
+.file-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.file-modal-head h3 { font-size: 1.05rem; }
+.file-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.file-props { display: grid; grid-template-columns: minmax(90px, 32%) 1fr; gap: 6px 12px; margin: 0; }
+.file-props dt { color: var(--tblr-secondary-color, #6c7a91); font-weight: 500; }
+.file-props dd { margin: 0; word-break: break-all; }
+.file-props .file-modal-actions { grid-column: 1 / -1; }
+.file-toast {
+  position: fixed; left: 50%; bottom: 24px; z-index: 1120; transform: translate(-50%, 18px);
+  padding: 8px 14px; border-radius: 999px; background: rgba(24, 28, 36, .92); color: #fff;
+  font-size: .8125rem; opacity: 0; pointer-events: none; transition: opacity .16s ease, transform .16s ease;
+  max-width: 90vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.file-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 767.98px) {
+  .file-ctx {
+    left: 0 !important; right: 0; top: auto !important; bottom: 0; max-width: none; width: auto;
+    border-radius: 16px 16px 0 0; padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    box-shadow: 0 -12px 36px rgba(0, 0, 0, .25);
+  }
+  .file-ctx-backdrop { background: rgba(0, 0, 0, .28); }
+  .file-ctx-item { padding: 12px 14px; font-size: .95rem; }
+  .file-modal { align-items: flex-end; padding: 0; }
+  .file-modal-card { width: 100%; border-radius: 16px 16px 0 0; max-height: 85vh; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .webcam-stage { max-height: 50vh; }
+}

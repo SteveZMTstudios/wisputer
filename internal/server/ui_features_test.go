@@ -1,0 +1,171 @@
+package server
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestFilesCopyMoveAndContextUI(t *testing.T) {
+	env := newTestEnv(t)
+	env.assist()
+	cookies, csrf := env.login(testPassword)
+	docs := filepath.Join(env.home, "docs")
+	dest := filepath.Join(env.home, "dest")
+	moved := filepath.Join(env.home, "moved")
+	for _, d := range []string{docs, dest, moved} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := filepath.Join(docs, "a.txt")
+	if err := os.WriteFile(src, []byte("hello copy\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	post := func(action string, vals url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		vals.Set("_csrf", csrf)
+		return env.do("POST", action, strings.NewReader(vals.Encode()), func(r *http.Request) {
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.Header.Set("X-CSRF-Token", csrf)
+		}, cookies...)
+	}
+
+	rec := env.do("GET", "/files?path="+url.QueryEscape(docs), nil, nil, cookies...)
+	body := rec.Body.String()
+	for _, want := range []string{`id="file-manager"`, `data-file-row`, `id="file-ctx"`, `id="file-modal"`} {
+		if rec.Code != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("files page missing %q: %d", want, rec.Code)
+		}
+	}
+
+	// Copy file twice: second copy gets a unique " copy" suffix.
+	rec = post("/files/copy", url.Values{"path": {src}, "dest": {dest}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("copy file = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if b, err := os.ReadFile(filepath.Join(dest, "a.txt")); err != nil || string(b) != "hello copy\n" {
+		t.Fatalf("copied file = %q err=%v", b, err)
+	}
+	rec = post("/files/copy", url.Values{"path": {src}, "dest": {dest}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("second copy = %d", rec.Code)
+	}
+	if b, err := os.ReadFile(filepath.Join(dest, "a copy.txt")); err != nil || string(b) != "hello copy\n" {
+		t.Errorf("unique copy name wrong: %q err=%v", b, err)
+	}
+
+	// Move into another folder.
+	rec = post("/files/move", url.Values{"path": {filepath.Join(dest, "a copy.txt")}, "dest": {moved}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("move = %d", rec.Code)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "a copy.txt")); !os.IsNotExist(err) {
+		t.Errorf("moved source still exists")
+	}
+	if _, err := os.Stat(filepath.Join(moved, "a copy.txt")); err != nil {
+		t.Errorf("moved target missing: %v", err)
+	}
+	// Move to a destination with the same name is refused.
+	if err := os.WriteFile(filepath.Join(docs, "b.txt"), []byte("b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(moved, "b.txt"), []byte("existing"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec = post("/files/move", url.Values{"path": {filepath.Join(docs, "b.txt")}, "dest": {moved}})
+	if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || !strings.Contains(loc, "tone=danger") {
+		t.Errorf("move collision = %d loc=%q", rec.Code, loc)
+	}
+	if _, err := os.Stat(filepath.Join(docs, "b.txt")); err != nil {
+		t.Errorf("source lost after refused move: %v", err)
+	}
+
+	// Copying a folder into itself is refused.
+	sub := filepath.Join(docs, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec = post("/files/copy", url.Values{"path": {docs}, "dest": {sub}})
+	if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || !strings.Contains(loc, "tone=danger") {
+		t.Errorf("self copy = %d loc=%q", rec.Code, loc)
+	}
+	if _, err := os.Stat(filepath.Join(sub, "docs")); !os.IsNotExist(err) {
+		t.Errorf("folder copied into itself")
+	}
+	// Destination outside home is refused.
+	outside := t.TempDir()
+	rec = post("/files/copy", url.Values{"path": {src}, "dest": {outside}})
+	if loc := rec.Header().Get("Location"); rec.Code != http.StatusSeeOther || !strings.Contains(loc, "tone=danger") {
+		t.Errorf("outside copy = %d loc=%q", rec.Code, loc)
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Errorf("wrote outside home: %v", entries)
+	}
+}
+
+func TestDashboardPollsAndKernelLogs(t *testing.T) {
+	env := newTestEnv(t)
+	env.assist()
+	cookies, _ := env.login(testPassword)
+	rec := env.do("GET", "/", nil, nil, cookies...)
+	body := rec.Body.String()
+	for _, want := range []string{`id="dash-body"`, `hx-trigger="load, every 2s"`, `hx-target="#dash-body"`} {
+		if rec.Code != http.StatusOK || !strings.Contains(body, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+	rec = env.do("GET", "/logs?source=dmesg", nil, func(r *http.Request) {
+		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	}, cookies...)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Kernel log (dmesg)") {
+		t.Errorf("logs page missing dmesg source: %d", rec.Code)
+	}
+	rec = env.do("GET", "/api/logs?source=dmesg", nil, nil, cookies...)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"source":"dmesg"`) {
+		t.Errorf("api dmesg logs = %d body=%s", rec.Code, rec.Body.String())
+	}
+	// Packages page keeps operations in a live modal/polled update area, not
+	// a separate background job page.
+	rec = env.do("GET", "/packages", nil, func(r *http.Request) {
+		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	}, cookies...)
+	page := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(page, `id="updates-live"`) || !strings.Contains(page, "/packages/status/fragment") {
+		t.Errorf("packages page missing live update area: %d", rec.Code)
+	}
+	if strings.Contains(page, "Recent jobs") || strings.Contains(page, `/jobs/`) {
+		t.Errorf("packages page still links to background jobs")
+	}
+	rec = env.do("GET", "/packages/status/fragment", nil, func(r *http.Request) {
+		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	}, cookies...)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `card-body`) {
+		t.Errorf("packages status fragment = %d", rec.Code)
+	}
+}
+
+func TestWebcamJPEGStreamParser(t *testing.T) {
+	frame1 := []byte{0xFF, 0xD8, 1, 2, 3, 0xFF, 0xD9}
+	frame2 := []byte{0xFF, 0xD8, 4, 5, 0xFF, 0xD9}
+	junk := []byte{0x00, 0xFF, 0x11}
+	js := newJPEGStream(bytes.NewReader(append(append(append([]byte{}, junk...), frame1...), frame2...)))
+	for i, want := range [][]byte{frame1, frame2} {
+		got, err := js.Next()
+		if err != nil || !bytes.Equal(got, want) {
+			t.Errorf("frame %d = %x err=%v, want %x", i, got, err, want)
+		}
+	}
+	env := newTestEnv(t)
+	env.assist()
+	cookies, _ := env.login(testPassword)
+	rec := env.do("GET", "/webcam", nil, nil, cookies...)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `id="webcam-root"`) {
+		t.Errorf("webcam page = %d", rec.Code)
+	}
+}

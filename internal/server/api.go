@@ -53,6 +53,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux, protected bool) {
 	mux.HandleFunc("POST /api/packages/remove", wrapPost(s.apiRemovePackage))
 	mux.HandleFunc("GET /api/jobs/{id}", wrapGet(s.apiJob))
 	mux.HandleFunc("GET /api/logs", wrapGet(s.apiLogs))
+	mux.HandleFunc("POST /api/find/sound", wrapPost(s.apiFindSound))
 	mux.HandleFunc("POST /api/system/update/action", wrapPost(s.apiUpdateAction))
 }
 
@@ -383,11 +384,14 @@ func (s *Server) apiJob(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiLogs(w http.ResponseWriter, r *http.Request) {
 	src := r.URL.Query().Get("source")
-	if src != "system" {
-		src = "user"
-	}
 	unit := r.URL.Query().Get("unit")
-	if src == "user" {
+	switch src {
+	case "system":
+		// unit allowlist is enforced by gh0st.JournalArgs.
+	case "dmesg":
+		unit = ""
+	default:
+		src = "user"
 		if unit == "" {
 			unit = s.P.UserJournalUnit()
 		}

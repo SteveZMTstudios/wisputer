@@ -307,7 +307,7 @@ type packagesData struct {
 	Pkgs           []pkgRow
 	TotalInstalled int
 	Query          string
-	RecentJobs     []*Job
+	CSRF           string
 	MaxUploadMB    int
 	DeviceUser     string
 	Upload         *uploadView
@@ -319,13 +319,7 @@ func (s *Server) handlePackages(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, r, http.StatusOK, "packages.html", tr.T("软件包与更新", "Packages & Updates"), "packages", d)
 }
 
-func (s *Server) buildPackagesData(r *http.Request, tr i18n.Translator, up *uploadView) packagesData {
-	cfg := s.Config()
-	d := packagesData{
-		Translator: tr, Gh0stOS: s.P.IsGh0stOS(), Update: gh0st.LoadUpdateState(s.P), Progress: gh0st.UpdateProgress(s.P),
-		Query: strings.TrimSpace(r.URL.Query().Get("q")), MaxUploadMB: cfg.Limits.MaxUploadMB, RecentJobs: s.Jobs.Recent(5),
-		DeviceUser: cfg.Auth.DeviceUser, Upload: up,
-	}
+func fillUpdateMeta(d *packagesData) {
 	d.UpdateText = gh0st.UpdateOutcomeText(d.Update.Outcome, d.Update.Why)
 	switch d.Update.Outcome {
 	case "ok":
@@ -337,6 +331,19 @@ func (s *Server) buildPackagesData(r *http.Request, tr i18n.Translator, up *uplo
 	default:
 		d.UpdateTone = "red"
 	}
+}
+
+func (s *Server) buildPackagesData(r *http.Request, tr i18n.Translator, up *uploadView) packagesData {
+	cfg := s.Config()
+	d := packagesData{
+		Translator: tr, Gh0stOS: s.P.IsGh0stOS(), Update: gh0st.LoadUpdateState(s.P), Progress: gh0st.UpdateProgress(s.P),
+		Query: strings.TrimSpace(r.URL.Query().Get("q")), MaxUploadMB: cfg.Limits.MaxUploadMB,
+		DeviceUser: cfg.Auth.DeviceUser, Upload: up,
+	}
+	if sess := sessionFrom(r); sess != nil {
+		d.CSRF = sess.CSRF
+	}
+	fillUpdateMeta(&d)
 	rows, err := s.listPackages()
 	if err != nil {
 		d.Pkgs = nil
@@ -358,8 +365,42 @@ func (s *Server) buildPackagesData(r *http.Request, tr i18n.Translator, up *uplo
 
 func (s *Server) handlePackagesStatusFragment(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	d := s.buildPackagesData(r, tr, nil)
-	s.renderPartial(w, "packages.html", "packages_status", d)
+	// Only the update engine state is polled here (every 2 s); avoid invoking
+	// dpkg-query for the installed package list on every refresh.
+	d := packagesData{
+		Translator: tr, Gh0stOS: s.P.IsGh0stOS(),
+		Update: gh0st.LoadUpdateState(s.P), Progress: gh0st.UpdateProgress(s.P),
+	}
+	if sess := sessionFrom(r); sess != nil {
+		d.CSRF = sess.CSRF
+	}
+	fillUpdateMeta(&d)
+	s.renderPartial(w, "packages.html", "packages_updates", d)
+}
+
+type packageJobView struct {
+	i18n.Translator
+	Job    *Job
+	JobURL string
+}
+
+func (s *Server) handlePackageJobFragment(w http.ResponseWriter, r *http.Request) {
+	tr := s.langForReq(r)
+	id := r.PathValue("id")
+	if !safeJobID(id) {
+		http.NotFound(w, r)
+		return
+	}
+	j, ok := s.Jobs.Get(id)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if j.State == "done" {
+		w.Header().Set("HX-Refresh", "true")
+	}
+	v := packageJobView{Translator: tr, Job: j, JobURL: "/packages/jobs/" + id + "/fragment"}
+	s.renderPartial(w, "packages.html", "package_job_live", v)
 }
 
 // --- logs --------------------------------------------------------------------
@@ -377,8 +418,14 @@ type logsData struct {
 
 func (s *Server) buildLogs(r *http.Request) logsData {
 	tr := s.langForReq(r)
-	src := r.URL.Query().Get("source")
-	if src != "system" {
+	q := r.URL.Query()
+	src := "user"
+	switch strings.ToLower(strings.TrimSpace(q.Get("source"))) {
+	case "system":
+		src = "system"
+	case "dmesg", "kernel":
+		src = "dmesg"
+	default:
 		src = "user"
 	}
 	unit := r.URL.Query().Get("unit")
@@ -387,7 +434,7 @@ func (s *Server) buildLogs(r *http.Request) logsData {
 		if unit != "gh0st.service" && unit != "APPLaunch.service" {
 			unit = userUnit
 		}
-	} else if unit != "" {
+	} else if src == "system" && unit != "" {
 		// keep only allowlisted units
 		ok := false
 		for _, u := range gh0st.SystemLogUnits {
@@ -398,8 +445,10 @@ func (s *Server) buildLogs(r *http.Request) logsData {
 		if !ok {
 			unit = ""
 		}
+	} else {
+		unit = ""
 	}
-	lines := parseIntDefault(r.URL.Query().Get("lines"), 200, 20, 2000)
+	lines := parseIntDefault(q.Get("lines"), 200, 20, 2000)
 	return logsData{Translator: tr, Source: src, Unit: unit, UserUnit: userUnit, Lines: lines, Units: gh0st.SystemLogUnits,
 		Batch: gh0st.ReadLogs(r.Context(), s.Runner, s.P, src, unit, lines)}
 }
@@ -529,47 +578,6 @@ func certFingerprint(path string) (string, error) {
 
 // --- jobs --------------------------------------------------------------------
 
-type jobPageData struct {
-	i18n.Translator
-	Job *Job
-}
-
-func (s *Server) handleJobPage(w http.ResponseWriter, r *http.Request) {
-	tr := s.langForReq(r)
-	id := r.PathValue("id")
-	if !safeJobID(id) {
-		http.NotFound(w, r)
-		return
-	}
-	j, ok := s.Jobs.Get(id)
-	if !ok {
-		// Maybe a job from before a restart: show its on-disk log.
-		logPath := filepath.Join(s.P.StateDir, "jobs", id+".log")
-		data, err := os.ReadFile(logPath)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		j = &Job{ID: id, Kind: "unknown", Title: tr.T("历史任务", "Previous job"), State: "done", Lines: splitClip(string(data), 300)}
-	}
-	s.renderPage(w, r, http.StatusOK, "job.html", tr.T("任务", "Job"), "packages", jobPageData{Translator: tr, Job: j})
-}
-
-func (s *Server) handleJobFragment(w http.ResponseWriter, r *http.Request) {
-	tr := s.langForReq(r)
-	id := r.PathValue("id")
-	if !safeJobID(id) {
-		http.NotFound(w, r)
-		return
-	}
-	j, ok := s.Jobs.Get(id)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	s.renderPartial(w, "job.html", "job_body", jobPageData{Translator: tr, Job: j})
-}
-
 func safeJobID(id string) bool {
 	if len(id) < 8 || len(id) > 64 {
 		return false
@@ -581,12 +589,4 @@ func safeJobID(id string) bool {
 		}
 	}
 	return true
-}
-
-func splitClip(text string, max int) []string {
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	if len(lines) > max {
-		lines = lines[len(lines)-max:]
-	}
-	return lines
 }

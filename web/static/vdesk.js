@@ -28,8 +28,9 @@
     try {
       if (rfb) { try { rfb.disconnect(); } catch (e) {} rfb = null; }
       host.replaceChildren();
-      var mod = await import("/static/vendor/novnc/lib/rfb.js");
-      var RFB = mod.default;
+      var noVNC = window.WisputerNoVNC;
+      var RFB = noVNC && noVNC.RFB;
+      if (!RFB) throw new Error("noVNC client did not load");
       var proto = location.protocol === "https:" ? "wss:" : "ws:";
       var url = proto + "//" + location.host + "/ws/vdesk?csrf=" + encodeURIComponent(csrf);
       rfb = new RFB(host, url, { wsProtocols: ["binary"] });

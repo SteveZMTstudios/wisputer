@@ -2055,8 +2055,11 @@ type logsView struct {
 
 func newLogsView() *logsView { return &logsView{loading: true, source: "user", lines: 200} }
 func (v *logsView) Title(m *Model) string {
-	if v.source == "system" {
+	switch v.source {
+	case "system":
 		return m.T("系统日志", "System journal")
+	case "dmesg":
+		return m.T("内核日志", "Kernel log")
 	}
 	return m.T("用户日志", "User journal")
 }
@@ -2091,9 +2094,12 @@ func (v *logsView) Update(m *Model, msg tea.Msg) (bool, tea.Cmd) {
 	return false, nil
 }
 func (v *logsView) switchSource(m *Model) tea.Cmd {
-	if v.source == "user" {
+	switch v.source {
+	case "user":
 		v.source = "system"
-	} else {
+	case "system":
+		v.source = "dmesg"
+	default:
 		v.source = "user"
 	}
 	v.hscroll = 0
@@ -2146,9 +2152,9 @@ func (v *logsView) Body(m *Model, w, h int) []row {
 		return []row{{bg: cNone}, textRow(" "+m.T("加载中…", "Loading…"), cGrey, cNone)}
 	}
 	if v.data.Denied {
-		msg := m.T("无法读取系统日志：需要把设备用户加入 systemd-journal 组。按 6 可切回用户日志。", "System journal is not readable: add the device user to the systemd-journal group. Press 6 to switch back to the user journal.")
-		if v.source == "user" {
-			msg = v.data.Message
+		msg := v.data.Message
+		if v.source == "system" {
+			msg = m.T("无法读取系统日志：需要把设备用户加入 systemd-journal 组。按 6 可切回用户日志。", "System journal is not readable: add the device user to the systemd-journal group. Press 6 to switch back to the user journal.")
 		}
 		return emptyRows(msg, w, cYellow)
 	}
@@ -2195,7 +2201,7 @@ func (v *logsView) Chips(m *Model) []chip {
 		{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd {
 			return m.push(newMenuView(m, v.Title(m), []menuItem{
 				{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
-				{Label: m.T("切换 用户 / 系统 日志", "Switch user / system journal"), Hint: "s", Action: func(m *Model) tea.Cmd { return v.switchSource(m) }},
+				{Label: m.T("切换 用户 / 系统 / 内核日志", "Switch user / system / kernel log"), Hint: "s", Action: func(m *Model) tea.Cmd { return v.switchSource(m) }},
 				{Label: m.T("向左滚动 (z / ←)", "Pan left (z / ←)"), Action: func(m *Model) tea.Cmd { v.PanX(-12); return nil }},
 				{Label: m.T("向右滚动 (c / →)", "Pan right (c / →)"), Action: func(m *Model) tea.Cmd { v.PanX(12); return nil }},
 				{Label: m.T("回到行首 (b)", "Back to line start (b)"), Hint: "b", Action: func(m *Model) tea.Cmd { v.hscroll = 0; return nil }},

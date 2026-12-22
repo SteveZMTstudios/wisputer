@@ -18,7 +18,9 @@ func TestDesktopFilesAndVdeskPages(t *testing.T) {
 	for _, tc := range []struct{ path, want string }{
 		{"/desktop", `id="zd"`},
 		{"/desktop", `id="zd-dock"`},
-		{"/files", `data-confirm`},
+		{"/files", `id="file-manager"`},
+		{"/files", `data-file-row`},
+		{"/webcam", `id="webcam-root"`},
 		{"/virtual-desktop", "vdesk-host"},
 	} {
 		rec := env.do("GET", tc.path, nil, nil, cookies...)
@@ -29,7 +31,7 @@ func TestDesktopFilesAndVdeskPages(t *testing.T) {
 
 	for _, path := range []string{
 		"/static/zerodesk.css", "/static/zerodesk.js", "/static/wallpapers/ridges-light.svg",
-		"/static/vendor/novnc/lib/rfb.js",
+		"/static/vendor/novnc/novnc.bundle.js", "/static/webcam.js", "/static/files.js",
 	} {
 		rec := env.do("GET", path, nil, nil)
 		if rec.Code != http.StatusOK || rec.Body.Len() == 0 {

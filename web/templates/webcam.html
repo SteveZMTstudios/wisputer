@@ -1,0 +1,38 @@
+{{define "content"}}{{with .Data}}
+<div class="card" id="webcam-root"
+     data-available="{{.Available}}"
+     data-backend="{{.Backend}}"
+     data-s-streaming="{{.T "直播中（640×480，约 10 帧/秒）" "Live (640×480, about 10 fps)"}}"
+     data-s-idle="{{.T "摄像头已停止" "Camera stopped"}}"
+     data-s-connecting="{{.T "正在打开摄像头…" "Opening the camera…"}}"
+     data-s-error="{{.T "无法读取摄像头。如果设备上的相机应用正在使用摄像头，请先关闭它。" "Cannot read the camera. If the device Camera app is using it, close that app first."}}"
+     data-s-snapshot="{{.T "截取快照" "Take a snapshot"}}">
+  <div class="card-header">
+    <h3 class="card-title">{{icon "camera"}} {{.T "远程摄像头" "Remote webcam"}}</h3>
+    <div class="card-actions small text-secondary">
+      {{if .Available}}{{if .Backend}}{{.T "驱动" "backend"}}: {{.Backend}}{{end}}{{end}}
+    </div>
+  </div>
+  <div class="card-body">
+    {{if .Available}}
+    <div class="webcam-stage">
+      <img id="webcam-img" alt="{{.T "摄像头实时画面" "Live camera view"}}" referrerpolicy="no-referrer">
+    </div>
+    <div class="btn-list mt-3">
+      <button type="button" class="btn btn-primary" id="webcam-start">{{icon "player-play"}} {{.T "开始直播" "Start live view"}}</button>
+      <button type="button" class="btn btn-outline-secondary" id="webcam-stop">{{icon "player-stop"}} {{.T "停止" "Stop"}}</button>
+      <a class="btn btn-outline-secondary" id="webcam-snapshot" href="/webcam/snapshot" target="_blank" rel="noopener">{{icon "camera"}} {{.T "拍照 / 打开快照" "Take / open snapshot"}}</a>
+      <button type="button" class="btn btn-outline-secondary" id="webcam-fullscreen">{{icon "maximize"}} {{.T "全屏" "Fullscreen"}}</button>
+    </div>
+    <div class="mt-2 d-flex align-items-center gap-2">
+      <span id="webcam-status" class="badge bg-secondary-lt">{{.T "未开始" "Stopped"}}</span>
+      <span class="small text-secondary">{{.T "画面只在本机内嵌播放，需保持登录状态；同一时间只有一个摄像头查看者。" "The stream is served locally to this signed-in panel; only one viewer can use the camera at a time."}}</span>
+    </div>
+    {{else}}
+    <div class="alert alert-warning mb-0" role="alert">
+      {{.T "没有检测到可用的摄像头（需要 rpicam-vid / rpicam-still 或 ffmpeg + /dev/video0）。" "No usable camera was detected (needs rpicam-vid / rpicam-still, or ffmpeg + /dev/video0)."}}
+    </div>
+    {{end}}
+  </div>
+</div>
+{{end}}{{end}}

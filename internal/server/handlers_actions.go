@@ -152,6 +152,12 @@ func (s *Server) handleInstallUpload(w http.ResponseWriter, r *http.Request) {
 	password := formField(r, "password")
 	job, serr := s.installUpload(r, tr, uploadID, sha, password)
 	if serr != nil {
+		if isHTMX(r) {
+			s.handleActionSvcErr(w, r, serr, "/packages/install",
+				map[string]string{"upload_id": uploadID, "expected_sha256": sha}, "sudo",
+				tr.T("安装 .deb 软件包需要设备用户密码（由 sudo 校验）。", "Installing a .deb package requires the device user's password (checked by sudo)."))
+			return
+		}
 		view := &uploadView{Error: serr.Message}
 		if up, ok := s.Uploads.Get(uploadID); ok {
 			view.Upload = up
@@ -161,7 +167,13 @@ func (s *Server) handleInstallUpload(w http.ResponseWriter, r *http.Request) {
 		s.renderPage(w, r, svcErrStatus(serr), "packages.html", tr.T("软件包与更新", "Packages & Updates"), "packages", d)
 		return
 	}
-	s.redirectFlash(w, r, "/jobs/"+job.ID, "success", tr.T("已开始安装软件包。", "Package installation started."))
+	if isHTMX(r) {
+		s.renderPartial(w, "packages.html", "package_job_modal", packageJobView{
+			Translator: tr, Job: job, JobURL: "/packages/jobs/" + job.ID + "/fragment",
+		})
+		return
+	}
+	s.redirectFlash(w, r, "/packages", "success", tr.T("已开始安装软件包，正在实时显示进度。", "Package installation started; progress is shown live."))
 }
 
 func (s *Server) handleRemovePackage(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +190,13 @@ func (s *Server) handleRemovePackage(w http.ResponseWriter, r *http.Request) {
 			tr.Tf("移除 %s 需要设备密码（由 sudo 校验）。", "Removing %s requires the device password (checked by sudo).", name))
 		return
 	}
-	s.redirectFlash(w, r, "/jobs/"+job.ID, "success", tr.Tf("已开始移除 %s。", "Started removing %s.", name))
+	if isHTMX(r) {
+		s.renderPartial(w, "packages.html", "package_job_modal", packageJobView{
+			Translator: tr, Job: job, JobURL: "/packages/jobs/" + job.ID + "/fragment",
+		})
+		return
+	}
+	s.redirectFlash(w, r, "/packages", "success", tr.Tf("已开始移除 %s，正在实时显示进度。", "Started removing %s; progress is shown live.", name))
 }
 
 func (s *Server) handleDiscardUpload(w http.ResponseWriter, r *http.Request) {

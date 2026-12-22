@@ -14,9 +14,10 @@ Environment=GOGC=50
 ExecStart=/usr/bin/wisputer serve
 Restart=on-failure
 RestartSec=2
-# Bind 443 without running the daemon as root. Privileged management actions
+# Bind 443 without running the daemon as root; CAP_SYSLOG lets the Logs page
+# read dmesg on hosts with dmesg_restrict=1. Privileged management actions
 # run through the system helpers (pkexec gh0st-helper, sudo, apt, systemctl).
-AmbientCapabilities=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_SYSLOG
 # Keep the panel + local TUI within the Cardputer Zero RAM budget.
 MemoryHigh=32M
 MemoryMax=48M

@@ -9,62 +9,10 @@
     <div class="card">
       <div class="card-header">
         <h3 class="card-title">{{icon "activity"}} {{.T "Gh0st 系统更新" "Gh0st system updates"}}</h3>
-        <div class="card-actions small text-secondary">{{.T "系统更新由 Gh0st 更新引擎执行，不会拆散内核成套或改动 apt 源" "System updates run through the Gh0st update engine; kernel sets and apt sources are never altered here"}}</div>
+        <div class="card-actions small text-secondary">{{.T "系统更新由 Gh0st 更新引擎执行，不会拆散内核成套或改动 apt 源；状态实时刷新" "System updates run through the Gh0st update engine; kernel sets and apt sources are never altered here. Status updates live."}}</div>
       </div>
-      <div class="card-body">
-        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-          <span class="badge bg-{{.UpdateTone}}-lt">{{.UpdateText}}</span>
-          <span class="text-secondary small">{{.Tf "通道 %s · 可更新 %d 个包 · 下载约 %s · 磁盘变化约 %s" "channel %s · %d packages · download %s · disk change %s" (default .Update.Channel "-") (len .Update.Packages) (humanBytes .Update.Grow) (humanBytes .Update.Grow)}}</span>
-          {{if .Update.NeedsRestart}}<span class="badge bg-red-lt">{{.T "需要重启" "restart pending"}}</span>{{end}}
-        </div>
-        <div class="btn-list">
-          <form hx-post="/system/update/action" hx-target="#modal-root" hx-swap="innerHTML">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="check"><input type="hidden" name="back" value="/packages">
-            <button class="btn btn-outline-primary" type="submit">{{icon "refresh"}} {{.T "检查更新" "Check for updates"}}</button>
-          </form>
-          <form hx-post="/system/update/action" hx-target="#modal-root" hx-swap="innerHTML">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="back" value="/packages">
-            <button class="btn btn-primary" type="submit" {{if not .Update.Packages}}disabled{{end}}>{{icon "download"}} {{.Tf "安装更新 (%d)" "Install updates (%d)" (len .Update.Packages)}}</button>
-          </form>
-          <form hx-post="/system/update/action" hx-target="#modal-root" hx-swap="innerHTML">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="stop"><input type="hidden" name="back" value="/packages">
-            <button class="btn btn-outline-secondary" type="submit">{{icon "player-stop"}} {{.T "停止检查/下载" "Stop check / download"}}</button>
-          </form>
-        </div>
-        {{if .Progress}}
-        <div class="mt-3">
-          <div class="d-flex justify-content-between small mb-1"><span>{{.Progress.Phase}} · {{.Progress.Item}}</span><span>{{if .Progress.Percent}}{{derefPercent .Progress.Percent}}%{{else}}{{humanBytes .Progress.Done}} / {{humanBytes .Progress.Total}}{{end}}</span></div>
-          <div class="progress"><div class="progress-bar bg-blue" style="width: {{derefPercent .Progress.Percent}}%"></div></div>
-        </div>
-        {{end}}
-        {{if .Update.Packages}}
-        <div class="table-responsive mt-3">
-          <table class="table table-sm table-vcenter">
-            <thead><tr><th>{{.T "包" "Package"}}</th><th>{{.T "版本" "Version"}}</th><th>{{.T "分组" "Group"}}</th><th>{{.T "重启" "Restart"}}</th><th class="text-end">{{.T "大小" "Size"}}</th></tr></thead>
-            <tbody>
-            {{range .Update.Packages}}
-              <tr>
-                <td><div class="fw-semibold">{{.Name}}</div><div class="small text-secondary">{{.Summary}}</div></td>
-                <td class="small">{{.From}} → {{.To}}</td>
-                <td><span class="badge {{if eq .Group "gh0st"}}bg-azure-lt{{else if eq .Group "security"}}bg-red-lt{{else}}bg-secondary-lt{{end}}">{{.Group}}</span></td>
-                <td>{{if ne .Restart "-"}}<span class="badge bg-orange-lt">{{.Restart}}</span>{{else}}<span class="text-secondary">-</span>{{end}}</td>
-                <td class="text-end small">{{humanBytes .Size}}</td>
-              </tr>
-            {{end}}
-            </tbody>
-          </table>
-        </div>
-        {{end}}
-        {{if .Update.Unused}}
-        <details class="mt-2">
-          <summary class="text-secondary">{{.Tf "不再需要的包 (%d)" "Unused packages (%d)" (len .Update.Unused)}}</summary>
-          <ul class="small text-secondary mt-2">
-            {{range .Update.Unused}}<li>{{.Name}} {{.Version}} · {{humanBytes .Size}} — {{.Summary}}</li>{{end}}
-          </ul>
-          <div class="small text-secondary">{{.T "此处不提供自动移除；在设备的 Updates 应用中确认后移除。" "Autoremove is not offered here; review and remove unused packages in the device's Updates app."}}</div>
-        </details>
-        {{end}}
-        {{if .Update.Skipped}}<div class="small text-secondary mt-2">{{.T "跳过的源" "Skipped sources"}}: {{join .Update.Skipped ", "}}</div>{{end}}
+      <div id="updates-live" hx-get="/packages/status/fragment" hx-trigger="every 2s" hx-target="#updates-live" hx-swap="innerHTML">
+        {{template "packages_updates" .}}
       </div>
     </div>
     {{end}}
@@ -97,7 +45,7 @@
           <div class="alert alert-warning" role="alert">
             {{.T "确认后 apt/dpkg 将以 root 运行该包的维护者脚本（preinst/postinst）。只安装可信来源的 .deb。安装会从现有软件源补齐依赖，任何需要移除或替换受保护包（Gh0st OS、内核成套、系统关键包）的变更都会被拒绝。" "After confirmation, apt/dpkg runs this package's maintainer scripts (preinst/postinst) as root. Only install .deb files from sources you trust. Dependencies come from the existing package sources; any change that would remove or replace protected packages (Gh0st OS, kernel sets, critical system packages) is refused."}}
           </div>
-          <form method="post" action="/packages/install" class="row g-2 align-items-end">
+          <form method="post" action="/packages/install" hx-post="/packages/install" hx-target="#modal-root" hx-swap="innerHTML" class="row g-2 align-items-end">
             <input type="hidden" name="_csrf" value="{{$.CSRF}}">
             <input type="hidden" name="upload_id" value="{{$u.ID}}">
             <input type="hidden" name="expected_sha256" value="{{$u.SHA256}}">
@@ -179,20 +127,108 @@
     </div>
   </div>
 
-  {{if .RecentJobs}}
-  <div class="col-12">
-    <div class="card">
-      <div class="card-header"><h3 class="card-title">{{icon "list"}} {{.T "最近任务" "Recent jobs"}}</h3></div>
-      <div class="list-group list-group-flush">
-        {{range .RecentJobs}}
-        <div class="list-group-item d-flex justify-content-between align-items-center">
-          <div><a href="/jobs/{{.ID}}">{{.Title}}</a> <span class="small text-secondary">{{.ID}}</span></div>
-          <div><span class="badge {{if eq .State "done"}}bg-green-lt{{else if eq .State "failed"}}bg-red-lt{{else}}bg-blue-lt{{end}}">{{.State}}</span></div>
-        </div>
-        {{end}}
+</div>
+{{end}}{{end}}
+
+{{define "packages_updates"}}
+<div class="card-body">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <span class="badge bg-{{.UpdateTone}}-lt">{{.UpdateText}}</span>
+    <span class="text-secondary small">{{.Tf "通道 %s · 可更新 %d 个包 · 下载约 %s · 磁盘变化约 %s" "channel %s · %d packages · download %s · disk change %s" (default .Update.Channel "-") (len .Update.Packages) (humanBytes .Update.Grow) (humanBytes .Update.Grow)}}</span>
+    {{if .Update.NeedsRestart}}<span class="badge bg-red-lt">{{.T "需要重启" "restart pending"}}</span>{{end}}
+    <span class="badge bg-blue-lt ms-auto">{{icon "activity"}} {{.T "实时状态" "live status"}}</span>
+  </div>
+  <div class="btn-list">
+    <form hx-post="/system/update/action" hx-target="#modal-root" hx-swap="innerHTML">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="check"><input type="hidden" name="back" value="/packages">
+      <button class="btn btn-outline-primary" type="submit">{{icon "refresh"}} {{.T "检查更新" "Check for updates"}}</button>
+    </form>
+    <form hx-post="/system/update/action" hx-target="#modal-root" hx-swap="innerHTML">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="back" value="/packages">
+      <button class="btn btn-primary" type="submit" {{if not .Update.Packages}}disabled{{end}}>{{icon "download"}} {{.Tf "安装更新 (%d)" "Install updates (%d)" (len .Update.Packages)}}</button>
+    </form>
+    <form hx-post="/system/update/action" hx-target="#modal-root" hx-swap="innerHTML">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="stop"><input type="hidden" name="back" value="/packages">
+      <button class="btn btn-outline-secondary" type="submit">{{icon "player-stop"}} {{.T "停止检查/下载" "Stop check / download"}}</button>
+    </form>
+  </div>
+  {{if .Progress}}
+  <div class="mt-3">
+    <div class="d-flex justify-content-between small mb-1"><span>{{.Progress.Phase}} · {{.Progress.Item}}</span><span>{{if .Progress.Percent}}{{derefPercent .Progress.Percent}}%{{else}}{{humanBytes .Progress.Done}} / {{humanBytes .Progress.Total}}{{end}}</span></div>
+    <div class="progress"><div class="progress-bar bg-blue progress-bar-indeterminate" style="width: {{derefPercent .Progress.Percent}}%"></div></div>
+    <div class="small text-secondary mt-1">{{.T "更新引擎正在运行，此区域每秒自动刷新。" "The update engine is running; this area refreshes automatically."}}</div>
+  </div>
+  {{end}}
+  {{if .Update.Packages}}
+  <div class="table-responsive mt-3">
+    <table class="table table-sm table-vcenter">
+      <thead><tr><th>{{.T "包" "Package"}}</th><th>{{.T "版本" "Version"}}</th><th>{{.T "分组" "Group"}}</th><th>{{.T "重启" "Restart"}}</th><th class="text-end">{{.T "大小" "Size"}}</th></tr></thead>
+      <tbody>
+      {{range .Update.Packages}}
+        <tr>
+          <td><div class="fw-semibold">{{.Name}}</div><div class="small text-secondary">{{.Summary}}</div></td>
+          <td class="small">{{.From}} → {{.To}}</td>
+          <td><span class="badge {{if eq .Group "gh0st"}}bg-azure-lt{{else if eq .Group "security"}}bg-red-lt{{else}}bg-secondary-lt{{end}}">{{.Group}}</span></td>
+          <td>{{if ne .Restart "-"}}<span class="badge bg-orange-lt">{{.Restart}}</span>{{else}}<span class="text-secondary">-</span>{{end}}</td>
+          <td class="text-end small">{{humanBytes .Size}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{end}}
+  {{if .Update.Unused}}
+  <details class="mt-2">
+    <summary class="text-secondary">{{.Tf "不再需要的包 (%d)" "Unused packages (%d)" (len .Update.Unused)}}</summary>
+    <ul class="small text-secondary mt-2">
+      {{range .Update.Unused}}<li>{{.Name}} {{.Version}} · {{humanBytes .Size}} — {{.Summary}}</li>{{end}}
+    </ul>
+    <div class="small text-secondary">{{.T "此处不提供自动移除；在设备的 Updates 应用中确认后移除。" "Autoremove is not offered here; review and remove unused packages in the device's Updates app."}}</div>
+  </details>
+  {{end}}
+  {{if .Update.Skipped}}<div class="small text-secondary mt-2">{{.T "跳过的源" "Skipped sources"}}: {{join .Update.Skipped ", "}}</div>{{end}}
+</div>
+{{end}}
+
+{{define "package_job_modal"}}
+<div class="modal modal-blur show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="package-job-title">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="package-job-title">{{.T "软件包操作" "Package operation"}}</h5>
+      </div>
+      <div class="modal-body">
+        {{template "package_job_live" .}}
       </div>
     </div>
   </div>
+</div>
+<div class="modal-backdrop fade show"></div>
+{{end}}
+
+{{define "package_job_live"}}
+<div id="package-job-live" {{if eq .Job.State "running"}}hx-get="{{.JobURL}}" hx-trigger="every 700ms" hx-target="#package-job-live" hx-swap="outerHTML"{{end}}>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <span class="fw-semibold">{{.Job.Title}}</span>
+    {{if eq .Job.State "running"}}<span class="badge bg-blue-lt">{{.T "正在运行" "running"}}</span>
+    {{else if eq .Job.State "done"}}<span class="badge bg-green-lt">{{.T "完成" "done"}}</span>
+    {{else}}<span class="badge bg-red-lt">{{.T "失败" "failed"}}</span>{{end}}
+    {{if .Job.Ended}}<span class="small text-secondary">{{.T "退出码" "exit code"}} {{.Job.ExitCode}}</span>{{end}}
+  </div>
+  {{if eq .Job.State "running"}}<div class="progress progress-sm mb-3"><div class="progress-bar progress-bar-indeterminate"></div></div>{{end}}
+  {{if .Job.Error}}<div class="alert alert-danger mb-2" role="alert">{{.Job.Error}}</div>{{end}}
+  <pre class="log-pre mb-0" id="package-job-log">{{range .Job.Lines}}{{.}}
+{{end}}</pre>
+  {{if eq .Job.State "running"}}
+  <div class="small text-secondary mt-2">{{.T "实时输出随操作同步刷新；事务由本机 apt/dpkg 执行，关闭窗口不会中断安装或卸载。" "Live output refreshes with the operation; apt/dpkg runs locally and closing the window does not interrupt it."}}</div>
+  {{else}}
+  <div class="d-flex flex-wrap gap-2 mt-3">
+    {{if eq .Job.State "done"}}
+    <a class="btn btn-primary" href="/packages">{{.T "完成，刷新软件包列表" "Done — refresh package list"}}</a>
+    {{else}}
+    <a class="btn btn-outline-primary" href="/packages">{{.T "关闭并刷新软件包列表" "Close and refresh package list"}}</a>
+    {{end}}
+  </div>
   {{end}}
 </div>
-{{end}}{{end}}
+{{end}}

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +116,52 @@ func TestLoginSessionLifetimesAndLoginRedirect(t *testing.T) {
 	}
 	if !foundTemporary {
 		t.Errorf("no temporary session recorded: %+v", sessions)
+	}
+}
+
+func TestPairingRequestNotification(t *testing.T) {
+	env := newTestEnv(t)
+	env.assist()
+	rec := env.do("GET", "/login", nil, func(r *http.Request) {
+		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Send pairing request to device") {
+		t.Fatalf("login page missing pairing request button: %d", rec.Code)
+	}
+	postRequest := func() *httptest.ResponseRecorder {
+		t.Helper()
+		return env.do("POST", "/login/pair-request", strings.NewReader(url.Values{"next": {"/apps"}}.Encode()), func(r *http.Request) {
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		})
+	}
+	rec = postRequest()
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/login?requested=1") {
+		t.Fatalf("pair request = %d loc=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+	}
+	notice := filepath.Join(env.home, ".local", "state", "gh0st", "notify", "wisputer.pair")
+	data, err := os.ReadFile(notice)
+	if err != nil {
+		t.Fatalf("pairing notification not written: %v", err)
+	}
+	text := string(data)
+	for _, want := range []string{"title=Browser pairing request\n", "192.168.1.50", "tone=warning\n", "open=wisputer\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("notification missing %q:\n%s", want, text)
+		}
+	}
+	rec = env.do("GET", "/login?requested=1", nil, func(r *http.Request) {
+		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Pairing request sent to the device") {
+		t.Errorf("requested notice missing: %d body=%s", rec.Code, rec.Body.String())
+	}
+	// The second request in the window is allowed; the third is rate limited.
+	if rec = postRequest(); rec.Code != http.StatusSeeOther {
+		t.Errorf("second pair request = %d", rec.Code)
+	}
+	if rec = postRequest(); rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
+		t.Errorf("rate limited pair request = %d retry=%q", rec.Code, rec.Header().Get("Retry-After"))
 	}
 }
 

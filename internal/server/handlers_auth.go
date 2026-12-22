@@ -4,6 +4,7 @@ import (
 	"html/template"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ type loginData struct {
 	Next          string
 	Temporary     bool
 	TemporaryNote string
+	Notice        string
 }
 
 func safeNext(next string) string {
@@ -31,6 +33,10 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, status int,
 }
 
 func (s *Server) renderLoginWithState(w http.ResponseWriter, r *http.Request, status int, errMsg, next string, temporary bool) {
+	s.renderLoginFull(w, r, status, errMsg, next, temporary, "")
+}
+
+func (s *Server) renderLoginFull(w http.ResponseWriter, r *http.Request, status int, errMsg, next string, temporary bool, notice string) {
 	tr := s.langForReq(r)
 	cfg := s.Config()
 	p := Page{
@@ -38,7 +44,7 @@ func (s *Server) renderLoginWithState(w http.ResponseWriter, r *http.Request, st
 		Title:      tr.T("浏览器配对", "Browser pairing"), Hostname: s.hostname(), Version: s.Version, Error: errMsg,
 		Path: "/login", IsLogin: true,
 		Data: loginData{
-			PlainHTTP: r.TLS == nil, Next: safeNext(next), Temporary: temporary,
+			PlainHTTP: r.TLS == nil, Next: safeNext(next), Temporary: temporary, Notice: notice,
 			TemporaryNote: tr.Tf("临时会话（%d 小时后自动退出；不勾选则在此浏览器保持登录 %d 天，直到主动退出）",
 				"Temporary session (signs out after %d hours; leave unchecked to stay signed in on this browser for %d days until you sign out)",
 				cfg.Session.TemporaryHours, cfg.Session.RememberDays),
@@ -67,7 +73,66 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.renderLogin(w, r, http.StatusOK, "", r.URL.Query().Get("next"))
+	notice := ""
+	if r.URL.Query().Get("requested") == "1" {
+		tr := s.langForReq(r)
+		notice = tr.T("已向设备发送配对请求通知。请在设备屏幕查看通知，或运行 wisputer pair / 在 TUI 关于页按 p 生成配对码。",
+			"Pairing request sent to the device. Check the device notification, or run wisputer pair / press p on the TUI About page to generate a code.")
+	}
+	s.renderLoginFull(w, r, http.StatusOK, "", r.URL.Query().Get("next"), false, notice)
+}
+
+// handlePairRequest sends an unauthenticated browser's pairing request to the
+// device owner through Gh0st OS notifications (rate-limited per IP).
+func (s *Server) handlePairRequest(w http.ResponseWriter, r *http.Request) {
+	tr := s.langForReq(r)
+	r.Body = http.MaxBytesReader(w, r.Body, 8*1024)
+	if !loginOriginAllowed(r) {
+		s.renderLogin(w, r, http.StatusForbidden, tr.T("跨站登录请求已被拒绝", "Cross-site login request refused"), "")
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		s.renderLogin(w, r, http.StatusBadRequest, tr.T("请求格式错误", "Invalid request format"), "")
+		return
+	}
+	next := safeNext(r.PostForm.Get("next"))
+	now := s.nowTime()
+	ip := "unknown"
+	if pip := clientIP(r); pip != nil {
+		ip = pip.String()
+	}
+	key := "pairreq:" + ip
+	if wait, ok := s.PairLim.Check(key, now); !ok {
+		secs := int(math.Ceil(wait.Seconds()))
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		s.renderLoginFull(w, r, http.StatusTooManyRequests,
+			tr.Tf("配对请求过于频繁，%d 秒后重试", "Too many pairing requests; retry in %d s", secs), next, false, "")
+		return
+	}
+	if !s.P.IsGh0stOS() {
+		s.renderLoginFull(w, r, http.StatusConflict,
+			tr.T("此系统没有 Gh0st OS 通知；请在设备上运行 wisputer pair 生成配对码。",
+				"This system has no Gh0st OS notifications; run wisputer pair on the device to create a code."), next, false, "")
+		return
+	}
+	s.PairLim.Fail(key, now)
+	body := tr.Tf("来自 %s 的浏览器请求配对。请运行 wisputer pair，或在 Wisputer TUI 关于页按 p 生成配对码。",
+		"A browser at %s requests pairing. Run wisputer pair, or press p on the Wisputer TUI About page, to create a code.", ip)
+	if err := gh0st.PostNotice(s.P.Home, "wisputer", "pair",
+		tr.T("浏览器配对请求", "Browser pairing request"), body, "warning", "wisputer", now); err != nil {
+		s.log.Warn("post pairing notification", "err", err)
+		s.renderLoginFull(w, r, http.StatusInternalServerError,
+			tr.T("无法写入设备通知：", "Could not write the device notification: ")+err.Error(), next, false, "")
+		return
+	}
+	target := "/login?requested=1"
+	if next != "/" {
+		target += "&next=" + url.QueryEscape(next)
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {

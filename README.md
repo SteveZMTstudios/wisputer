@@ -6,19 +6,21 @@ wisputer 是 M5Stack **Cardputer Zero** 及普通 Linux（Ubuntu/Debian）服务
 
 | 模块 | 能力 |
 |---|---|
-| 登录与会话 | 浏览器不输入账户密码：在设备上运行 `wisputer pair`（或 TUI 关于页按 `p`）生成 10 分钟有效的一次性配对码，在登录页输入即可建立会话；默认在浏览器保持登录 60 天（30–90 天可配）直到主动退出，也可勾选 3 小时临时会话；Cookie 会话、CSRF、来源限制与尝试限速。 |
+| 登录与会话 | 浏览器不输入账户密码：在设备上运行 `wisputer pair`（或 TUI 关于页按 `p`）生成 10 分钟有效的一次性配对码，在登录页输入即可建立会话；登录页还可“向设备发送配对请求”，通过 Gh0st OS 通知提醒设备端；默认保持登录 60 天（30–90 天可配），也可勾选 3 小时临时会话。 |
 | 浏览器桌面 | `/desktop` 使用改造自 ZeroDesk CP0 的桌面实现：顶部菜单栏/状态栏、macOS 风格红黄绿窗口（拖动、八向缩放、最小化、最大化）、放大 Dock 与全屏 Launchpad；窗口内打开以下全部管理页面。 |
-| 仪表盘 | 系统信息、CPU、内存、磁盘、温度、电池、网络、更新状态与任务进度。 |
+| 仪表盘 | 系统信息、CPU、内存、磁盘、温度、电池、网络、更新状态与任务进度，每 2 秒自动刷新。 |
 | 进程 / 任务管理器 | 读取 `/proc`，排序、过滤、查看详情，向进程发送 TERM/KILL/HUP/INT/STOP/CONT（其它用户进程通过系统授权）。 |
 | 服务 | 像 Windows 服务面板一样管理 systemd 单元：运行状态、启动/停止/重启/重载，以及“启动类型：自动/手动”（systemd enabled/disabled）。 |
 | 应用管理 | 列出并管理两种卡片的 launcher 应用：查看运行状态，置顶/取消置顶、文件夹、后台运行与配置重载；应用的启动/停止由设备主屏或任务切换器完成（Gh0st shell 未公开外部启停接口）。 |
 | 应用权限（Gh0st OS） | Isolation、Network、Camera、Microphone、Direct keyboard、Input methods、Network tools、Root access；通过 `pkexec /usr/libexec/gh0st-helper` 与用户配置写入。 |
-| 软件包与更新 | 上传 `.deb`，预演并安装/卸载软件包；列出已安装与可升级包；通过 Gh0st 更新引擎检查/安装/停止系统更新。 |
+| 软件包与更新 | `/packages` 上传 `.deb`、控制字段检查、apt 模拟预演、在线安装/移除；安装、卸载与系统更新都在当前页面以实时日志/进度窗口或自动刷新区域展示，不再跳转到独立后台任务页。 |
 | M5 Store | 浏览、搜索、刷新 Store 目录；安装、卸载、升级 Store 应用。 |
-| 日志 | 用户与系统 journal 查看、过滤、横向滚动（TUI 使用 `z`/`c` 或 `←`/`→`，`b` 行首，`g` 顶部）。 |
+| 日志 | 用户 journal、系统 journal 与内核 `dmesg` 查看、过滤、自动刷新、横向滚动（TUI 使用 `z`/`c` 或 `←`/`→`，`b` 行首，`g` 顶部，`s` 轮换来源）。 |
 | Web 终端 | xterm.js + WebSocket + PTY，多标签会话、窗口尺寸同步、复制粘贴。 |
-| 文件管理器 | `/files` 浏览设备文件、下载、上传、新建文件夹、重命名、删除（写操作限制在用户主目录内）。 |
-| 虚拟桌面 | `/virtual-desktop` 在浏览器中查看并控制 Linux 桌面：优先接入已运行的 HDMI/Wayland 桌面（如 Gh0st Desktop 的 sway），否则启动使用 HDMI/DRM 输出的 sway（`LIBSEAT_BACKEND=noop`），无 HDMI 时回退无头 sway；`sway` + `wayvnc` 仅监听 `127.0.0.1`，由已登录 WebSocket 转发，使用 noVNC（来自 ZeroDesk CP0 的许可实现）显示与输入。最后一个客户端断开后自动停止。 |
+| 文件管理器 | `/files` 参照桌面文件管理器：右键或触屏长按文件打开操作菜单，支持打开文件夹、下载、复制/剪切/粘贴、重命名、删除、属性，以及新建文件夹与上传；写操作限制在用户主目录内。 |
+| 摄像头 | `/webcam` 实时查看设备摄像头（640×480 MJPEG，约 10 帧/秒），支持停止、全屏与拍照/快照；同一时间只允许一个摄像头使用者。 |
+| 查找设备 | 页面顶部与桌面顶栏的“查找设备”按钮让设备发声 8 秒；也可调用 `POST /api/find/sound`。 |
+| 虚拟桌面 | `/virtual-desktop` 在浏览器中查看并控制 Linux 桌面：优先接入已运行的 HDMI/Wayland 桌面（如 Gh0st Desktop 的 sway），否则启动使用 HDMI/DRM 输出的 sway（`LIBSEAT_BACKEND=noop`），无 HDMI 时回退无头 sway；`sway` + `wayvnc` 仅监听 `127.0.0.1`，由已登录 WebSocket 转发，使用打包的 noVNC（来自 ZeroDesk CP0 的 MPL-2.0 客户端）显示与输入。最后一个客户端断开后自动停止。 |
 | 设置与关于 | Web 面板开关、监听/TLS 信息、证书续期、语言偏好、会话管理（含长期/临时标记）与退出。 |
 | TUI | 仪表盘、进程、服务、应用、Store、软件包与更新、日志、关于；数字键 `4`–`8` 对应底部动作条，`f`/`x` 或方向键移动，`z`/`c` 横向滚动，`l` 切换语言，语言偏好持久化。 |
 
@@ -26,7 +28,7 @@ wisputer 是 M5Stack **Cardputer Zero** 及普通 Linux（Ubuntu/Debian）服务
 
 - Web 登录：仅使用一次性浏览器配对码（`wisputer pair` / TUI 关于页按 `p`），不接受账户密码；默认创建 60 天长期会话，也可勾选 3 小时临时会话；特权操作确认仍由系统 helper/sudo 校验设备用户密码。
 - 特权操作：使用系统自带的认证入口。Gh0st OS 上通过 `pkexec /usr/libexec/gh0st-helper` 执行隔离、Store、更新等操作，由 helper 校验设备密码并限制尝试次数；任意 root 命令通过 `sudo`（密码经 stdin 传递）执行 `apt-get`、`systemctl`、`dpkg` 等固定命令。密码只在请求内短暂存在，不写入日志、配置或命令行。
-- 服务进程本身以设备用户（UID 1000）运行，仅通过 `AmbientCapabilities=CAP_NET_BIND_SERVICE` 绑定 443 端口；特权子进程由系统工具按需启动。
+- 服务进程本身以设备用户（UID 1000）运行，仅通过 `AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_SYSLOG` 绑定 443 端口并读取内核 `dmesg` 环缓冲；特权子进程由系统工具按需启动。
 
 ## 配置与状态
 
@@ -38,21 +40,21 @@ wisputer 是 M5Stack **Cardputer Zero** 及普通 Linux（Ubuntu/Debian）服务
 ## 构建与安装
 
 ```powershell
-.\scripts\build.ps1 -Version 0.5.0
+.\scripts\build.ps1 -Version 0.6.0
 ```
 
 或在 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.5.0
+bash scripts/build.sh 0.6.0
 ```
 
-产物：`dist/wisputer_0.5.0_arm64.deb`。安装：
+产物：`dist/wisputer_0.6.0_arm64.deb`。安装：
 
 ```sh
-scp dist/wisputer_0.5.0_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.6.0_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.5.0_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.6.0_arm64.deb
 systemctl status wisputer
 ```
 

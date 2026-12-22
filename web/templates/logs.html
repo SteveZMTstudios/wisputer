@@ -6,6 +6,7 @@
       <select id="log-source" name="source" class="form-select">
         <option value="user" {{if eq .Source "user"}}selected{{end}}>{{.T "用户日志" "User journal"}} ({{.UserUnit}})</option>
         <option value="system" {{if eq .Source "system"}}selected{{end}}>{{.T "系统日志（需 systemd-journal 组）" "System journal (needs systemd-journal group)"}}</option>
+        <option value="dmesg" {{if eq .Source "dmesg"}}selected{{end}}>{{.T "内核日志（dmesg）" "Kernel log (dmesg)"}}</option>
       </select>
     </div>
     <div class="col-12 col-md-4">
@@ -15,6 +16,8 @@
         <option value="">{{.T "全部系统日志" "All system logs"}}</option>
         {{range .Units}}<option value="{{.}}" {{if eq . $.Data.Unit}}selected{{end}}>{{.}}</option>{{end}}
       </select>
+      {{else if eq .Source "dmesg"}}
+      <input id="log-unit" class="form-control" value="dmesg" disabled>
       {{else}}
       <input id="log-unit" class="form-control" value="{{.UserUnit}}" disabled>
       {{end}}

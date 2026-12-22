@@ -725,15 +725,23 @@ func TestUploadInstallPolicy(t *testing.T) {
 	if res := install("wrong", sha); res.code != 401 {
 		t.Errorf("install wrong password = %d", res.code)
 	}
-	// Right password -> redirect to job, upload discarded after job ends.
-	res := install(testPassword, sha)
-	if res.code != 303 || !strings.HasPrefix(res.hdr.Get("Location"), "/jobs/") {
-		t.Fatalf("install accepted = %d loc=%q body=%.200s", res.code, res.hdr.Get("Location"), res.body)
+	// Right password through the HTMX package form returns a live modal
+	// instead of a separate background job page; upload is discarded after the job.
+	form = url.Values{"_csrf": {csrf}, "upload_id": {uploadID}, "expected_sha256": {sha}, "password": {testPassword}}
+	rec = env.do("POST", "/packages/install", strings.NewReader(form.Encode()), func(r *http.Request) {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("X-CSRF-Token", csrf)
+		r.Header.Set("HX-Request", "true")
+	}, cookies...)
+	res := &httpResult{code: rec.Code, hdr: rec.Header(), body: rec.Body.String()}
+	if res.code != 200 || !strings.Contains(res.body, "package-job-live") || !strings.Contains(res.body, "my-app") {
+		t.Fatalf("install modal = %d body=%.300s", res.code, res.body)
 	}
-	jobID := strings.TrimPrefix(res.hdr.Get("Location"), "/jobs/")
-	if i := strings.IndexByte(jobID, '?'); i >= 0 {
-		jobID = jobID[:i]
+	jobs := env.srv.Jobs.Recent(1)
+	if len(jobs) != 1 {
+		t.Fatalf("install job not recorded")
 	}
+	jobID := jobs[0].ID
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		j, ok := env.srv.Jobs.Get(jobID)
@@ -751,14 +759,14 @@ func TestUploadInstallPolicy(t *testing.T) {
 	if env.run.count("-K") == 0 {
 		t.Errorf("sudo -K not called after install job")
 	}
-	// The job page and fragment render.
-	rec = env.do("GET", "/jobs/"+jobID, nil, nil, cookies...)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "my-app") {
-		t.Errorf("job page = %d", rec.Code)
+	// The live fragment renders the terminal failure with a manual refresh link
+	// (the fake sudo path is missing on the test host, so the job fails).
+	rec = env.do("GET", "/packages/jobs/"+jobID+"/fragment", nil, nil, cookies...)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "package-job-live") || !strings.Contains(rec.Body.String(), "alert-danger") {
+		t.Errorf("job fragment = %d body=%.300s", rec.Code, rec.Body.String())
 	}
-	rec = env.do("GET", "/jobs/"+jobID+"/fragment", nil, nil, cookies...)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "job-body") {
-		t.Errorf("job fragment = %d", rec.Code)
+	if rec = env.do("GET", "/jobs/"+jobID, nil, nil, cookies...); rec.Code != http.StatusNotFound {
+		t.Errorf("old background job page still served: %d", rec.Code)
 	}
 	// Discard of a fresh upload works.
 	r = uploadDeb(t, env, cookies, csrf, "again.deb", fakeDeb())

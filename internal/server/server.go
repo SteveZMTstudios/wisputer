@@ -42,6 +42,7 @@ type Server struct {
 	Sys      *system.Collector
 	Sessions *auth.Store
 	LoginLim *auth.Limiter
+	PairLim  *auth.Limiter
 	PrivLim  *auth.Limiter
 	Pairs    *auth.Pairing
 	Jobs     *JobManager
@@ -51,6 +52,9 @@ type Server struct {
 	Version  string
 	web      *webRuntime
 	vdesk    *vdeskManager
+	cam      webcamManager
+	findMu   sync.Mutex
+	find     *findSoundState
 
 	allowed []*net.IPNet
 	now     func() time.Time
@@ -109,6 +113,7 @@ func New(o Options) (*Server, error) {
 		Sudoer:   gh0st.Sudoer{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
 		Sessions: auth.NewStore(filepath.Join(o.Paths.StateDir, "sessions.json")),
 		LoginLim: auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
+		PairLim:  auth.NewLimiter(2, 10*time.Second, 2*time.Minute),
 		PrivLim:  auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
 		Pairs:    auth.NewPairing(),
 		Version:  o.Version, allowed: allowed, now: nowf, log: logger,
@@ -171,6 +176,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /lang/{code}", s.handleLang)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLoginPost)
+	mux.HandleFunc("POST /login/pair-request", s.handlePairRequest)
 	mux.HandleFunc("POST /logout", s.requireAuth(s.requireCSRF(s.handleLogout)))
 
 	mux.HandleFunc("GET /{$}", s.requireAuth(s.handleDashboard))
@@ -212,14 +218,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /desktop", s.requireAuth(s.handleDesktopPage))
 	mux.HandleFunc("GET /virtual-desktop", s.requireAuth(s.handleVdeskPage))
 	mux.HandleFunc("GET /ws/vdesk", s.handleVdeskWS)
+	mux.HandleFunc("GET /webcam", s.requireAuth(s.handleWebcamPage))
+	mux.HandleFunc("GET /webcam/stream", s.requireAuth(s.handleWebcamStream))
+	mux.HandleFunc("GET /webcam/snapshot", s.requireAuth(s.handleWebcamSnapshot))
 	mux.HandleFunc("GET /files", s.requireAuth(s.handleFiles))
 	mux.HandleFunc("GET /files/download", s.requireAuth(s.handleFileDownload))
 	mux.HandleFunc("POST /files/mkdir", s.requireAuth(s.requireCSRF(s.handleFilesMkdir)))
 	mux.HandleFunc("POST /files/upload", s.requireAuth(s.requireCSRF(s.handleFilesUpload)))
 	mux.HandleFunc("POST /files/rename", s.requireAuth(s.requireCSRF(s.handleFilesRename)))
 	mux.HandleFunc("POST /files/delete", s.requireAuth(s.requireCSRF(s.handleFilesDelete)))
-	mux.HandleFunc("GET /jobs/{id}", s.requireAuth(s.handleJobPage))
-	mux.HandleFunc("GET /jobs/{id}/fragment", s.requireAuth(s.handleJobFragment))
+	mux.HandleFunc("POST /files/copy", s.requireAuth(s.requireCSRF(s.handleFilesCopy)))
+	mux.HandleFunc("POST /files/move", s.requireAuth(s.requireCSRF(s.handleFilesMove)))
+	mux.HandleFunc("POST /find/sound", s.requireAuth(s.requireCSRF(s.handleFindSound)))
+	mux.HandleFunc("GET /packages/jobs/{id}/fragment", s.requireAuth(s.handlePackageJobFragment))
 
 	mux.HandleFunc("GET /settings", s.requireAuth(s.handleSettings))
 	mux.HandleFunc("POST /settings/web/toggle", s.requireAuth(s.requireCSRF(s.handleWebToggleForm)))

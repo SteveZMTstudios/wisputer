@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"wisputer/internal/runner"
 )
@@ -692,6 +693,52 @@ func TestReadLogsSanitizesAndLimits(t *testing.T) {
 	}
 	if len(b.Lines[2]) > 602 {
 		t.Errorf("long line not clipped: %d", len(b.Lines[2]))
+	}
+}
+
+func TestReadDmesgSanitizesAndLimits(t *testing.T) {
+	var got runner.Request
+	r := fakeRunnerFn(func(req runner.Request) runner.Result {
+		got = req
+		return runner.Result{Stdout: []byte("line1\nline2\x1b[31mred\nline3\nline4\n"), ExitCode: 0}
+	})
+	b := ReadLogs(context.Background(), r, Paths{}, "dmesg", "", 2)
+	if got.Path != "/usr/bin/dmesg" || len(got.Args) != 1 || got.Args[0] != "--color=never" {
+		t.Errorf("dmesg argv = %+v", got)
+	}
+	if b.Source != "dmesg" || b.Denied || len(b.Lines) != 2 || b.Lines[0] != "line3" || b.Lines[1] != "line4" {
+		t.Errorf("dmesg batch = %+v", b)
+	}
+	if _, err := JournalArgs("dmesg", "x", 10); err == nil {
+		t.Error("JournalArgs accepted dmesg source")
+	}
+}
+
+func TestPostNotice(t *testing.T) {
+	home := t.TempDir()
+	now := time.Unix(1700000000, 0)
+	if err := PostNotice(home, "wisputer", "pair", "Browser pairing\nrequest", strings.Repeat("x", 140), "warning", "wisputer", now); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(NoticeDir(home), "wisputer.pair"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{"title=Browser pairing request\n", "tone=warning\n", "time=1700000000\n", "open=wisputer\n"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("notice missing %q:\n%s", want, text)
+		}
+	}
+	bodyPart := strings.SplitN(strings.SplitN(text, "body=", 2)[1], "\n", 2)[0]
+	if len([]rune(bodyPart)) != 120 {
+		t.Errorf("notice body not clipped to 120 runes: %d", len([]rune(bodyPart)))
+	}
+	if err := PostNotice(home, "Bad/App", "pair", "x", "", "info", "", now); err == nil {
+		t.Error("invalid notice app accepted")
+	}
+	if err := PostNotice(home, "wisputer", "pair", "", "x", "info", "", now); err == nil {
+		t.Error("empty notice title accepted")
 	}
 }
 

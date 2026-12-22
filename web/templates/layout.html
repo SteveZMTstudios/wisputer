@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="csrf-token" content="{{.CSRF}}">
   <meta name="color-scheme" content="light dark">
-  <title>{{.Title}} · wisputer</title>
+  <link rel="icon" href="/static/icons/device-desktop.svg" type="image/svg+xml">
+  <title>{{.Title }} · wisputer</title>
   <link rel="stylesheet" href="/static/vendor/tabler/tabler.min.css">
   <link rel="stylesheet" href="/static/app.css">
   <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
@@ -15,7 +16,10 @@
   <script src="/static/vendor/xterm/addon-web-links.js" defer></script>
   <script src="/static/app.js" defer></script>
   {{if eq .Nav "desktop"}}<script src="/static/zerodesk.js" defer></script>{{end}}
+  {{if eq .Nav "vdesk"}}<script src="/static/vendor/novnc/novnc.bundle.js" defer></script>{{end}}
   <script src="/static/vdesk.js" defer></script>
+  {{if eq .Nav "webcam"}}<script src="/static/webcam.js" defer></script>{{end}}
+  {{if eq .Nav "files"}}<script src="/static/files.js" defer></script>{{end}}
   {{if eq .Nav "desktop"}}<link rel="stylesheet" href="/static/zerodesk.css">{{end}}
 </head>
 <body>
@@ -43,6 +47,7 @@
           <li class="nav-item"><a class="nav-link{{if eq .Nav "logs"}} active{{end}}" href="/logs">{{icon "file-text"}}<span class="nav-link-title">{{.T "日志" "Logs"}}</span></a></li>
           <li class="nav-item"><a class="nav-link{{if eq .Nav "terminal"}} active{{end}}" href="/terminal">{{icon "terminal-2"}}<span class="nav-link-title">{{.T "终端" "Terminal"}}</span></a></li>
           <li class="nav-item"><a class="nav-link{{if eq .Nav "vdesk"}} active{{end}}" href="/virtual-desktop">{{icon "device-desktop"}}<span class="nav-link-title">{{.T "虚拟桌面" "Virtual desktop"}}</span></a></li>
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "webcam"}} active{{end}}" href="/webcam">{{icon "camera"}}<span class="nav-link-title">{{.T "摄像头" "Webcam"}}</span></a></li>
           <li class="nav-item"><a class="nav-link{{if eq .Nav "settings"}} active{{end}}" href="/settings">{{icon "settings"}}<span class="nav-link-title">{{.T "设置与关于" "Settings & About"}}</span></a></li>
         </ul>
         <div class="mt-auto pt-3 small text-secondary px-2">
@@ -64,6 +69,11 @@
     <header class="navbar navbar-expand-md d-print-none">
       <div class="container-xl">
         <div class="navbar-nav flex-row order-md-last align-items-center gap-2">
+          <form method="post" action="/find/sound" class="m-0">
+            <input type="hidden" name="_csrf" value="{{.CSRF}}">
+            <input type="hidden" name="back" value="{{if .Path}}{{.Path}}{{else}}/{{end}}">
+            <button class="btn btn-sm btn-outline-warning" type="submit" title="{{.T "让设备发声 8 秒，便于查找设备" "Play a locating tone on the device for 8 seconds"}}">{{icon "bell"}} <span class="d-none d-sm-inline">{{.T "查找设备" "Find device"}}</span></button>
+          </form>
           {{if .HTTPS}}<span class="badge bg-green-lt">HTTPS</span>{{else}}<span class="badge bg-orange-lt" title="{{.T "密码与 Cookie 在局域网内以明文传输" "Password and cookies travel unencrypted on the LAN"}}">{{.T "HTTP 明文" "plain HTTP"}}</span>{{end}}
           <span class="badge bg-azure-lt">{{icon "lock"}} {{if eq .Session.Kind "pair"}}{{.T "配对会话" "paired"}}{{else}}{{.Session.Kind}}{{end}}</span>
         </div>

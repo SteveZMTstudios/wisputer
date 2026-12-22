@@ -22,9 +22,10 @@ var SystemLogUnits = []string{
 	"tailscaled.service", "polkit.service",
 }
 
-// JournalArgs builds a safe journalctl argv. source is "user" or "system".
-// For user logs unit defaults to gh0st.service and may only be gh0st.service;
-// for system logs unit must be in SystemLogUnits or empty (all).
+// JournalArgs builds a safe journalctl argv. source is "user", "system", or
+// "dmesg" (handled directly by ReadLogs). For user logs unit defaults to
+// gh0st.service and may only be gh0st.service; for system logs unit must be in
+// SystemLogUnits or empty (all).
 func JournalArgs(source, unit string, lines int) ([]string, error) {
 	if lines <= 0 {
 		lines = 200
@@ -78,10 +79,15 @@ type LogBatch struct {
 
 // ReadLogs runs journalctl with a fixed allowlisted argv. System journal
 // access needs the caller to be in adm or systemd-journal; without it
-// journalctl exits non-zero and we report a clear message.
+// journalctl exits non-zero and we report a clear message. source="dmesg"
+// reads the kernel ring buffer with the fixed /usr/bin/dmesg argv (it needs
+// CAP_SYSLOG / dmesg_restrict=0; the packaged service carries CAP_SYSLOG).
 func ReadLogs(ctx context.Context, r runner.Runner, p Paths, source, unit string, lines int) LogBatch {
 	if r == nil {
 		r = runner.OS{}
+	}
+	if source == "dmesg" {
+		return ReadDmesg(ctx, r, lines)
 	}
 	if (source == "" || source == "user") && !p.IsGh0stOS() {
 		if fi, err := os.Stat(p.AppsStock); err != nil || !fi.IsDir() {
@@ -136,6 +142,50 @@ func ReadLogs(ctx context.Context, r runner.Runner, p Paths, source, unit string
 		out = append(out, sanitizeLogLine(l, 600))
 	}
 	return LogBatch{Source: source, Unit: unit, Text: strings.Join(out, "\n"), Lines: out}
+}
+
+// ReadDmesg reads the kernel ring buffer and returns the last lines. No shell
+// is involved; args are fixed.
+func ReadDmesg(ctx context.Context, r runner.Runner, lines int) LogBatch {
+	if r == nil {
+		r = runner.OS{}
+	}
+	if lines <= 0 {
+		lines = 200
+	}
+	if lines > 2000 {
+		lines = 2000
+	}
+	res := r.Run(ctx, runner.Request{Path: "/usr/bin/dmesg", Args: []string{"--color=never"}, Timeout: 5 * time.Second})
+	if res.Err != nil || (res.ExitCode != 0 && len(res.Stdout) == 0) {
+		msg := runner.Line(res.Stderr)
+		if msg == "" {
+			msg = runner.Line(res.Stdout)
+		}
+		if msg == "" && res.Err != nil {
+			msg = res.Err.Error()
+		}
+		if msg == "" {
+			msg = fmt.Sprintf("dmesg exited %d", res.ExitCode)
+		}
+		return LogBatch{Source: "dmesg", Denied: true,
+			Message: "kernel log is not readable (needs CAP_SYSLOG or dmesg_restrict=0): " + runner.Sanitize(msg, 120)}
+	}
+	text := string(res.Stdout)
+	if len(text) > 512*1024 {
+		text = text[len(text)-512*1024:]
+	}
+	rawLines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	if len(rawLines) > lines {
+		rawLines = rawLines[len(rawLines)-lines:]
+	}
+	out := make([]string, 0, len(rawLines))
+	for _, l := range rawLines {
+		if l != "" {
+			out = append(out, sanitizeLogLine(l, 600))
+		}
+	}
+	return LogBatch{Source: "dmesg", Text: strings.Join(out, "\n"), Lines: out}
 }
 
 func sanitizeLogLine(s string, max int) string {

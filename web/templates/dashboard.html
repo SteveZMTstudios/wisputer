@@ -1,5 +1,5 @@
 {{define "content"}}
-<div hx-get="/dashboard/fragment" hx-trigger="every 5s" hx-target="#dash-body" hx-swap="innerHTML">
+<div id="dash-body" hx-get="/dashboard/fragment" hx-trigger="load, every 2s" hx-target="#dash-body" hx-swap="innerHTML" hx-sync="this:replace">
 {{template "dashboard_body" .Data}}
 </div>
 {{end}}
