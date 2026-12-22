@@ -167,6 +167,12 @@ func TestDashboardPollsAndKernelLogs(t *testing.T) {
 			t.Errorf("dashboard missing %q", want)
 		}
 	}
+	rec = env.do("GET", "/", nil, func(r *http.Request) {
+		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	}, cookies...)
+	if strings.Contains(rec.Body.String(), "System updates") || strings.Contains(rec.Body.String(), "Gh0st update") {
+		t.Errorf("dashboard still exposes the Gh0st system-update channel")
+	}
 	rec = env.do("GET", "/logs?source=dmesg", nil, func(r *http.Request) {
 		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
 	}, cookies...)

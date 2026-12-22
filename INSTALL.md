@@ -14,23 +14,23 @@ wisputer 提供 Cardputer Zero 的 Web 管理面板、浏览器桌面、虚拟�
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.7.0
+.\scripts\build.ps1 -Version 0.8.0
 ```
 
 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.7.0
+bash scripts/build.sh 0.8.0
 ```
 
-产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.7.0_arm64.deb`。
+产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.8.0_arm64.deb`。
 
 ## 3 安装
 
 ```sh
-scp dist/wisputer_0.7.0_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.8.0_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.7.0_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.8.0_arm64.deb
 systemctl status wisputer
 ```
 
@@ -136,7 +136,7 @@ HTTP 8080 或自有证书：关闭 `tls.enabled`（或设置 `tls.tailscale=fals
 同一个 `.deb` 可以安装在普通 Ubuntu/Debian 服务器（不要求 Gh0st OS 或 Cardputer 硬件）：
 
 ```sh
-sudo dpkg -i wisputer_0.7.0_arm64.deb   # 架构与主机一致时
+sudo dpkg -i wisputer_0.8.0_arm64.deb   # 架构与主机一致时
 ```
 
 - `postinst` 选择 UID 1000 账户（不存在时选择第一个普通登录用户），为该用户创建 `~/.config/wisputer/config.json` 和 `~/.local/state/wisputer`。
@@ -146,12 +146,12 @@ sudo dpkg -i wisputer_0.7.0_arm64.deb   # 架构与主机一致时
 - 虚拟桌面需要安装 `sway wayvnc foot`（Debian/Ubuntu 软件源提供）；不安装不影响其余功能。
 
 
-## 0.7.0 新增
+## 0.8.0 新增
 
 - **Passkey（FIDO2/WebAuthn，非 U2F）**：登录后在“设置与关于”按当前 HTTPS 域名创建/删除 Passkey；登录页可用 Passkey 登录。RP ID 与 origin 根据请求域名动态生成，不使用账户密码或设备密码。
 - **界面框架**：侧边栏可展开/收起并记住状态；底部右侧悬浮通知中心汇总运行中的软件包任务、终端、虚拟桌面、摄像头推流、查找提示音和录制等操作。
-- **仪表盘**：卡片间距收紧；“查找设备”只在仪表盘提供，使用内嵌 `findme_alarm_4.aiff` 以 150% 输出音量播放 8 秒并恢复原音量/静音状态（`/api/find/stop` 可停止）。
-- **软件包**：移除 Gh0st 系统更新卡片，改为通用软件包管理：列出全部已安装包，支持名称/描述/版本筛选、全部/可移除/受保护过滤，每页 100 条分页。
-- **摄像头**：画面旋转 180°；右上角时间叠加可开关并写入浏览器本地 WebM 录制；提供 `/api/webcam/stream` 与 `/api/webcam/snapshot` 别名。
+- **仪表盘**：卡片间距收紧；“查找设备”只在仪表盘提供，使用内嵌的低码率 Ogg Vorbis 提示音（约 10 KB）以 150% 输出音量播放 8 秒并恢复原音量/静音状态（`/api/find/stop` 可停止）。
+- **软件包**：移除 Gh0st 系统更新卡片，改为通用软件包管理：列出全部已安装包，支持名称/描述/版本筛选、全部/可移除/受保护过滤，每页 100 条分页；支持 APT 仓库搜索安装、可更新列表逐项升级、刷新 APT 索引、查看/编辑 `/etc/apt/sources.list`、`sources.list.d` 与 `dpkg.cfg`，并显示存储可用空间进度条。
+- **摄像头**：画面旋转 180°；右上角时间叠加可开关并写入浏览器本地 WebM 录制；可设置画幅（640×480 等）与帧率（5–24 fps），显示估算延迟，并可同时打开设备麦克风（16 kHz 单声道 PCM 经浏览器重采样后与画面一起播放/录制）；提供 `/api/webcam/stream`、`/api/webcam/snapshot` 与 `/webcam/audio`。
 - **文件、日志、进程、终端**：文件菜单新增简易 UTF-8 文本编辑器（最多 2 MB、原子保存）；日志只在滚动到底部时自动刷新并固定显示最新行；进程页轮询只刷新表格区域，不重建排序菜单；终端 `^D` 退出后服务端发送退出消息并关闭会话/标签页，布局已修正。
 - **虚拟桌面**：补充 `vdesk-host` 画布容器尺寸（`72vh`），noVNC 客户端仍连接现有 HDMI/Wayland 桌面。

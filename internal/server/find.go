@@ -78,12 +78,12 @@ func (s *Server) startFindSound() (time.Duration, error) {
 	}
 	dir := filepath.Join(s.P.StateDir, "run")
 	_ = os.MkdirAll(dir, 0o700)
-	tmp, err := os.CreateTemp(dir, "find-alarm-*.aiff")
+	tmp, err := os.CreateTemp(dir, "find-alarm-*.ogg")
 	if err != nil {
 		return 0, err
 	}
 	alarmPath := tmp.Name()
-	if _, err := tmp.Write(findAlarmAIFF); err != nil {
+	if _, err := tmp.Write(findAlarmAudio); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(alarmPath)
 		return 0, err

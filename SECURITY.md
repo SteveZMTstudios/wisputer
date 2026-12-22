@@ -52,4 +52,11 @@ wisputer 是 Cardputer Zero 的系统管理面板，提供登录认证、系统/
 - **摄像头录制**：录制在浏览器本地用 Canvas/MediaRecorder 生成 WebM 下载，不经服务器存储；右上角时间叠加与录制帧在同一画布绘制。
 - **文本编辑器**：仅允许编辑主目录内已存在的普通 UTF-8 文件（符号链接拒绝，2 MB 限制），使用同目录临时文件原子替换并保留权限。
 
+
+## 0.8.0 虚拟桌面与配置补充
+
+- **虚拟桌面捕获**：优先连接现有 Gh0st OS Wayland 桌面（自动发现 `/run/user/*/wayland-*` 与 `HDMI-A-1`）。arm64 使用内嵌的修补版 wayvnc 0.9.1（ISC，见 `internal/server/vdesk_tools/README.md`）：把被桌面 shell 占用的输出电源管理失败按“已开机”处理并强制使用 `zwlr-screencopy`，避免 pixman 下 ext-image-copy-capture 返回纯灰帧；找不到时回退系统 wayvnc。服务仍只监听 127.0.0.1 随机端口，浏览器经已登录 WebSocket 访问。
+- **APT 源配置**：仅允许编辑白名单路径（`sources.list`、`sources.list.d/*.list|*.sources`、`/etc/dpkg/dpkg.cfg`），拒绝 `..`；保存需要设备用户密码并经 sudo/tee，内容上限 64 KB 且不允许 NUL。搜索词限制为 `[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}`。
+- **摄像头音频**：`/webcam/audio` 仅向已登录会话输出设备麦克风的 16 kHz 单声道 PCM；摄像头空闲/推流互斥仍由原 manager 管理，录制在浏览器本地完成。
+
 发现安全问题时，请通过私有渠道联系维护者，不要在公开 issue 中附带凭据。

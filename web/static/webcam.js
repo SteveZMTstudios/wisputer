@@ -13,10 +13,17 @@
   var tsToggle = document.getElementById("webcam-timestamp");
   var recordBtn = document.getElementById("webcam-record");
   var canvas = document.getElementById("webcam-canvas");
+  var sizeSel = document.getElementById("webcam-size");
+  var fpsSel = document.getElementById("webcam-fps");
+  var micToggle = document.getElementById("webcam-mic");
+  var latencyEl = document.getElementById("webcam-latency");
   var streaming = false;
   var recorder = null;
   var recordTimer = null;
   var chunks = [];
+  var audioCtx = null, audioDest = null, audioController = null, audioNode = null;
+  var audioFifo = new Float32Array(0), audioReadPos = 0;
+  var AUDIO_RATE = 16000;
   if (!img || root.getAttribute("data-available") !== "true") return;
   function t(name, fallback) {
     var v = root.getAttribute("data-s-" + name);
@@ -27,15 +34,103 @@
     statusEl.textContent = text;
     statusEl.className = "badge " + (tone === "ok" ? "bg-green-lt" : tone === "err" ? "bg-red-lt" : "bg-secondary-lt");
   }
+  function selectedSize() { return (sizeSel && sizeSel.value) || "640x480"; }
+  function selectedFps() { return (fpsSel && fpsSel.value) || "10"; }
+  function updateLatency() {
+    if (!latencyEl) return;
+    var t0 = performance.now();
+    fetch("/static/icons/device-desktop.svg?r=" + Date.now(), { cache: "no-store" })
+      .then(function (r) { return r.arrayBuffer(); }).then(function () {
+        var rtt = performance.now() - t0;
+        var est = Math.round(rtt / 2 + (1000 / Number(selectedFps())) * 1.5);
+        latencyEl.textContent = "Latency ≈ " + est + " ms";
+      }).catch(function () { latencyEl.textContent = "Latency n/a"; });
+  }
+  function appendPcm(bytes) {
+    // Decode little-endian s16 mono and append as float samples to the FIFO.
+    var n = Math.floor(bytes.length / 2);
+    if (!n) return;
+    var view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    var merged = new Float32Array(audioFifo.length + n);
+    merged.set(audioFifo, 0);
+    for (var i = 0; i < n; i++) merged[audioFifo.length + i] = view.getInt16(i * 2, true) / 32768;
+    if (merged.length > 32000) {
+      var drop = merged.length - 32000;
+      merged = merged.subarray(drop);
+      audioReadPos = Math.max(0, audioReadPos - drop);
+    }
+    audioFifo = merged;
+  }
+  function stopAudio() {
+    if (audioController) { try { audioController.abort(); } catch (e) {} audioController = null; }
+    if (audioNode) { try { audioNode.disconnect(); } catch (e) {} audioNode = null; }
+    if (audioDest) { try { audioDest.stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {} audioDest = null; }
+    if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
+    audioFifo = new Float32Array(0); audioReadPos = 0;
+  }
+  function startAudio() {
+    stopAudio();
+    if (!micToggle || !micToggle.checked || !(window.AudioContext || window.webkitAudioContext) || !window.fetch) return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new Ctx();
+      audioDest = audioCtx.createMediaStreamDestination();
+      // ScriptProcessor runs at the context rate (usually 44.1/48 kHz) while the
+      // device PCM is 16 kHz mono, so resample by linear interpolation here.
+      audioNode = audioCtx.createScriptProcessor(2048, 1, 1);
+      audioNode.onaudioprocess = function (ev) {
+        var out = ev.outputBuffer.getChannelData(0);
+        var step = AUDIO_RATE / (audioCtx ? audioCtx.sampleRate : 48000);
+        var end = audioReadPos + out.length * step;
+        if (audioFifo.length < end + 1) { out.fill(0); return; }
+        for (var i = 0; i < out.length; i++) {
+          var idx = audioReadPos + i * step;
+          var i0 = Math.floor(idx), frac = idx - i0;
+          var a = audioFifo[i0], b = audioFifo[i0 + 1];
+          out[i] = a + (b - a) * frac;
+        }
+        audioReadPos = end;
+        var consumed = Math.floor(audioReadPos);
+        if (consumed > 0) {
+          audioFifo = audioFifo.slice(consumed);
+          audioReadPos -= consumed;
+        }
+      };
+      audioNode.connect(audioCtx.destination);
+      audioNode.connect(audioDest);
+      audioController = new AbortController();
+      fetch("/webcam/audio?t=" + Date.now(), { credentials: "same-origin", signal: audioController.signal, cache: "no-store" }).then(function (r) {
+        if (!r.ok || !r.body) throw new Error("audio " + r.status);
+        var reader = r.body.getReader();
+        function pump() {
+          reader.read().then(function (res) {
+            if (res.done) return;
+            appendPcm(res.value);
+            pump();
+          }).catch(function () {});
+        }
+        pump();
+      }).catch(function () {});
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
+    } catch (e) { stopAudio(); }
+  }
   function start() {
     streaming = true;
+    stopAudio();
     setStatus(t("connecting", "Opening…"), "");
-    img.src = "/webcam/stream?t=" + Date.now();
+    updateLatency();
+    img.src = "/webcam/stream?size=" + encodeURIComponent(selectedSize()) + "&fps=" + encodeURIComponent(selectedFps()) + "&t=" + Date.now();
+    startAudio();
   }
   function stop() {
     streaming = false;
     img.removeAttribute("src");
+    stopAudio();
+    if (recorder && recorder.state !== "inactive") stopRecording();
     setStatus(t("idle", "Stopped"), "");
+  }
+  if (document.addEventListener) {
+    document.addEventListener("click", function () { if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(function () {}); });
   }
   img.addEventListener("load", function () {
     if (img.naturalWidth > 0) setStatus(t("streaming", "Live"), "ok");
@@ -85,7 +180,10 @@
       setStatus("Recording requires a live stream and browser MediaRecorder support.", "err");
       return;
     }
-    var stream = canvas.captureStream(10);
+    var stream = canvas.captureStream(Number(selectedFps()) || 10);
+    if (audioDest) {
+      try { audioDest.stream.getAudioTracks().forEach(function (tr) { stream.addTrack(tr); }); } catch (e) {}
+    }
     chunks = [];
     try {
       recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp8") ? "video/webm;codecs=vp8" : "video/webm" });
@@ -133,5 +231,8 @@
     if (!document.fullscreenElement && stage.requestFullscreen) stage.requestFullscreen().catch(function () {});
     else if (document.exitFullscreen) document.exitFullscreen().catch(function () {});
   });
+  window.addEventListener("wisputer:leave", function () {
+    try { stop(); } catch (e) {}
+  }, { once: true });
   start();
 })();

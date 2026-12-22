@@ -73,5 +73,9 @@
       }
     });
   }
+  window.addEventListener("wisputer:leave", function () {
+    if (rfb) { try { rfb.disconnect(); } catch (e) {} }
+    rfb = null;
+  }, { once: true });
   connect();
 })();

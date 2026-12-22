@@ -65,6 +65,25 @@ html, body { height: 100%; }
 }
 #dash-body .row-cards { --tblr-gutter-y: .5rem; }
 
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; animation-timing-function: ease; }
+
+/* Navigation progress bar and page transition */
+.page-progress {
+  position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 2000;
+  background: linear-gradient(90deg, #206bc4, #5c7cfa, #20c997);
+  opacity: 0; pointer-events: none; transition: opacity .12s ease;
+}
+.page-progress.on {
+  opacity: 1; width: 88%;
+  transition: width 4s cubic-bezier(.1,.7,.3,1), opacity .12s ease;
+}
+body.nav-busy .page-body { pointer-events: none; }
+body.nav-busy .page-body .container-xl { opacity: .62; transition: opacity .14s ease; }
+.page-body.nav-leaving { opacity: .5; transform: translateY(-2px); transition: opacity 120ms ease, transform 120ms ease; }
+.page-body .container-xl { animation: page-in .24s var(--ease-out, cubic-bezier(.22,1,.36,1)); }
+@keyframes page-in { from { opacity: .55; transform: translateY(4px) scale(.995); } to { opacity: 1; transform: none; } }
+
 /* Virtual desktop */
 .vdesk-host {
   position: relative; width: 100%; height: min(72vh, 900px); min-height: 320px;

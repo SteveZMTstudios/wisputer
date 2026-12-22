@@ -33,7 +33,7 @@
     </div>
   </div>
 </form>
-<div id="log-body" hx-get="/logs/fragment?source={{.Source}}&unit={{.Unit}}&lines={{.Lines}}" hx-trigger="every 4s" hx-target="#log-body" hx-swap="innerHTML">
+<div id="log-body" data-log-url="/logs/fragment?source={{.Source}}&unit={{.Unit}}&lines={{.Lines}}">
 {{template "logs_body" .}}
 </div>
 {{end}}{{end}}

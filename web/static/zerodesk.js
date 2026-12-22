@@ -6,6 +6,7 @@
   var root = document.getElementById("zd");
   if (!root) return;
   document.body.classList.add("zd-mode");
+  window.addEventListener("wisputer:leave", function () { document.body.classList.remove("zd-mode"); }, { once: true });
   var t = function (name, fallback) {
     var v = root.getAttribute("data-t-" + name);
     return v === null ? fallback : v;
@@ -26,9 +27,38 @@
   var windows = {};
   var dockItems = Array.prototype.slice.call(dock.querySelectorAll(".zd-dock-item[data-url]"));
 
+  // macOS 26 / ZeroDesk liquid-glass app icon tile (full-bleed art clipped to
+  // the fitted continuous-corner shapes, with a specular rim and soft shadow).
+  var iconSeq = 0;
+  function iconSvg(art) {
+    var mode = root.classList.contains("zd-dark") ? "dark" : "light";
+    var id = "zdic" + (++iconSeq);
+    return '<svg class="zd-app-icon" viewBox="0 0 100 100" width="100%" height="100%" role="img" aria-hidden="true">' +
+      '<defs><clipPath id="' + id + '"><path d="' + (document.querySelector("#zd-icon-tile path") || {}).getAttribute("d") + '"/></clipPath></defs>' +
+      '<image href="/static/zd-icons/' + art + '-' + mode + '.webp" x="9.88" y="9.88" width="80.24" height="80.24" preserveAspectRatio="xMidYMid slice" clip-path="url(#' + id + ')"/>' +
+      '<use href="#zd-icon-rim-path" fill="none" stroke="url(#zd-icon-rim)" stroke-width="1.1"/>' +
+      '</svg>';
+  }
+  function paintIcons() {
+    dock.querySelectorAll(".zd-dock-item[data-icon]").forEach(function (it) {
+      var slot = it.querySelector(".zd-dock-icon");
+      if (slot) slot.innerHTML = iconSvg(it.getAttribute("data-icon"));
+    });
+  }
+
   // Match macOS/ZeroDesk appearance from the system preference.
   var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  function applyScheme() { root.classList.toggle("zd-dark", !!(darkQuery && darkQuery.matches)); }
+  function applyScheme() {
+    root.classList.toggle("zd-dark", !!(darkQuery && darkQuery.matches));
+    paintIcons();
+    if (typeof apps !== "undefined" && apps && apps.length) {
+      apps.forEach(function (a) {
+        var slot = dock.querySelector('.zd-dock-item[data-app="' + a.id + '"] .zd-dock-icon');
+        if (slot) a.icon = slot.innerHTML;
+      });
+      if (lpGrid) renderLaunchpad();
+    }
+  }
   applyScheme();
   if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", applyScheme);
 
@@ -36,10 +66,22 @@
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
   function tickClock() {
     var d = new Date();
-    clockEl.textContent = pad(d.getHours()) + ":" + pad(d.getMinutes());
+    var lang = root.getAttribute("data-lang") || "en";
+    var weekday, date;
+    if (lang === "zh") {
+      weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][d.getDay()];
+      date = (d.getMonth() + 1) + "月" + d.getDate() + "日 " + weekday;
+    } else {
+      date = d.toLocaleDateString(lang === "ja" ? "ja-JP" : "en-US", { weekday: "short", month: "short", day: "numeric" });
+    }
+    if (!clockEl) return;
+    clockEl.textContent = "";
+    var ds = document.createElement("span"); ds.className = "zd-clock-date"; ds.textContent = date;
+    clockEl.appendChild(ds);
+    clockEl.appendChild(document.createTextNode(pad(d.getHours()) + ":" + pad(d.getMinutes())));
   }
   tickClock();
-  setInterval(tickClock, 15000);
+  setInterval(tickClock, 1000);
 
   fetch("/api/system", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (res) {
     var d = res && res.data; if (!d || !d.overview) return;

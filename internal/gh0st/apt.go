@@ -192,6 +192,29 @@ func (s Sudoer) AptRemoveArgv(name string) []string {
 	}
 }
 
+// aptCommonArgs are shared apt-get options for noninteractive package jobs.
+func (s Sudoer) aptCommonArgs() []string {
+	return []string{
+		"env", "DEBIAN_FRONTEND=noninteractive", "LC_ALL=C", s.aptGet(),
+		"-y", "--no-remove",
+		"-o", "Dpkg::Options::=--force-confdef",
+		"-o", "Dpkg::Options::=--force-confold",
+		"-o", "Dpkg::Use-Pty=0",
+	}
+}
+
+func (s Sudoer) AptInstallNameArgv(name string) []string {
+	return append(s.aptCommonArgs(), "install", name)
+}
+
+func (s Sudoer) AptUpgradeArgv(name string) []string {
+	return append(s.aptCommonArgs(), "install", "--only-upgrade", name)
+}
+
+func (s Sudoer) AptUpdateArgv() []string {
+	return append(s.aptCommonArgs(), "update")
+}
+
 // SimulateInstall runs `apt-get -s install --no-remove <deb>` unprivileged and
 // parses the reported plan. apt writes both the plan and warnings to stdout.
 func (s Sudoer) SimulateInstall(ctx context.Context, debPath string) (AptPlan, error) {

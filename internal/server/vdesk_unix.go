@@ -4,6 +4,7 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -75,13 +77,103 @@ func detectWaylandDesktop(ctx context.Context, runtime string) (display, output 
 	return "", ""
 }
 
-func startWayvnc(env []string, cfgPath string, port int, output string) (*exec.Cmd, chan struct{}, error) {
+func prepareBundledWayvnc(p gh0st.Paths) string {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "arm64" || len(bundledWayvnc) == 0 {
+		return ""
+	}
+	// The state dir may be on a noexec filesystem; fall back to /tmp in that
+	// case only if execution from the state dir is refused.
+	dirs := []string{filepath.Join(p.StateDir, "tools")}
+	if p.StateDir != "" {
+		dirs = append(dirs, filepath.Join(os.TempDir(), fmt.Sprintf("wisputer-tools-%d", os.Getuid())))
+	}
+	for _, dir := range dirs {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			continue
+		}
+		path := filepath.Join(dir, "wayvnc-0.9.1-wisputer")
+		if b, err := os.ReadFile(path); err == nil && bytes.Equal(b, bundledWayvnc) {
+			return path
+		}
+		tmp, err := os.CreateTemp(dir, "wayvnc-*")
+		if err != nil {
+			continue
+		}
+		name := tmp.Name()
+		_, werr := tmp.Write(bundledWayvnc)
+		cerr := tmp.Close()
+		if werr != nil || cerr != nil {
+			_ = os.Remove(name)
+			continue
+		}
+		_ = os.Chmod(name, 0o700)
+		if err := os.Rename(name, path); err != nil {
+			_ = os.Remove(name)
+			_ = os.Remove(path)
+			if err2 := os.WriteFile(path, bundledWayvnc, 0o700); err2 != nil {
+				continue
+			}
+		}
+		return path
+	}
+	return ""
+}
+
+func wayvncCandidates(p gh0st.Paths) []string {
+	var out []string
+	if b := prepareBundledWayvnc(p); b != "" {
+		out = append(out, b)
+	}
+	if sys, err := exec.LookPath("wayvnc"); err == nil {
+		dup := false
+		for _, b := range out {
+			if b == sys {
+				dup = true
+			}
+		}
+		if !dup {
+			out = append(out, sys)
+		}
+	}
+	return out
+}
+
+// waylandRuntimeCandidates lists XDG runtime directories that may host the
+// device user's Wayland desktop session.
+func waylandRuntimeCandidates() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(dir string) {
+		if dir == "" || seen[dir] {
+			return
+		}
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			return
+		}
+		seen[dir] = true
+		out = append(out, dir)
+	}
+	add(os.Getenv("XDG_RUNTIME_DIR"))
+	if uid := os.Getuid(); uid > 0 {
+		add(fmt.Sprintf("/run/user/%d", uid))
+	}
+	if ents, err := os.ReadDir("/run/user"); err == nil {
+		for _, e := range ents {
+			if e.IsDir() {
+				add(filepath.Join("/run/user", e.Name()))
+			}
+		}
+	}
+	return out
+}
+
+func startWayvnc(bin string, env []string, cfgPath string, port int, output string) (*exec.Cmd, chan struct{}, error) {
 	args := []string{"-C", cfgPath}
 	if output != "" {
 		args = append(args, "-o", output)
 	}
 	args = append(args, "127.0.0.1", strconv.Itoa(port))
-	cmd := exec.Command("wayvnc", args...)
+	cmd := exec.Command(bin, args...)
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
@@ -157,19 +249,29 @@ func startVirtualDesktop(ctx context.Context, p gh0st.Paths) (int, func(), error
 		return 0, nil, err
 	}
 
-	// 1. An existing Wayland desktop (e.g. HDMI sway) is used directly so the
-	// browser sees exactly the same windows as the HDMI screen.
-	if runtime := os.Getenv("XDG_RUNTIME_DIR"); runtime != "" {
-		if display, output := detectWaylandDesktop(ctx, runtime); display != "" {
-			env := append(os.Environ(), "XDG_RUNTIME_DIR="+runtime, "WAYLAND_DISPLAY="+display)
-			cmd, done, err := startWayvnc(env, wayvncCfg, port, output)
-			if err == nil {
-				if err := waitPort(port, done, 8*time.Second); err == nil {
-					return port, func() { stopGroup(cmd, done) }, nil
-				}
-				stopGroup(cmd, done)
-			}
+	// 1. An existing Wayland desktop (e.g. Gh0st OS HDMI sway) is used directly
+	// so the browser sees exactly the same screen as the HDMI output.
+	runtimes := waylandRuntimeCandidates()
+	for _, runtime := range runtimes {
+		display, output := detectWaylandDesktop(ctx, runtime)
+		if display == "" {
+			continue
 		}
+		env := append(os.Environ(), "XDG_RUNTIME_DIR="+runtime, "WAYLAND_DISPLAY="+display)
+		for _, bin := range wayvncCandidates(p) {
+			cmd, done, err := startWayvnc(bin, env, wayvncCfg, port, output)
+			if err != nil {
+				continue
+			}
+			if err := waitPort(port, done, 8*time.Second); err == nil {
+				return port, func() { stopGroup(cmd, done) }, nil
+			}
+			stopGroup(cmd, done)
+		}
+	}
+	bins := wayvncCandidates(p)
+	if len(bins) == 0 {
+		return 0, nil, errors.New("wayvnc is not installed")
 	}
 
 	// 2. Start our own sway. HDMI/DRM is tried first, then headless.
@@ -260,15 +362,22 @@ func startVirtualDesktop(ctx context.Context, p gh0st.Paths) (int, func(), error
 	stopAll := func() { stopGroup(sway, swayDone) }
 
 	venv := cleanEnv("WAYLAND_DISPLAY=" + display)
-	wayvnc, vdone, err := startWayvnc(venv, wayvncCfg, port, "")
-	if err != nil {
-		stopAll()
-		return 0, nil, err
+	var wayvnc *exec.Cmd
+	var vdone chan struct{}
+	for _, bin := range bins {
+		c, d, err := startWayvnc(bin, venv, wayvncCfg, port, "")
+		if err != nil {
+			continue
+		}
+		if err := waitPort(port, d, 8*time.Second); err == nil {
+			wayvnc, vdone = c, d
+			break
+		}
+		stopGroup(c, d)
 	}
-	if err := waitPort(port, vdone, 8*time.Second); err != nil {
-		stopGroup(wayvnc, vdone)
+	if wayvnc == nil {
 		stopAll()
-		return 0, nil, err
+		return 0, nil, errors.New("wayvnc failed to listen")
 	}
 	stop := func() {
 		stopGroup(wayvnc, vdone)

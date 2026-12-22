@@ -58,6 +58,9 @@ type Server struct {
 	cam        webcamManager
 	findMu     sync.Mutex
 	find       *findSoundState
+	aptMu      sync.Mutex
+	aptCache   []aptUpgradeRow
+	aptCacheAt time.Time
 	termActive atomic.Int32
 
 	allowed []*net.IPNet
@@ -209,6 +212,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /packages/upload", s.requireAuth(s.requireCSRF(s.handleUpload)))
 	mux.HandleFunc("POST /packages/install", s.requireAuth(s.requireCSRF(s.handleInstallUpload)))
 	mux.HandleFunc("POST /packages/remove", s.requireAuth(s.requireCSRF(s.handleRemovePackage)))
+	mux.HandleFunc("POST /packages/install-name", s.requireAuth(s.requireCSRF(s.handlePackageInstallName)))
+	mux.HandleFunc("POST /packages/apt-update", s.requireAuth(s.requireCSRF(s.handlePackageAptUpdate)))
+	mux.HandleFunc("POST /packages/source-save", s.requireAuth(s.requireCSRF(s.handlePackageSourceSave)))
 	mux.HandleFunc("POST /packages/uploads/{id}/discard", s.requireAuth(s.requireCSRF(s.handleDiscardUpload)))
 	mux.HandleFunc("POST /system/update/action", s.requireAuth(s.requireCSRF(s.handleUpdateActionForm)))
 
@@ -233,6 +239,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /webcam/snapshot", s.requireAuth(s.handleWebcamSnapshot))
 	mux.HandleFunc("GET /api/webcam/stream", s.requireAuth(s.handleWebcamStream))
 	mux.HandleFunc("GET /api/webcam/snapshot", s.requireAuth(s.handleWebcamSnapshot))
+	mux.HandleFunc("GET /webcam/audio", s.requireAuth(s.handleWebcamAudio))
+	mux.HandleFunc("GET /api/webcam/audio", s.requireAuth(s.handleWebcamAudio))
 	mux.HandleFunc("GET /files", s.requireAuth(s.handleFiles))
 	mux.HandleFunc("GET /files/download", s.requireAuth(s.handleFileDownload))
 	mux.HandleFunc("POST /files/mkdir", s.requireAuth(s.requireCSRF(s.handleFilesMkdir)))

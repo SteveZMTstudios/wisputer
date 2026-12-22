@@ -446,10 +446,12 @@ func (s *Server) removePackage(r *http.Request, tr i18n.Translator, name, passwo
 		return nil, e
 	}
 	s.PrivLim.Success(limKey)
+	s.invalidateAptCache()
 	sudoPath, args := s.Sudoer.SudoArgv(s.Sudoer.AptRemoveArgv(name))
 	stdin := s.Sudoer.PasswordStdin([]byte(password))
 	job, err := s.Jobs.StartPackageJob("remove", tr.Tf("移除软件包 %s", "Remove package %s", name), "/", append([]string{sudoPath}, args...), stdin, func() {
 		s.Sudoer.Clear(context.Background())
+		s.invalidateAptCache()
 	})
 	for i := range stdin {
 		stdin[i] = 0
@@ -493,12 +495,14 @@ func (s *Server) installUpload(r *http.Request, tr i18n.Translator, uploadID, ex
 		return nil, e
 	}
 	s.PrivLim.Success(limKey)
+	s.invalidateAptCache()
 	sudoPath, args := s.Sudoer.SudoArgv(s.Sudoer.AptInstallArgv(up.Path))
 	stdin := s.Sudoer.PasswordStdin([]byte(password))
 	job, err := s.Jobs.StartPackageJob("install",
 		tr.Tf("安装 %s %s", "Install %s %s", up.Control.Package, up.Control.Version), "/",
 		append([]string{sudoPath}, args...), stdin, func() {
 			s.Sudoer.Clear(context.Background())
+			s.invalidateAptCache()
 			s.Uploads.Discard(uploadID)
 		})
 	for i := range stdin {

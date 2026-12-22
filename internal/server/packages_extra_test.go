@@ -1,0 +1,126 @@
+package server
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"wisputer/internal/runner"
+)
+
+func TestParseUpgradable(t *testing.T) {
+	out := "Reading package lists...\n" +
+		"Inst zerodesk [0.9.0] (0.10.1 Debian:13/stable [arm64])\n" +
+		"Inst curl [8.0.1] (8.1.0 Debian:13/stable [arm64])\n" +
+		"Conf zerodesk (0.10.1 Debian:13/stable [arm64])\n" +
+		"Inst zerodesk [0.9.0] (0.10.1 Debian:13/stable [arm64])\n"
+	rows := parseUpgradable(out)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v, want 2", rows)
+	}
+	if rows[0].Name != "zerodesk" || rows[0].From != "0.9.0" || rows[0].To != "0.10.1" {
+		t.Errorf("row0 = %+v", rows[0])
+	}
+	if rows[1].Name != "curl" || rows[1].To != "8.1.0" {
+		t.Errorf("row1 = %+v", rows[1])
+	}
+	listRows := parseUpgradableList("Listing...\nzerodesk/trixie-updates 0.10.1 arm64 [upgradable from: 0.9.0]\n")
+	if len(listRows) != 1 || listRows[0].Name != "zerodesk" || listRows[0].From != "0.9.0" || listRows[0].To != "0.10.1" {
+		t.Errorf("apt list rows = %+v", listRows)
+	}
+}
+
+func TestValidSourceName(t *testing.T) {
+	for _, ok := range []string{"debian.list", "gh0st.sources", "a-b_c.1.list"} {
+		if !validSourceName(ok) {
+			t.Errorf("%q should be allowed", ok)
+		}
+	}
+	for _, bad := range []string{"../passwd.list", "x.list.bak", ".hidden.list", "a/b.list", "", "a..b.list"} {
+		if validSourceName(bad) {
+			t.Errorf("%q should be rejected", bad)
+		}
+	}
+}
+
+func TestCameraQueryAndQuality(t *testing.T) {
+	r := httptest.NewRequest("GET", "/webcam/stream?size=800x600&fps=15", nil)
+	w, h, fps := parseCameraQuery(r)
+	if w != 800 || h != 600 || fps != 15 {
+		t.Fatalf("query = %dx%d@%d", w, h, fps)
+	}
+	// Out-of-range and odd sizes are rejected back to the defaults.
+	r = httptest.NewRequest("GET", "/webcam/stream?size=9999x121&fps=99", nil)
+	w, h, fps = parseCameraQuery(r)
+	if w != 640 || h != 480 || fps != 10 {
+		t.Fatalf("bad query = %dx%d@%d", w, h, fps)
+	}
+	rpicam := withCameraQuality([]string{"-n", "--width", "640", "--height", "480", "--framerate", "10", "-o", "-"}, 800, 600, 15)
+	joined := strings.Join(rpicam, " ")
+	if !strings.Contains(joined, "--width 800 --height 600 --framerate 15") {
+		t.Errorf("rpicam args = %s", joined)
+	}
+	ffmpeg := withCameraQuality([]string{"-f", "v4l2", "-video_size", "640x480", "-framerate", "10", "-i", "/dev/video0"}, 320, 240, 5)
+	joined = strings.Join(ffmpeg, " ")
+	if !strings.Contains(joined, "-video_size 320x240 -framerate 5") {
+		t.Errorf("ffmpeg args = %s", joined)
+	}
+}
+
+func TestPackagesAptManagementPage(t *testing.T) {
+	env := newTestEnv(t)
+	env.assist()
+	cookies, _ := env.login(testPassword)
+
+	srcDir := filepath.Join(env.root, "etc/apt/sources.list.d")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srcTxt := filepath.Join(env.root, "etc/apt/sources.list")
+	if err := os.WriteFile(srcTxt, []byte("deb https://deb.debian.org/debian trixie main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "gh0st.list"), []byte("deb https://example.invalid/gh0st stable main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	env.srv.P.SourcesTxt = srcTxt
+	env.srv.P.SourcesDir = srcDir
+
+	env.run.fn = func(req runner.Request) runner.Result {
+		base := filepath.Base(req.Path)
+		joined := strings.Join(req.Args, " ")
+		switch {
+		case base == "apt-cache" && strings.Contains(joined, "search"):
+			return runner.Result{ExitCode: 0, Stdout: []byte("my-app - My test app\n")}
+		case base == "apt" && strings.Contains(joined, "--upgradable"):
+			return runner.Result{ExitCode: 0, Stdout: []byte("Listing...\nzerodesk/trixie-updates 0.10.1 arm64 [upgradable from: 0.9.0]\n")}
+		case base == "sudo":
+			return runner.Result{ExitCode: 0}
+		}
+		return runner.Result{ExitCode: 0}
+	}
+
+	rec := env.do("GET", "/packages?q=my-app", nil, func(r *http.Request) {
+		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	}, cookies...)
+	if rec.Code != 200 {
+		t.Fatalf("GET /packages = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		"Storage space", "progress-bar", "Refresh package index (apt-get update)",
+		"Upgradable packages (1)", "zerodesk", "0.9.0", "0.10.1", "Upgrade",
+		"Installable package search: my-app", "My test app", "Install",
+		"APT / dpkg configuration", "sources.list", "gh0st.list", "Save configuration",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("packages page missing %q", want)
+		}
+	}
+	if !strings.Contains(body, "deb https://example.invalid/gh0st stable main") {
+		t.Errorf("source file content not rendered")
+	}
+}

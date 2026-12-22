@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +72,25 @@ func (m *webcamManager) begin() bool {
 	return true
 }
 
+// beginWait acquires the camera, waiting briefly for a just-aborted MJPEG
+// request to release it (browsers commonly stop then immediately restart).
+func (m *webcamManager) beginWait(ctx context.Context, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if m.begin() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
 func (m *webcamManager) end() {
 	m.mu.Lock()
 	m.busy = false
@@ -109,13 +129,49 @@ func (s *Server) handleWebcamSnapshot(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(stdout.Bytes())
 }
 
+func withCameraQuality(args []string, width, height, fps int) []string {
+	out := append([]string(nil), args...)
+	ws, hs := fmt.Sprintf("%dx%d", width, height), fmt.Sprint(height)
+	for i := 0; i < len(out)-1; i++ {
+		switch out[i] {
+		case "--width":
+			out[i+1] = fmt.Sprint(width)
+		case "--height":
+			out[i+1] = hs
+		case "--framerate", "-framerate":
+			out[i+1] = fmt.Sprint(fps)
+		case "-video_size":
+			out[i+1] = ws
+		}
+	}
+	return out
+}
+
+func parseCameraQuery(r *http.Request) (width, height, fps int) {
+	width, height, fps = 640, 480, 10
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("size"))), "x")
+	if len(parts) == 2 {
+		w, e1 := strconv.Atoi(parts[0])
+		h, e2 := strconv.Atoi(parts[1])
+		if e1 == nil && e2 == nil && w >= 160 && w <= 1280 && h >= 120 && h <= 960 && w%2 == 0 && h%2 == 0 {
+			width, height = w, h
+		}
+	}
+	if n, err := strconv.Atoi(r.URL.Query().Get("fps")); err == nil && n >= 1 && n <= 30 {
+		fps = n
+	}
+	return
+}
+
 func (s *Server) handleWebcamStream(w http.ResponseWriter, r *http.Request) {
 	_, _, stream, streamArgs, _, ok := cameraBackend()
 	if !ok {
 		http.Error(w, "no camera available", http.StatusServiceUnavailable)
 		return
 	}
-	if !s.cam.begin() {
+	width, height, fps := parseCameraQuery(r)
+	streamArgs = withCameraQuality(streamArgs, width, height, fps)
+	if !s.cam.beginWait(r.Context(), 4*time.Second) {
 		http.Error(w, "camera is already in use", http.StatusConflict)
 		return
 	}
@@ -185,6 +241,41 @@ func (s *Server) handleWebcamStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// handleWebcamAudio streams raw mono s16le 16 kHz PCM from the device
+// microphone (PulseAudio/PipeWire via parecord) for the live webcam page.
+func (s *Server) handleWebcamAudio(w http.ResponseWriter, r *http.Request) {
+	path, err := exec.LookPath("parecord")
+	if err != nil {
+		if p, e := exec.LookPath("pw-record"); e == nil {
+			path = p
+		} else {
+			http.Error(w, "no audio recorder available", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	args := []string{"--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=80"}
+	if strings.HasSuffix(path, "pw-record") {
+		args = []string{"--format=s16", "--rate=16000", "--channels=1", "--latency=80ms"}
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Env = os.Environ()
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		http.Error(w, "audio pipe failed", http.StatusInternalServerError)
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		http.Error(w, "audio recorder failed to start", http.StatusServiceUnavailable)
+		return
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = io.Copy(w, stdout)
 }
 
 // jpegStream extracts concatenated JPEG frames from a raw MJPEG byte stream.

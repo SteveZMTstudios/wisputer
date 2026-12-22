@@ -25,9 +25,26 @@
         <input class="form-check-input" type="checkbox" id="webcam-timestamp" checked>
         <label class="form-check-label small" for="webcam-timestamp">{{.T "右上角显示当前时间（录制也包含）" "Show current time at top-right (also recorded)"}}</label>
       </div>
+      <div class="form-check m-0">
+        <input class="form-check-input" type="checkbox" id="webcam-mic" checked>
+        <label class="form-check-label small" for="webcam-mic">{{.T "同时播放设备麦克风" "Play device microphone audio"}}</label>
+      </div>
+      <label class="small text-secondary m-0">{{.T "画幅" "Size"}}
+        <select id="webcam-size" class="form-select form-select-sm d-inline-block w-auto ms-1">
+          <option value="640x480" selected>640×480</option>
+          <option value="800x600">800×600</option>
+          <option value="1280x720">1280×720</option>
+          <option value="320x240">320×240</option>
+        </select>
+      </label>
+      <label class="small text-secondary m-0">{{.T "帧率" "FPS"}}
+        <select id="webcam-fps" class="form-select form-select-sm d-inline-block w-auto ms-1">
+          <option value="5">5</option><option value="10" selected>10</option><option value="15">15</option><option value="20">20</option><option value="24">24</option>
+        </select>
+      </label>
       <button type="button" class="btn btn-sm btn-outline-secondary" id="webcam-record">{{icon "activity"}} <span>{{.T "开始录制" "Start recording"}}</span></button>
-      <span class="small text-secondary">{{.T "推流接口：/webcam/stream（或 /api/webcam/stream）；快照：/webcam/snapshot（或 /api/webcam/snapshot）" "Stream endpoints: /webcam/stream (or /api/webcam/stream); snapshot: /webcam/snapshot (or /api/webcam/snapshot)"}}</span>
     </div>
+    <div class="small text-secondary mt-1">{{.T "推流接口：/webcam/stream?size=640x480&fps=10（或 /api/webcam/stream）；麦克风：/webcam/audio；快照：/webcam/snapshot" "Stream: /webcam/stream?size=640x480&fps=10 (or /api/webcam/stream); audio: /webcam/audio; snapshot: /webcam/snapshot"}}</div>
     <div class="btn-list mt-3">
       <button type="button" class="btn btn-primary" id="webcam-start">{{icon "player-play"}} {{.T "开始直播" "Start live view"}}</button>
       <button type="button" class="btn btn-outline-secondary" id="webcam-stop">{{icon "player-stop"}} {{.T "停止" "Stop"}}</button>
@@ -36,7 +53,8 @@
     </div>
     <div class="mt-2 d-flex align-items-center gap-2">
       <span id="webcam-status" class="badge bg-secondary-lt">{{.T "未开始" "Stopped"}}</span>
-      <span class="small text-secondary">{{.T "画面只在本机内嵌播放，需保持登录状态；同一时间只有一个摄像头查看者。录制在浏览器本地保存为 WebM。" "The stream is served locally to this signed-in panel; only one viewer can use the camera at a time. Recording is saved locally in the browser as WebM."}}</span>
+      <span id="webcam-latency" class="badge bg-azure-lt">—</span>
+      <span class="small text-secondary">{{.T "画面只在本机内嵌播放，需保持登录状态；同一时间只有一个摄像头查看者。录制在浏览器本地保存为 WebM（包含麦克风与时间叠加）。" "The stream is served locally to this signed-in panel; only one viewer can use the camera at a time. Recording is saved locally in the browser as WebM (with microphone and timestamp overlay)."}}</span>
     </div>
     <canvas id="webcam-canvas" class="webcam-canvas" hidden></canvas>
     {{else}}

@@ -50,10 +50,11 @@ body.zd-mode > .page > .page-wrapper { margin-left: 0 !important; }
 	--zd-wallpaper: #1c1c1e;
 }
 #zd *, #zd *::before, #zd *::after { box-sizing: border-box; }
-#zd button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; appearance: none; -webkit-tap-highlight-color: transparent; }
-#zd a { color: inherit; text-decoration: none; }
-#zd input { font: inherit; color: inherit; }
-#zd svg { display: block; }
+/* Zero-specificity element resets so the component classes below win. */
+:where(#zd) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; appearance: none; -webkit-tap-highlight-color: transparent; }
+:where(#zd) a { color: inherit; text-decoration: none; }
+:where(#zd) input { font: inherit; color: inherit; }
+:where(#zd) svg { display: block; }
 
 .zd-wallpaper {
 	position: absolute; inset: 0; background: var(--zd-wallpaper) center/cover no-repeat;
@@ -91,7 +92,9 @@ body.zd-mode > .page > .page-wrapper { margin-left: 0 !important; }
 .zd-lang { display: inline-flex; height: 20px; margin-right: 4px; padding: 2px; border-radius: 10px; background: hsla(var(--system-color-light-contrast-hsl), 0.1); font-size: 11px; font-weight: 600; }
 .zd-lang a { min-width: 26px; padding: 0 6px; line-height: 16px; text-align: center; border-radius: 8px; opacity: 0.55; }
 .zd-lang a.on { opacity: 1; background: var(--zd-control-bg); box-shadow: var(--zd-control-shadow); }
-.zd-clock { padding: 0 10px 0 6px; font-variant-numeric: tabular-nums; }
+.zd-clock { padding: 0 10px 0 6px; font-variant-numeric: tabular-nums; white-space: pre; }
+.zd-clock-date { margin-right: 0.55em; }
+@media (max-width: 520px) { .zd-clock-date { display: none; } }
 
 /* --- windows (adapted from Desktop/Window) --------------------------------- */
 .zd-main { position: absolute; top: 28px; left: 0; right: 0; bottom: 0; }
@@ -146,27 +149,33 @@ body.zd-mode > .page > .page-wrapper { margin-left: 0 !important; }
 .zd-resize.ne { top: -5px; right: -5px; cursor: nesw-resize; }
 .zd-resize.sw { bottom: -5px; left: -5px; cursor: nesw-resize; }
 
-/* --- Dock (adapted from Dock/DockItem) ------------------------------------- */
-.zd-dock-container { position: absolute; left: 0; bottom: 0; width: 100%; padding: 6px 6px 8px; display: flex; justify-content: center; z-index: 92; pointer-events: none; }
+/* --- Dock (ZeroDesk Dock/DockItem) ------------------------------------------ */
+.zd-dock-container { position: absolute; left: 0; bottom: 0; width: 100%; height: 80px; padding: 6px 6px 8px; display: flex; justify-content: center; z-index: 92; pointer-events: none; }
 .zd-dock {
-	pointer-events: auto; position: relative; display: flex; align-items: flex-end; gap: 4px; height: 62px; padding: 0 6px 4px; border-radius: 20px;
+	pointer-events: auto; position: relative; display: flex; align-items: flex-end; gap: 4px; height: 100%; padding: 0 6px 4px; border-radius: 20px;
 	background: hsla(var(--system-color-light-hsl), 0.38); box-shadow: inset 0 0 0 0.5px var(--zd-glass-border), 0 0 0 0.5px hsla(0, 0%, 0%, 0.14), 0 10px 30px hsla(0, 0%, 0%, 0.18);
 	backdrop-filter: blur(30px) saturate(1.8);
 }
 #zd.zd-dark .zd-dock { background: hsla(var(--system-color-light-hsl), 0.52); }
-.zd-dock-item { position: relative; width: 50px; height: 58px; margin-bottom: 0; flex-direction: column; justify-content: flex-end; transition: transform 180ms var(--zd-spring), width 180ms var(--zd-spring); transform-origin: 50% 100%; }
-.zd-dock-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 11px; color: var(--zd-text); background: hsla(0, 0%, 100%, 0.7); box-shadow: 0 1px 4px hsla(0, 0%, 0%, 0.16), inset 0 0 0 0.5px hsla(0, 0%, 100%, 0.9); transition: transform 220ms var(--zd-spring); }
-.zd-dock-icon svg { width: 25px; height: 25px; }
-#zd.zd-dark .zd-dock-icon { background: hsla(0, 0%, 100%, 0.14); box-shadow: 0 1px 4px hsla(0, 0%, 0%, 0.4), inset 0 0 0 0.5px hsla(0, 0%, 100%, 0.16); }
+.zd-dock-item { position: relative; width: 50px; height: 66px; flex: 0 0 auto; flex-direction: column; justify-content: flex-end; transition: transform 180ms var(--zd-spring); transform-origin: 50% 100%; }
+.zd-dock-item::before {
+	content: attr(data-title); position: absolute; left: 50%; bottom: calc(100% + 4px); z-index: 3;
+	transform: translate(-50%, 4px); padding: 4px 10px; border-radius: 7px; white-space: nowrap;
+	font-size: 13px; font-weight: 500; color: var(--zd-text); background: var(--zd-glass);
+	box-shadow: inset 0 0 0 0.5px var(--zd-glass-border), 0 0 0 0.5px hsla(0, 0%, 0%, 0.12), 0 4px 14px hsla(0, 0%, 0%, 0.18);
+	backdrop-filter: blur(30px) saturate(1.8); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 120ms ease, transform 160ms var(--zd-ease-out);
+}
+.zd-dock-item:hover::before, .zd-dock-item:focus-visible::before { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.zd-dock-icon { width: 50px; height: 50px; display: grid; place-items: center; transition: transform 220ms var(--zd-spring); }
+.zd-dock-icon svg, .zd-lp-icon svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.zd-app-icon { filter: drop-shadow(0 1px 1.3px hsla(0, 0%, 0%, 0.3)); }
 .zd-dock-item:active .zd-dock-icon { transform: scale(0.9); }
 .zd-dock-label { display: none; }
 .zd-dock-item::after { content: ''; position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--zd-text); opacity: 0; transition: opacity 120ms ease; }
 .zd-dock-item.is-open::after { opacity: 0.78; }
-.zd-dock-item.bouncing .zd-dock-icon { animation: zd-bounce 400ms ease; }
 @keyframes zd-bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-22px); } }
 .zd-dock-divider { align-self: center; height: 70%; width: 1px; background: hsla(var(--system-color-light-contrast-hsl), 0.18); margin: 0 6px; }
-.zd-dock-item.zd-launchpad-btn .zd-dock-icon { background: transparent; box-shadow: none; color: var(--system-color-light-contrast); }
-.zd-dock-item.zd-launchpad-btn .zd-dock-icon svg { width: 31px; height: 31px; }
+.zd-dock-item.zd-launchpad-btn.is-open::after { opacity: 0; }
 
 /* --- Launchpad (adapted from Launchpad) ------------------------------------ */
 .zd-launchpad {
@@ -188,9 +197,11 @@ body.zd-mode > .page > .page-wrapper { margin-left: 0 !important; }
 .zd-lp-grid { width: min(980px, 100%); margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 22px 8px; justify-items: center; }
 .zd-lp-tile { width: 112px; flex-direction: column; gap: 8px; padding: 4px 2px; border-radius: 14px; }
 .zd-lp-tile:active .zd-lp-icon { transform: scale(0.92); }
-.zd-lp-icon { width: 80px; height: 80px; display: grid; place-items: center; border-radius: 18px; background: hsla(0, 0%, 100%, 0.72); box-shadow: 0 4px 14px hsla(0, 0%, 0%, 0.16), inset 0 0 0 0.5px hsla(0, 0%, 100%, 0.9); transition: transform 260ms var(--zd-spring); }
-#zd.zd-dark .zd-lp-icon { background: hsla(0, 0%, 100%, 0.14); box-shadow: 0 4px 14px hsla(0, 0%, 0%, 0.4), inset 0 0 0 0.5px hsla(0, 0%, 100%, 0.16); }
-.zd-lp-icon svg { width: 44px; height: 44px; }
+.zd-lp-icon { width: 80px; height: 80px; display: grid; place-items: center; transition: transform 260ms var(--zd-spring); }
+.zd-lp-icon svg { width: 80px; height: 80px; }
+.zd-lp-tile { transition: opacity 120ms ease; }
+.zd-lp-tile:hover .zd-lp-label { opacity: 1; }
+.zd-lp-tile:active .zd-lp-icon { transform: scale(0.9); }
 .zd-lp-label { max-width: 100%; font-size: 12px; line-height: 1.25; text-shadow: 0 1px 2px hsla(0, 0%, 0%, 0.12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .zd-lp-empty { text-align: center; padding: 40px 0; color: var(--zd-text-secondary); }
 .zd-lp-empty.hidden { display: none; }
@@ -207,15 +218,14 @@ body.zd-mode > .page > .page-wrapper { margin-left: 0 !important; }
 	.zd-window .zd-resize { display: none; }
 	.zd-titlebar { padding: 0 10px 0 14px; }
 	.zd-title { left: 80px; right: 80px; }
-	.zd-dock-container { padding: 4px 6px max(6px, env(safe-area-inset-bottom)); }
-	.zd-dock { max-width: calc(100vw - 12px); overflow-x: auto; overflow-y: hidden; justify-content: flex-start; height: 58px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-	.zd-dock-item { flex: 0 0 auto; width: 46px; height: 54px; }
-	.zd-dock-icon { width: 40px; height: 40px; border-radius: 10px; }
-	.zd-dock-icon svg { width: 23px; height: 23px; }
+	.zd-dock-container { height: 68px; padding: 4px 6px max(6px, env(safe-area-inset-bottom)); }
+	.zd-dock { max-width: calc(100vw - 12px); overflow-x: auto; overflow-y: hidden; justify-content: flex-start; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+	.zd-dock-item { flex: 0 0 auto; width: 44px; height: 56px; }
+	.zd-dock-icon { width: 42px; height: 42px; }
 	.zd-lp-grid { grid-template-columns: repeat(3, 1fr); gap: 18px 4px; }
 	.zd-lp-tile { width: 92px; }
-	.zd-lp-icon { width: 64px; height: 64px; border-radius: 15px; }
-	.zd-lp-icon svg { width: 36px; height: 36px; }
+	.zd-lp-icon { width: 64px; height: 64px; }
+	.zd-lp-icon svg { width: 64px; height: 64px; }
 	.zd-lp-scroll { margin-bottom: 68px; padding: 20px 12px 24px; }
 	.zd-menu-pop { left: 4px; min-width: 190px; }
 }

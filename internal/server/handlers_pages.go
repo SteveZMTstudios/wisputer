@@ -317,6 +317,10 @@ type packagesData struct {
 	DeviceUser     string
 	Upload         *uploadView
 	ActiveJob      *Job
+	SearchResults  []aptSearchRow
+	Upgradable     []aptUpgradeRow
+	Storage        aptStorage
+	Sources        []sourceFileView
 }
 
 func (s *Server) handlePackages(w http.ResponseWriter, r *http.Request) {
@@ -378,6 +382,17 @@ func (s *Server) buildPackagesData(r *http.Request, tr i18n.Translator, up *uplo
 		end = len(filtered)
 	}
 	d.Pkgs = filtered[start:end]
+	// An upload preview renders the packages template for its own result; do
+	// not run apt simulations just to decorate that response.
+	if up == nil {
+		if r.URL.Query().Get("refresh") == "updates" {
+			s.invalidateAptCache()
+		}
+		d.SearchResults = s.aptSearch(r.Context(), d.Query)
+		d.Upgradable = s.aptUpgradable(r.Context())
+		d.Storage = s.aptStorage()
+		d.Sources = s.readSourceFiles()
+	}
 	return d
 }
 

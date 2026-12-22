@@ -36,6 +36,10 @@ b74864125ef3889753b94e61eb4dabb99b2a27f920f0c9a7bd53cbe6d10f032a  web/static/ven
 - 应用图标 `packaging/icons/wisputer.png` 为本项目自行绘制的简单终端提示符图形，不使用
   第三方图标。
 
+| ZeroDesk CP0 应用图标美术（`zd-icons/*.webp`） | 提交 5b49344 | MIT | https://github.com/richardhxwang/ZeroDesk | `web/static/zd-icons/` | `web/static/zd-icons/LICENSE` |
+| ZeroDesk CP0 内置矢量壁纸（`dunes` / `ridges` 等） | 提交 5b49344 | MIT | https://github.com/richardhxwang/ZeroDesk | `web/static/wallpapers/` | `web/static/wallpapers/LICENSE` |
+| wayvnc（linux/arm64 修补版辅助程序） | 0.9.1 + 本地补丁 | ISC | https://github.com/any1/wayvnc | `internal/server/vdesk_tools/wayvnc-linux-arm64` | `internal/server/vdesk_tools/README.md` |
+
 ## Go 模块（`go.mod` / `vendor/modules.txt`）
 
 所有依赖在 `vendor/` 内保留原始 `LICENSE`/`LICENSE.txt`（如模块发布时包含）。
