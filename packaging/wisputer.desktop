@@ -2,8 +2,8 @@
 Type=Application
 Name=Wisputer
 Name[zh_CN]=Wisputer 管理面板
-Comment=Cardputer Zero admin panel (read-only system state, user settings, processes, logs)
-Comment[zh_CN]=Cardputer Zero 管理面板（只读系统状态、用户设置、进程、日志）
+Comment=Cardputer Zero admin panel and desktop
+Comment[zh_CN]=Cardputer Zero 管理面板与桌面
 Exec=/usr/bin/wisputer tui
 Icon=/usr/share/APPLaunch/share/images/wisputer.png
 Terminal=true

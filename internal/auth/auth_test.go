@@ -12,11 +12,11 @@ func TestSessionLifecycleAndPersistence(t *testing.T) {
 	path := filepath.Join(dir, "sessions.json")
 	st := NewStore(path, 30*time.Minute, 12*time.Hour)
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	tok, sess, err := st.Create("web", "192.168.1.9", "UA", now)
+	tok, sess, err := st.Create("device", "192.168.1.9", "UA", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tok == "" || sess.ID == "" || sess.CSRF == "" || sess.Kind != "web" {
+	if tok == "" || sess.ID == "" || sess.CSRF == "" || sess.Kind != "device" {
 		t.Fatalf("session = %+v", sess)
 	}
 	// File must not contain the raw token or csrf? CSRF is stored by design;
@@ -55,7 +55,7 @@ func TestSessionLifecycleAndPersistence(t *testing.T) {
 	// Absolute expiry with a long idle timeout: repeated use keeps the idle
 	// deadline alive but cannot pass the absolute one.
 	st3 := NewStore("", 24*time.Hour, 2*time.Hour)
-	tok3, s3, err := st3.Create("web", "ip", "ua", now)
+	tok3, s3, err := st3.Create("device", "ip", "ua", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,9 +82,9 @@ func contains(s, sub string) bool {
 func TestSessionRevocation(t *testing.T) {
 	st := NewStore("", time.Hour, 2*time.Hour)
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	t1, s1, _ := st.Create("web", "1.1.1.1", "a", now)
-	t2, s2, _ := st.Create("web", "1.1.1.2", "b", now)
-	t3, _, _ := st.Create("web", "1.1.1.3", "c", now)
+	t1, s1, _ := st.Create("device", "1.1.1.1", "a", now)
+	t2, s2, _ := st.Create("admin", "1.1.1.2", "b", now)
+	t3, _, _ := st.Create("device", "1.1.1.3", "c", now)
 	if st.Count(now) != 3 {
 		t.Fatalf("count = %d", st.Count(now))
 	}
@@ -117,7 +117,7 @@ func TestSessionRevocation(t *testing.T) {
 func TestSessionExpiryPurges(t *testing.T) {
 	st := NewStore("", time.Minute, 2*time.Minute)
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	tok, _, _ := st.Create("web", "ip", "ua", now)
+	tok, _, _ := st.Create("device", "ip", "ua", now)
 	if n := st.Count(now.Add(2 * time.Minute)); n != 0 {
 		t.Errorf("expired sessions counted: %d", n)
 	}
@@ -126,10 +126,51 @@ func TestSessionExpiryPurges(t *testing.T) {
 	}
 }
 
+func TestLimiterBackoff(t *testing.T) {
+	l := NewLimiter(3, 5*time.Second, 300*time.Second)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	key := "login:ip"
+	for i := 0; i < 3; i++ {
+		if _, ok := l.Check(key, now); !ok {
+			t.Fatalf("attempt %d blocked too early", i+1)
+		}
+		l.Fail(key, now)
+	}
+	if wait, ok := l.Check(key, now); ok || wait != 5*time.Second {
+		t.Errorf("after 3 fails: wait=%v ok=%v, want 5s blocked", wait, ok)
+	}
+	if _, ok := l.Check(key, now.Add(5*time.Second)); !ok {
+		t.Error("should be allowed after base wait")
+	}
+	l.Fail(key, now.Add(5*time.Second))
+	if wait, ok := l.Check(key, now.Add(5*time.Second)); ok || wait != 10*time.Second {
+		t.Errorf("4th fail: wait=%v ok=%v, want 10s", wait, ok)
+	}
+	// Exponential growth caps at max.
+	var last time.Time
+	for i := 0; i < 20; i++ {
+		last = now.Add(time.Hour + time.Duration(i)*time.Hour)
+		l.Fail(key, last)
+	}
+	if wait, ok := l.Check(key, last.Add(time.Second)); ok || wait <= 0 || wait > 300*time.Second {
+		t.Errorf("cap not respected: wait=%v ok=%v", wait, ok)
+	}
+	// Success clears the key.
+	l.Success(key)
+	if _, ok := l.Check(key, now.Add(30*time.Hour)); !ok {
+		t.Error("success did not clear key")
+	}
+	// Keys are independent.
+	l.Fail("a", now)
+	if _, ok := l.Check("b", now); !ok {
+		t.Error("unrelated key blocked")
+	}
+}
+
 func TestSessionValidDoesNotSlide(t *testing.T) {
 	st := NewStore("", 30*time.Minute, 2*time.Hour)
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	tok, _, _ := st.Create("web", "1.1.1.1", "ua", now)
+	tok, _, _ := st.Create("device", "1.1.1.1", "ua", now)
 	if !st.Valid(tok, now.Add(29*time.Minute)) {
 		t.Error("live session reported invalid")
 	}
@@ -146,5 +187,11 @@ func TestSessionValidDoesNotSlide(t *testing.T) {
 	st.Revoke(tok)
 	if st.Valid(tok, now.Add(time.Minute)) {
 		t.Error("revoked session valid")
+	}
+}
+
+func TestVerifyAdminPasswordEmptyHash(t *testing.T) {
+	if VerifyAdminPassword("", []byte("x")) {
+		t.Error("empty hash verified")
 	}
 }

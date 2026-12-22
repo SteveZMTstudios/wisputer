@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -18,6 +20,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"golang.org/x/term"
 
 	"wisputer/internal/config"
 	"wisputer/internal/gh0st"
@@ -34,6 +37,8 @@ Usage:
   wisputer serve [--config FILE]                 run the daemon (systemd)
   wisputer tui   [--socket PATH] [--lang zh|en] [--compact]
                                                  terminal UI (device or SSH)
+  wisputer passwd [--config FILE] [--stdin] [--clear]
+                                                 set/clear the standalone admin password
   wisputer gen-cert [--host a,b] [--cert FILE] [--key FILE]
                                                  generate a self-signed TLS certificate
   wisputer cert  [--tailscale] [--domain NAME] [--cert FILE] [--key FILE] [--force]
@@ -60,6 +65,8 @@ func run(args []string) error {
 		return cmdServe(args[1:])
 	case "tui":
 		return cmdTUI(args[1:])
+	case "passwd":
+		return cmdPasswd(args[1:])
 	case "gen-cert":
 		return cmdGenCert(args[1:])
 	case "cert":
@@ -105,6 +112,9 @@ func cmdServe(args []string) error {
 	if err != nil {
 		return err
 	}
+	if cfg.Auth.DeviceUser == "" {
+		cfg.Auth.DeviceUser = "steve"
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -119,7 +129,7 @@ func cmdServe(args []string) error {
 	// the daemon.
 	srv.StartWeb(ctx)
 	st := srv.WebStatus()
-	logger.Info("wisputer started", "version", version, "lan_only", cfg.LanOnly,
+	logger.Info("wisputer started", "version", version, "root_mode", gh0st.IsRoot(), "lan_only", cfg.LanOnly,
 		"platform", platformName(paths), "web_enabled", st.Enabled, "web_running", st.Running,
 		"web_scheme", st.Scheme, "web_listen", st.Listen, "socket", paths.SocketPath(), "web_error", st.Error)
 
@@ -288,6 +298,82 @@ func cmdTUI(args []string) error {
 	return err
 }
 
+func cmdPasswd(args []string) error {
+	fs := flag.NewFlagSet("passwd", flag.ContinueOnError)
+	cfgPath := fs.String("config", defaultConfigPath(), "configuration file")
+	fromStdin := fs.Bool("stdin", false, "read the new password from the first stdin line")
+	clear := fs.Bool("clear", false, "remove the standalone admin password")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		return err
+	}
+	paths := gh0st.DefaultPaths()
+	if *clear {
+		cfg.Auth.AdminPasswordHash = ""
+	} else {
+		var pw []byte
+		if *fromStdin {
+			rd := bufio.NewReader(os.Stdin)
+			line, err := rd.ReadString('\n')
+			if err != nil && line == "" {
+				return fmt.Errorf("read password from stdin: %w", err)
+			}
+			pw = []byte(strings.TrimRight(line, "\r\n"))
+		} else {
+			if !term.IsTerminal(int(os.Stdin.Fd())) {
+				return errors.New("stdin is not a terminal; use --stdin")
+			}
+			fmt.Fprint(os.Stderr, "New admin password: ")
+			a, err := term.ReadPassword(int(os.Stdin.Fd()))
+			fmt.Fprintln(os.Stderr)
+			if err != nil {
+				return err
+			}
+			fmt.Fprint(os.Stderr, "Repeat new admin password: ")
+			b, err := term.ReadPassword(int(os.Stdin.Fd()))
+			fmt.Fprintln(os.Stderr)
+			if err != nil {
+				return err
+			}
+			if string(a) != string(b) {
+				return errors.New("passwords do not match")
+			}
+			pw = a
+		}
+		if len(pw) < 8 {
+			return errors.New("the admin password needs at least 8 characters")
+		}
+		hash, err := config.HashPassword(pw)
+		for i := range pw {
+			pw[i] = 0
+		}
+		if err != nil {
+			return err
+		}
+		cfg.Auth.AdminPasswordHash = hash
+	}
+	if err := cfg.Save(*cfgPath); err != nil {
+		return fmt.Errorf("save config: %w", err)
+	}
+	// The web UI keeps its own override at StateDir/admin.json; remove it so
+	// this change takes effect.
+	override := filepath.Join(paths.StateDir, "admin.json")
+	if _, err := os.Stat(override); err == nil {
+		if err := os.Remove(override); err != nil {
+			return fmt.Errorf("remove web admin-password override %s: %w", override, err)
+		}
+	}
+	if *clear {
+		fmt.Println("standalone admin password cleared; restart wisputer.service if it is running")
+	} else {
+		fmt.Println("standalone admin password updated; restart wisputer.service if it is running")
+	}
+	return nil
+}
+
 func cmdGenCert(args []string) error {
 	fs := flag.NewFlagSet("gen-cert", flag.ContinueOnError)
 	hosts := fs.String("host", "", "comma-separated DNS names and IP addresses")
@@ -390,6 +476,7 @@ func cmdDoctor(args []string) error {
 		platformName = "Gh0st OS"
 	}
 	fmt.Println("platform:", platformName)
+	fmt.Println("root mode:", gh0st.IsRoot())
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
 		fmt.Println("config: ERROR:", err)
@@ -399,6 +486,7 @@ func cmdDoctor(args []string) error {
 	if cfg.TLS.Enabled {
 		fmt.Printf("tls: cert=%s key=%s tailscale=%v renew_before=%s\n", cfg.TLS.Cert, cfg.TLS.Key, cfg.TLS.Tailscale, cfg.TLS.MinValidity())
 	}
+	fmt.Printf("device user: %s uid=%d allow_device_password=%v admin_hash=%v\n", cfg.Auth.DeviceUser, gh0st.DeviceUID(cfg.Auth.DeviceUser), cfg.Auth.AllowDevicePassword, cfg.Auth.AdminPasswordHash != "")
 	check := func(label, path string) {
 		st := "missing"
 		if fi, err := os.Stat(path); err == nil {
@@ -410,13 +498,26 @@ func cmdDoctor(args []string) error {
 		}
 		fmt.Printf("%-18s %s (%s)\n", label+":", path, st)
 	}
-	check("config file", paths.ConfigFile)
+	check("gh0st-helper", paths.Helper)
+	check("pkexec", paths.Pkexec)
+	check("sudo", paths.Sudo)
+	check("unix_chkpwd", paths.Chkpwd)
+	check("gh0st binary", paths.Gh0stBin)
 	check("state dir", paths.StateDir)
 	check("runtime dir", paths.RuntimeDir)
 	check("settings.json", paths.Settings)
-	check("gh0st config.json", paths.Config)
+	check("config.json", paths.Config)
 	check("pinned", paths.Pins)
+	check("unsandboxed", paths.Unsandboxed)
 	check("store catalog", filepath.Join(paths.StoreDir, "catalog"))
-	check("journalctl", paths.Journalctl)
+	ctl := gh0st.ShellCtlSocket()
+	if _, err := os.Stat(ctl); err == nil {
+		fmt.Printf("shell ctl:         %s (available)\n", ctl)
+	} else {
+		fmt.Printf("shell ctl:         %s (not installed: app open/stop read-only)\n", ctl)
+	}
+	if out, err := exec.Command(paths.Gh0stBin, "--version").Output(); err == nil {
+		fmt.Printf("gh0st:             %s\n", strings.TrimSpace(string(out)))
+	}
 	return nil
 }

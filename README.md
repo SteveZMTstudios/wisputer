@@ -1,115 +1,74 @@
 # wisputer
 
-wisputer 是 M5Stack **Cardputer Zero** 的 Web 与终端管理面板。一个静态 Go 二进制同时提供浏览器界面与 TUI，后台由 `wisputer.service`（systemd）运行。
-
-## English overview
-
-wisputer is a web and terminal admin panel for the M5Stack Cardputer Zero. It provides a browser UI (Tabler, HTMX, xterm.js) and a terminal UI (Bubble Tea) from one static binary. It follows the `gh0st-app` rules: no password prompts, no `sudo`, `pkexec` or `doas`, no root helper, no privileged patch, and no system file writes. The service runs as UID 1000 and keeps writable state under the user's home directory.
-
-1. Build with `scripts/build.ps1` on Windows or `bash scripts/build.sh` on Linux or WSL. The output is `dist/wisputer_<version>_arm64.deb`.
-2. Deploy with `scripts/deploy.ps1`; the device package manager asks for system authorization in its own interactive prompt. Or copy the `.deb` to the device and run the installer from a terminal.
-3. Open `https://<magicdns-name>` in a browser. There is no login page or password prompt. Access is limited by the listen address, `lan_only` CIDRs, and the service account.
-4. Open **Wisputer** on the device, or run `ssh cardputer.lan` and then `wisputer tui`.
-
-界面语言：中文、English。语言选择保存在 `~/.local/state/wisputer/ui.json`（`0600`）。
+wisputer 是 M5Stack **Cardputer Zero** 的 Web 与终端管理面板，同时提供浏览器桌面与虚拟远程桌面。一个静态 Go 二进制同时提供后台服务（systemd）、Web 界面（Tabler + HTMX + xterm.js）与 TUI（Bubble Tea，按键与布局参照 M5Stack Peers）。支持 Gh0st OS 与出厂/Stock Cardputer Zero（APPLaunch）系统。
 
 ## 功能
 
 | 模块 | 能力 |
 |---|---|
-| 后台服务 | `wisputer.service` 以 UID 1000 运行，日志写入用户 journal。默认监听 `0.0.0.0:443` 并使用 Tailscale 受信证书；配置文件位于 `~/.config/wisputer/config.json`，状态目录为 `~/.local/state/wisputer`。 |
-| 仪表盘 | 读取 `/proc`、`/sys` 与网络接口，显示系统、CPU、内存、磁盘、温度、电池与网络状态。页面每 5 秒局部刷新。 |
-| 进程 / 任务管理器 | Web 与 TUI 读取 `/proc`，显示 PID、用户、CPU%、内存%、RSS、状态、线程、负载与命令行。支持排序、过滤、详情和信号菜单（TERM、KILL、HUP、INT、STOP、CONT）。只允许向运行用户自己的进程发送信号；PID 1 与 wisputer 守护进程被拒绝。 |
-| 应用 | 扫描 `/usr/share/APPLaunch/applications`（以及 Gh0st OS 自带应用目录），只读显示运行状态。Gh0st OS 上提供用户级配置：置顶、主屏文件夹、后台运行、Network、Camera、Microphone、Input methods、Direct keyboard，写入 `~/.config/gh0st` 与 `~/.config/cardputerzero` 并通知 Gh0st shell 重新加载。 |
-| M5 Store | 只读解析 Store 的 `catalog`、`about`、`icons`、`state` 文件，显示目录、已安装版本与可更新项。安装、卸载和更新由设备上的 M5 Store 与系统认证完成。 |
-| 软件包与更新 | 只读显示已安装的 `.deb` 软件包与 Gh0st 更新引擎状态。安装、移除和系统更新由设备上的软件管理应用与系统认证完成。 |
-| 日志 | 读取用户 journal（`gh0st.service` 或 `APPLaunch.service`）和可选系统 journal。输出清洗控制字符并限制长度。TUI 支持上下滚动与左右滚动（`←`/`→` 或 `z`/`c`，`b` 回到行首，`g` 回到顶部，`7` 右移）。 |
-| Web 终端 | xterm.js、WebSocket 与 PTY，以服务运行用户启动登录 shell。需要会话 cookie、同源校验与首帧 CSRF 令牌。并发、超时与读写大小受限；不记录按键或输出。 |
-| TUI | Bubble Tea 实现，布局与按键参照 M5Stack Peers 的交互约定。主菜单包含仪表盘、进程、应用、M5 Store（只读）、软件包与更新（只读）、日志与关于。动作条按键 4 返回、5–7 执行动作、8 打开菜单；`f`/`x` 或方向键移动，`Enter` 打开，`/` 过滤，`?` 帮助，`l` 切换语言。 |
-| 设置与关于 | Web 面板状态与开关、监听地址、来源限制、TLS 证书信息、语言偏好、TUI 信息与兼容边界。 |
+| 登录与会话 | 设备用户密码或独立管理员密码登录；Cookie 会话、CSRF、来源限制与登录限速；TLS + Tailscale 受信证书。 |
+| 浏览器桌面 | `/desktop` 提供窗口化 Web 桌面：可拖动、缩放、最大化的窗口，底部 Dock 与启动器，窗口内打开以下全部管理页面。 |
+| 仪表盘 | 系统信息、CPU、内存、磁盘、温度、电池、网络、更新状态与任务进度。 |
+| 进程 / 任务管理器 | 读取 `/proc`，排序、过滤、查看详情，向进程发送 TERM/KILL/HUP/INT/STOP/CONT（其它用户进程通过系统授权）。 |
+| 服务 | 列出并启停、重启、重载 systemd 系统与用户服务。 |
+| 应用管理 | 列出并管理两种卡片的 launcher 应用：打开/聚焦/停止（需要 Gh0st shell 控制接口）、置顶、文件夹、后台运行。 |
+| 应用权限（Gh0st OS） | Isolation、Network、Camera、Microphone、Direct keyboard、Input methods、Network tools、Root access；通过 `pkexec /usr/libexec/gh0st-helper` 与用户配置写入。 |
+| 软件包与更新 | 上传 `.deb`，预演并安装/卸载软件包；列出已安装与可升级包；通过 Gh0st 更新引擎检查/安装/停止系统更新。 |
+| M5 Store | 浏览、搜索、刷新 Store 目录；安装、卸载、升级 Store 应用。 |
+| 日志 | 用户与系统 journal 查看、过滤、横向滚动（TUI 使用 `z`/`c` 或 `←`/`→`，`b` 行首，`g` 顶部）。 |
+| Web 终端 | xterm.js + WebSocket + PTY，多标签会话、窗口尺寸同步、复制粘贴。 |
+| 文件管理器 | `/files` 浏览设备文件、下载、上传、新建文件夹、重命名、删除（写操作限制在用户主目录内）。 |
+| 虚拟桌面 | `/virtual-desktop` 在浏览器中运行独立的无头 sway 虚拟桌面：按需启动 `sway` + `wayvnc`（仅监听 127.0.0.1，通过已登录的 WebSocket 转发 RFB 画面与键盘鼠标输入），断开 90 秒后自动退出，不影响 HDMI 桌面与设备面板。 |
+| 设置与关于 | Web 面板开关、监听/TLS 信息、证书续期、语言偏好、独立管理员密码、会话管理与退出。 |
+| TUI | 仪表盘、进程、服务、应用、Store、软件包与更新、日志、关于；数字键 `4`–`8` 对应底部动作条，`f`/`x` 或方向键移动，`z`/`c` 横向滚动，`l` 切换语言，语言偏好持久化。 |
 
-## 明确边界
+## 权限与系统认证
 
-wisputer 不请求、不保存、不转发设备密码，也不使用 `sudo`、`pkexec`、`doas`、`gh0st-helper`、root 模式或任何系统补丁。以下功能需要系统权限，已从应用内移除，由设备上的 Gh0st OS 应用与系统认证完成：
+- Web 登录：设备密码通过系统 `unix_chkpwd`（PAM）校验，独立管理员密码以 Argon2id 哈希保存在 `~/.config/wisputer/config.json` 或状态目录 `admin.json`。
+- 特权操作：使用系统自带的认证入口。Gh0st OS 上通过 `pkexec /usr/libexec/gh0st-helper` 执行隔离、Store、更新等操作，由 helper 校验设备密码并限制尝试次数；任意 root 命令通过 `sudo`（密码经 stdin 传递）执行 `apt-get`、`systemctl`、`dpkg` 等固定命令。密码只在请求内短暂存在，不写入日志、配置或命令行。
+- 服务进程本身以设备用户（UID 1000）运行，仅通过 `AmbientCapabilities=CAP_NET_BIND_SERVICE` 绑定 443 端口；特权子进程由系统工具按需启动。
 
-- 应用隔离、Root 权限与 Network tools 授权。
-- M5 Store 安装、卸载、更新与目录刷新。
-- `.deb` 上传、安装、移除与 Gh0st 系统更新执行。
-- systemd 系统/用户服务启停与开机启用控制。
-- 其它用户进程的信号操作。
+## 配置与状态
 
-## 构建与部署
+- 配置文件：`~/.config/wisputer/config.json`（可选，不存在时使用默认值；可用 `--config` 覆盖）。
+- 状态目录：`~/.local/state/wisputer/`，包含 `sessions.json`、`web.json`、`ui.json`、`tls/`、`uploads/`、`jobs/`、`vdesk/` 等（目录 `0700`，文件 `0600`）。
+- 默认监听 `0.0.0.0:443`，启用 Tailscale 受信证书（`tailscale cert`）；无 Tailscale 时可在配置中改为 HTTP 8080 或自签证书。
+- 数据目录示例字段见 `~/.local/state/wisputer` 与 `packaging/config.*.json`。
 
-前置条件：
-
-- Go 1.26 或更高版本。
-- 打包 `.deb` 需要 Linux 或 WSL，并安装 `dpkg-deb`。
-- 部署需要到设备的 SSH 访问；安装步骤由设备上的系统交互认证完成。
-
-Windows：
+## 构建与安装
 
 ```powershell
-.\scripts\build.ps1 -Version 0.2.0
-.\scripts\deploy.ps1 -Version 0.2.0
+.\scripts\build.ps1 -Version 0.3.0
 ```
 
-Linux 或 WSL：
+或在 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.2.0
+bash scripts/build.sh 0.3.0
 ```
 
-`scripts/deploy.ps1` 通过 `scp` 上传 `.deb`，再通过交互式 SSH 终端调用设备包管理器；脚本不读取或传递密码。脚本不修改 apt 源、apt preferences、Tailscale 配置、`/etc/gh0st/*` 或其它软件包。
+产物：`dist/wisputer_0.3.0_arm64.deb`。安装：
 
-安装后的访问方式：
-
-- Web：默认 `https://<MagicDNS 名称>`；未连接 Tailscale 时可在 `~/.config/wisputer/config.json` 中改用 HTTP 8080。
-- TUI：在设备上打开 **Wisputer**，或运行 `ssh cardputer.lan` 后执行 `wisputer tui`。
-- 系统认证：由设备上的 Gh0st OS 界面、M5 Store 或系统终端处理。
-
-更多说明见 [INSTALL.md](INSTALL.md) 与 [SECURITY.md](SECURITY.md)。
-
-## 配置
-
-配置文件为 `~/.config/wisputer/config.json`，属主为设备用户。文件不存在时使用内置默认值，目录与文件由服务创建。修改后运行 `systemctl --user restart wisputer` 或在设备终端重启服务。
-
-```json
-{
-  "listen": "0.0.0.0:443",
-  "lan_only": true,
-  "allowed_cidrs": ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12",
-                    "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10",
-                    "fc00::/7", "fe80::/10"],
-  "tls": {
-    "enabled": true,
-    "tailscale": true,
-    "tailscale_min_validity_hours": 720
-  },
-  "session": { "idle_minutes": 30, "absolute_hours": 12 },
-  "limits": { "max_terminal_sessions": 4, "max_body_kb": 64 },
-  "logging": { "level": "info" }
-}
+```sh
+scp dist/wisputer_0.3.0_arm64.deb cardputer.lan:/tmp/
+ssh -t cardputer.lan
+sudo dpkg -i /tmp/wisputer_0.3.0_arm64.deb
+systemctl status wisputer
 ```
 
-| 字段 | 默认值 | 说明 |
-|---|---|---|
-| `listen` | `0.0.0.0:443` | 浏览器监听地址。绑定 443 使用 systemd 的 `CAP_NET_BIND_SERVICE`。 |
-| `lan_only` | `true` | 仅允许 `allowed_cidrs` 中的来源访问。其它来源返回 403。 |
-| `allowed_cidrs` | 回环、私网、链路本地、Tailscale `100.64.0.0/10`、`fc00::/7`、`fe80::/10` | 允许的来源 CIDR 或单个 IP。 |
-| `tls.enabled` | `true` | 启用 TLS。 |
-| `tls.cert` / `tls.key` | `~/.local/state/wisputer/tls/tls.crt` / `tls.key` | 证书与私钥路径；省略时使用默认位置。 |
-| `tls.tailscale` | `true` | 通过 `tailscale cert` 获取设备 MagicDNS 名称的受信证书。 |
-| `tls.tailscale_min_validity_hours` | `720` | 启动或续期时检查的剩余有效期阈值。 |
-| `session.idle_minutes` / `absolute_hours` | `30` / `12` | 浏览器会话空闲与绝对时长。 |
-| `limits.max_terminal_sessions` | `4` | Web 终端并发上限。 |
-| `limits.max_body_kb` | `64` | 普通请求体上限。 |
-| `logging.level` | `info` | `debug`、`info`、`warn` 或 `error`。 |
+`postinst` 只启用并启动 `wisputer.service`，不修改 apt 源、Tailscale 或其它软件包。虚拟桌面需要 `sway`、`wayvnc` 与 `foot`（Debian 包，已在 `Recommends` 中声明）；缺失时其它功能不受影响。
 
-### 命令行
+访问：
+
+- Web：`https://cardputer.tail02c4c8.ts.net/`（或设备 MagicDNS 名称）；登录后打开 `/desktop` 进入浏览器桌面，`/virtual-desktop` 打开虚拟桌面。
+- TUI：设备应用列表中的 **Wisputer**，或 `ssh cardputer.lan` 后执行 `wisputer tui`。
+
+## 命令行
 
 ```
 wisputer serve [--config FILE]
 wisputer tui [--socket PATH] [--lang zh|en] [--compact]
+wisputer passwd [--config FILE] [--stdin] [--clear]
 wisputer web [status|on|off] [--socket PATH]
 wisputer gen-cert [--host a,b] [--cert FILE] [--key FILE]
 wisputer cert [--tailscale] [--domain NAME] [--cert FILE] [--key FILE] [--force] [--quiet]
@@ -117,52 +76,14 @@ wisputer doctor [--config FILE]
 wisputer version
 ```
 
-`wisputer web off` 停止浏览器监听并保留守护进程与本地 socket；`wisputer web on` 重新开启；`wisputer web status` 输出状态。开关状态保存在 `~/.local/state/wisputer/web.json`（`0600`）。
-
 ## 测试
 
 ```sh
 go vet ./...
 go test ./... -count=1
+go test -race ./internal/... -count=1   # Linux / WSL
 ```
 
-Linux 或 WSL 上运行竞态检测：
+## 第三方组件
 
-```sh
-go test -race ./internal/... -count=1
-```
-
-测试覆盖配置、TLS 与 Tailscale 证书逻辑、会话与 CSRF、进程快照、语言偏好、无密码页面渲染、只读边界、用户配置写入、TUI 导航与日志方向键，以及 systemd 打包检查。仓库通过 `gh0st-app` 技能检查器检查：源码 0 error / 0 warning，`.deb` 0 error（1 条有意保留的“开机运行”提示，因为后台 Web 面板是该应用的用途）。
-
-## 目录结构
-
-```
-main.go                  CLI：serve、tui、web、gen-cert、cert、doctor、version
-DEBIAN/control           Debian 打包元数据模板
-internal/config/         配置、TLS 热加载、Tailscale 证书、自签证书
-internal/runner/         固定 argv 的外部命令执行器
-internal/gh0st/          Gh0st OS 路径、桌面条目、用户配置、只读状态解析
-internal/system/         仪表盘与进程采集
-internal/auth/           匿名浏览器会话与 CSRF
-internal/i18n/           中文与 English 翻译
-internal/server/         HTTP 页面、JSON API、本地 socket、PTY 终端
-internal/tui/            Bubble Tea 终端界面
-web/templates/           Go html/template 页面
-web/static/              本地 vendored 前端资源与图标
-packaging/               systemd 单元、desktop 文件、图标、deb 脚本
-scripts/                 build.ps1、build.sh、deploy.ps1、uninstall.sh
-```
-
-## 卸载与回滚
-
-```sh
-sudo apt-get purge wisputer
-```
-
-或运行 `sudo sh scripts/uninstall.sh`。卸载删除 wisputer 自身文件与旧版 `/etc/wisputer`、`/var/lib/wisputer` 残留。用户目录中的 `~/.config/gh0st`、`~/.config/cardputerzero`、`~/.local/state/gh0st`、`~/.config/wisputer`、`~/.local/state/wisputer` 保留；需要清除时手动删除。重新安装旧版本 `.deb` 可回滚。
-
-## 第三方组件与来源
-
-第三方组件版本与许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。前端资源位于 `web/static/vendor/`，Go 依赖位于 `vendor/`，构建不需要外网。
-
-TUI 的布局与按键约定参照 M5Stack Peers 的公开交互行为，用 Go 与 Bubble Tea 独立实现。`ZeroDesk` 两个项目（`richardhxwang/ZeroDesk`、`r-morato/zerodesk`）未在本项目中复制、引用或借鉴。
+前端组件 Tabler、HTMX、xterm.js 与 Go 依赖许可证见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。TUI 交互参照 M5Stack Peers 的公开按键约定独立实现；未复制 ZeroDesk 项目的代码。

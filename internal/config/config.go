@@ -8,9 +8,11 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -24,6 +26,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/argon2"
 )
 
 // DefaultAllowedCIDRs lets loopback, private LAN ranges, link-local, Tailscale
@@ -84,13 +88,23 @@ func (t TLSConfig) MinValidity() time.Duration {
 	return time.Duration(h) * time.Hour
 }
 
+type AuthConfig struct {
+	DeviceUser          string `json:"device_user"`
+	AllowDevicePassword bool   `json:"allow_device_password"`
+	AdminPasswordHash   string `json:"admin_password_hash"`
+}
+
 type SessionConfig struct {
 	IdleMinutes   int `json:"idle_minutes"`
 	AbsoluteHours int `json:"absolute_hours"`
 }
 
 type LimitsConfig struct {
+	MaxUploadMB         int `json:"max_upload_mb"`
 	MaxTerminalSessions int `json:"max_terminal_sessions"`
+	LoginFailures       int `json:"login_failures"`
+	LoginBackoffSeconds int `json:"login_backoff_seconds"`
+	LoginBackoffMax     int `json:"login_backoff_max_seconds"`
 	MaxBodyKB           int `json:"max_body_kb"`
 }
 
@@ -103,6 +117,7 @@ type Config struct {
 	LanOnly      bool          `json:"lan_only"`
 	AllowedCIDRs []string      `json:"allowed_cidrs"`
 	TLS          TLSConfig     `json:"tls"`
+	Auth         AuthConfig    `json:"auth"`
 	Session      SessionConfig `json:"session"`
 	Limits       LimitsConfig  `json:"limits"`
 	Logging      LoggingConfig `json:"logging"`
@@ -121,9 +136,17 @@ func Default() *Config {
 			Tailscale:                 true,
 			TailscaleMinValidityHours: 720,
 		},
+		Auth: AuthConfig{
+			DeviceUser:          "steve",
+			AllowDevicePassword: true,
+		},
 		Session: SessionConfig{IdleMinutes: 30, AbsoluteHours: 12},
 		Limits: LimitsConfig{
+			MaxUploadMB:         256,
 			MaxTerminalSessions: 4,
+			LoginFailures:       3,
+			LoginBackoffSeconds: 5,
+			LoginBackoffMax:     300,
 			MaxBodyKB:           64,
 		},
 		Logging: LoggingConfig{Level: "info"},
@@ -155,11 +178,23 @@ func (c *Config) Validate() error {
 	if strings.TrimSpace(c.Listen) == "" {
 		return errors.New("listen address is empty")
 	}
+	if c.Auth.DeviceUser == "" || strings.ContainsAny(c.Auth.DeviceUser, ":/ \t\n") {
+		return errors.New("auth.device_user is invalid")
+	}
 	if c.Session.IdleMinutes <= 0 || c.Session.AbsoluteHours <= 0 {
 		return errors.New("session timeouts must be positive")
 	}
-	if c.Limits.MaxTerminalSessions <= 0 {
+	if c.Limits.MaxUploadMB <= 0 || c.Limits.MaxTerminalSessions <= 0 {
 		return errors.New("limits must be positive")
+	}
+	if c.Limits.LoginFailures <= 0 {
+		c.Limits.LoginFailures = 3
+	}
+	if c.Limits.LoginBackoffSeconds <= 0 {
+		c.Limits.LoginBackoffSeconds = 5
+	}
+	if c.Limits.LoginBackoffMax <= 0 {
+		c.Limits.LoginBackoffMax = 300
 	}
 	if c.Limits.MaxBodyKB <= 0 {
 		c.Limits.MaxBodyKB = 64
@@ -220,6 +255,9 @@ func WriteAtomic(path string, data []byte, mode os.FileMode) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	// When running as root (optional root deployment), keep user files owned
+	// by the device user instead of turning them root-owned.
+	adoptOwner(name, path)
 	return os.Rename(name, path)
 }
 
@@ -262,6 +300,57 @@ func IPAllowed(ip net.IP, nets []*net.IPNet) bool {
 		}
 	}
 	return false
+}
+
+// --- password hashing (Argon2id) -------------------------------------------
+
+const (
+	argonTime    uint32 = 3
+	argonMemory  uint32 = 32 * 1024
+	argonThreads uint8  = 2
+	argonKeyLen  uint32 = 32
+)
+
+// HashPassword encodes pw as an Argon2id PHC string with a random salt.
+func HashPassword(pw []byte) (string, error) {
+	if len(pw) == 0 {
+		return "", errors.New("password is empty")
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	key := argon2.IDKey(pw, salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
+		argon2.Version, argonMemory, argonTime, argonThreads,
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(key)), nil
+}
+
+// VerifyPassword checks pw against an encoded Argon2id hash in constant time.
+func VerifyPassword(encoded string, pw []byte) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 6 || parts[1] != "argon2id" {
+		return false
+	}
+	var memory, iterations uint32
+	var threads uint8
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &iterations, &threads); err != nil {
+		return false
+	}
+	if memory == 0 || memory > 1024*1024 || iterations == 0 || iterations > 50 || threads == 0 {
+		return false
+	}
+	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
+	if err != nil || len(salt) < 8 {
+		return false
+	}
+	want, err := base64.RawStdEncoding.DecodeString(parts[5])
+	if err != nil || len(want) == 0 || len(want) > 64 {
+		return false
+	}
+	got := argon2.IDKey(pw, salt, iterations, memory, threads, uint32(len(want)))
+	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
 // --- self-signed TLS certificate -------------------------------------------

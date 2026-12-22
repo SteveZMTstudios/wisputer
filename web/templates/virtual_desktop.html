@@ -1,0 +1,29 @@
+{{define "content"}}
+<div class="card">
+  <div class="card-header">
+    <h3 class="card-title">{{icon "device-desktop"}} {{.T "虚拟桌面" "Virtual desktop"}}</h3>
+    <div class="card-actions btn-list">
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="vdesk-reconnect">{{.T "重新连接" "Reconnect"}}</button>
+      <a class="btn btn-sm btn-outline-secondary" href="/desktop">{{.T "返回桌面" "Back to desktop"}}</a>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="alert alert-info small">
+      {{.T "在浏览器中运行一个独立的无头 sway 虚拟桌面（由 sway + wayvnc 在本机启动，仅监听 127.0.0.1 并通过已登录的 WebSocket 转发）。断开后 90 秒无客户端自动退出；不占用 HDMI 桌面。" "Runs a private headless sway virtual desktop (sway + wayvnc on localhost, forwarded through this signed-in WebSocket). It stops 90 seconds after the last client disconnects and does not touch the HDMI desktop."}}
+    </div>
+    <div id="vdesk-root" data-csrf="{{.CSRF}}"
+         data-s-connecting="{{.T "正在启动虚拟桌面…" "Starting the virtual desktop…"}}"
+         data-s-ready="{{.T "已连接。点击画面以输入。" "Connected. Click the screen to send input."}}"
+         data-s-closed="{{.T "连接已断开" "Connection closed"}}"
+         data-s-error="{{.T "连接失败" "Connection failed"}}">
+      <div class="d-flex align-items-center gap-2 mb-2">
+        <span id="vdesk-status" class="badge bg-secondary-lt">{{.T "未连接" "Disconnected"}}</span>
+        <span class="small text-secondary">{{.T "键盘与鼠标会发送到虚拟桌面；请先点击画面获取焦点。" "Keyboard and pointer input goes to the virtual desktop; click the screen first for focus."}}</span>
+      </div>
+      <div class="vdesk-wrap">
+        <canvas id="vdesk-canvas" tabindex="0" aria-label="{{.T "虚拟桌面画面" "Virtual desktop screen"}}"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}

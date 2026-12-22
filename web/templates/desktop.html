@@ -1,0 +1,41 @@
+{{define "content"}}
+<div id="wisdesk" data-csrf="{{.CSRF}}" data-lang="{{.Lang}}">
+  <div class="desk-menubar">
+    <div class="d-flex align-items-center gap-2">
+      <span class="desk-brand">wisputer</span>
+      <span class="small text-secondary d-none d-sm-inline">{{.Hostname}} · {{.Version}}</span>
+    </div>
+    <div class="d-flex align-items-center gap-3">
+      <a class="small text-decoration-none" href="/lang/zh?next=/desktop">中文</a>
+      <a class="small text-decoration-none" href="/lang/en?next=/desktop">EN</a>
+      <span id="desk-clock" class="small text-secondary"></span>
+      <form method="post" action="/logout" class="m-0">
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        <button class="btn btn-sm btn-outline-secondary py-0" type="submit">{{.T "退出" "Sign out"}}</button>
+      </form>
+    </div>
+  </div>
+  <div class="desk-area" id="desk-area">
+    <div class="desk-empty text-center text-secondary" id="desk-empty">
+      <div class="display-6 mb-1">{{icon "device-desktop"}}</div>
+      <div class="fw-semibold">{{.T "选择下方应用打开窗口" "Choose an app below to open a window"}}</div>
+      <div class="small mt-1">{{.T "窗口可拖动，双击标题栏最大化。" "Drag windows by their title bar; double-click it to maximize."}}</div>
+    </div>
+  </div>
+  <div class="desk-dock" id="desk-dock" role="toolbar" aria-label="{{.T "应用停靠栏" "Application dock"}}">
+    <button class="desk-dock-item desk-launcher" data-app="launcher" title="{{.T "所有应用" "All apps"}}">{{icon "menu-2"}}</button>
+    <button class="desk-dock-item" data-app="dashboard" data-title="{{.T "仪表盘" "Dashboard"}}" data-url="/" data-icon="home">{{icon "home"}}<span>{{.T "仪表盘" "Dashboard"}}</span></button>
+    <button class="desk-dock-item" data-app="files" data-title="{{.T "文件" "Files"}}" data-url="/files" data-icon="file-text">{{icon "file-text"}}<span>{{.T "文件" "Files"}}</span></button>
+    <button class="desk-dock-item" data-app="terminal" data-title="{{.T "终端" "Terminal"}}" data-url="/terminal" data-icon="terminal-2">{{icon "terminal-2"}}<span>{{.T "终端" "Terminal"}}</span></button>
+    <button class="desk-dock-item" data-app="apps" data-title="{{.T "应用" "Apps"}}" data-url="/apps" data-icon="apps">{{icon "apps"}}<span>{{.T "应用" "Apps"}}</span></button>
+    <button class="desk-dock-item" data-app="store" data-title="{{.T "M5 Store" "M5 Store"}}" data-url="/store" data-icon="shopping-bag">{{icon "shopping-bag"}}<span>{{.T "商店" "Store"}}</span></button>
+    <button class="desk-dock-item" data-app="packages" data-title="{{.T "软件包与更新" "Packages & Updates"}}" data-url="/packages" data-icon="package">{{icon "package"}}<span>{{.T "软件包" "Packages"}}</span></button>
+    <button class="desk-dock-item" data-app="services" data-title="{{.T "服务" "Services"}}" data-url="/services" data-icon="server">{{icon "server"}}<span>{{.T "服务" "Services"}}</span></button>
+    <button class="desk-dock-item" data-app="processes" data-title="{{.T "进程" "Processes"}}" data-url="/processes" data-icon="activity">{{icon "activity"}}<span>{{.T "进程" "Processes"}}</span></button>
+    <button class="desk-dock-item" data-app="logs" data-title="{{.T "日志" "Logs"}}" data-url="/logs" data-icon="list">{{icon "list"}}<span>{{.T "日志" "Logs"}}</span></button>
+    <button class="desk-dock-item" data-app="vdesk" data-title="{{.T "虚拟桌面" "Virtual desktop"}}" data-url="/virtual-desktop" data-icon="device-desktop">{{icon "device-desktop"}}<span>{{.T "虚拟桌面" "Virtual desktop"}}</span></button>
+    <button class="desk-dock-item" data-app="settings" data-title="{{.T "设置" "Settings"}}" data-url="/settings" data-icon="settings">{{icon "settings"}}<span>{{.T "设置" "Settings"}}</span></button>
+  </div>
+  <div class="desk-launcher-menu d-none" id="desk-launcher-menu"></div>
+</div>
+{{end}}

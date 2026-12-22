@@ -25,7 +25,7 @@ Set-Location $root
 
 if (-not $Version) {
     $vf = Join-Path $root 'VERSION'
-    if (Test-Path $vf) { $Version = (Get-Content $vf -Raw).Trim() } else { $Version = '0.2.0' }
+    if (Test-Path $vf) { $Version = (Get-Content $vf -Raw).Trim() } else { $Version = '0.3.0' }
 }
 $Version = $Version.TrimStart('v')
 
@@ -60,3 +60,4 @@ if ($LASTEXITCODE -ne 0) {
 }
 $deb = Join-Path $root "dist/wisputer_${Version}_arm64.deb"
 Get-Item $deb | ForEach-Object { Write-Host ("built {0} ({1:N0} bytes)" -f $_.FullName, $_.Length) }
+

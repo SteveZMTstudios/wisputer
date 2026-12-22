@@ -5,14 +5,14 @@
     <h3 class="card-title">{{icon "apps"}} {{.T "应用" "Apps"}} <span class="badge bg-secondary-lt ms-1">{{len .Rows}}</span></h3>
     <div class="card-actions">
       {{if .Gh0stOS}}
-      <span class="text-secondary small me-2">{{.T "运行状态来自 Gh0st cgroup；用户设置写入 ~/.config/gh0st" "State comes from Gh0st cgroups; user settings write ~/.config/gh0st"}}</span>
-      <form method="post" action="/apps/reload" class="d-inline">
+      <span class="text-secondary small me-2">{{.T "状态来自 Gh0st cgroup；修改在下次启动生效" "State comes from Gh0st cgroups; changes apply on next start"}}</span>
+      <form hx-post="/apps/reload" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
         <input type="hidden" name="_csrf" value="{{$.CSRF}}">
         <input type="hidden" name="back" value="/apps">
         <button type="submit" class="btn btn-sm btn-outline-secondary">{{icon "refresh"}} {{.T "重载 shell 配置" "Reload shell config"}}</button>
       </form>
       {{else}}
-      <span class="text-secondary small">{{.T "原厂 Cardputer Zero 系统（APPLaunch）· 只读详情" "Stock Cardputer Zero system (APPLaunch) · read-only details"}}</span>
+      <span class="text-secondary small">{{.T "原厂 Cardputer Zero 系统（APPLaunch）；隔离与权限设置仅适用于 Gh0st OS。" "Stock Cardputer Zero system (APPLaunch); isolation and permission settings apply only to Gh0st OS."}}</span>
       {{end}}
     </div>
   </div>
@@ -22,6 +22,7 @@
         <tr>
           <th>{{.T "应用" "App"}}</th>
           <th>{{.T "来源" "Source"}}</th>
+          {{if .Gh0stOS}}<th>{{.T "隔离 / 权限" "Isolation / permissions"}}</th>{{end}}
           <th>{{.T "运行状态" "Running"}}</th>
           <th class="text-end">{{.T "操作" "Actions"}}</th>
         </tr>
@@ -43,15 +44,45 @@
             {{if and $.Data.Gh0stOS .St.Background}}<span class="badge bg-green-lt">{{$.T "可后台" "background"}}</span>{{end}}
             {{if .App.Terminal}}<span class="badge bg-purple-lt">Terminal</span>{{end}}
           </td>
+          {{if $.Data.Gh0stOS}}
           <td>
-            {{if not $.Data.Gh0stOS}}<span class="badge bg-secondary-lt">{{$.T "未知" "unknown"}}</span>
-            {{else if eq .St.Running "running"}}<span class="badge bg-green-lt">{{icon "player-play"}} {{$.T "运行中" "running"}}</span>
+            {{if eq .St.Isolation "built_in"}}<span class="badge bg-blue-lt">{{$.T "内置" "built-in"}}</span>
+            {{else if eq .St.Isolation "unsandboxed"}}<span class="badge bg-red-lt">{{$.T "已退出沙箱" "unsandboxed"}}</span>
+            {{else}}<span class="badge bg-green-lt">{{$.T "沙箱中" "sandboxed"}}</span>{{end}}
+            {{if not .St.Grants.Network}}<span class="badge bg-orange-lt">{{$.T "无网络" "no net"}}</span>{{end}}
+            {{if not .St.Grants.Camera}}<span class="badge bg-orange-lt">{{$.T "无相机" "no cam"}}</span>{{end}}
+            {{if not .St.Grants.Mic}}<span class="badge bg-orange-lt">{{$.T "无麦克风" "no mic"}}</span>{{end}}
+            {{if .St.Grants.Keyboard}}<span class="badge bg-red-lt">{{$.T "直接键盘" "direct kb"}}</span>{{end}}
+            {{if .St.Grants.Input}}<span class="badge bg-orange-lt">{{$.T "输入法" "IME"}}</span>{{end}}
+            {{if .St.Grants.Nettools}}<span class="badge bg-red-lt">nettools</span>{{end}}
+            {{if ne .St.RootAccess "ask"}}<span class="badge bg-red-lt">root: {{.St.RootAccess}}</span>{{end}}
+          </td>
+          {{end}}
+          <td>
+            {{if eq .St.Running "running"}}<span class="badge bg-green-lt">{{icon "player-play"}} {{$.T "运行中" "running"}}</span>
             {{else if eq .St.Running "paused"}}<span class="badge bg-yellow-lt">{{$.T "已暂停" "paused"}}</span>
             {{else if eq .St.Running "unknown"}}<span class="badge bg-secondary-lt">{{$.T "未知" "unknown"}}</span>
             {{else}}<span class="badge bg-secondary-lt">{{$.T "已停止" "stopped"}}</span>{{end}}
             {{if .St.MemoryBytes}}<div class="small text-secondary">{{humanBytes .St.MemoryBytes}}</div>{{end}}
           </td>
-          <td class="text-end"><a href="/apps/{{.App.Stem}}" class="btn btn-sm btn-outline-primary">{{$.T "详情" "Details"}}</a></td>
+          <td class="text-end">
+            <div class="btn-list justify-content-end">
+              <a href="/apps/{{.App.Stem}}" class="btn btn-sm btn-outline-primary">{{$.T "详情" "Details"}}</a>
+              {{if and $.Data.Gh0stOS $.Data.Ctl}}
+                {{if or (eq .St.Running "stopped") (eq .St.Running "unknown")}}
+                <form hx-post="/apps/{{.App.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="open"><input type="hidden" name="back" value="/apps">
+                  <button class="btn btn-sm btn-primary" type="submit">{{icon "player-play"}} {{$.T "打开" "Open"}}</button>
+                </form>
+                {{else}}
+                <form hx-post="/apps/{{.App.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="stop"><input type="hidden" name="back" value="/apps">
+                  <button class="btn btn-sm btn-outline-danger" type="submit">{{icon "player-stop"}} {{$.T "关闭" "Stop"}}</button>
+                </form>
+                {{end}}
+              {{end}}
+            </div>
+          </td>
         </tr>
       {{end}}
       </tbody>

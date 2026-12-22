@@ -250,6 +250,39 @@ func (s *Server) renderPartial(w http.ResponseWriter, pageFile, templateName str
 	_, _ = w.Write(buf.Bytes())
 }
 
+// ReauthData feeds the shared password dialog fragment.
+type ReauthData struct {
+	i18n.Translator
+	Action string
+	CSRF   string
+	Fields map[string]string
+	Reason string
+	Hint   string
+	User   string
+	Error  string
+	Tool   string // "helper" or "sudo"
+}
+
+func (s *Server) renderReauth(w http.ResponseWriter, r *http.Request, action string, fields map[string]string, tool, reason, errMsg string) {
+	sess := sessionFrom(r)
+	if sess == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	tr := s.langForReq(r)
+	hint := tr.T("密码由 gh0st-helper 校验；成功后 5 分钟内其他特权操作无需再次输入。",
+		"gh0st-helper verifies the password; after success, other privileged actions need no password for 5 minutes.")
+	if tool == "sudo" {
+		hint = tr.T("系统特权操作由 sudo 校验设备密码（密码经 stdin 传入）；操作结束后清除 sudo 时间戳。",
+			"Privileged system operations check the device password with sudo (the password is sent on stdin); the sudo timestamp is cleared when the operation ends.")
+	}
+	user := s.Config().Auth.DeviceUser
+	data := ReauthData{
+		Translator: tr, Action: action, CSRF: sess.CSRF, Fields: fields, Reason: reason, Hint: hint, User: user, Error: errMsg, Tool: tool,
+	}
+	s.renderPartial(w, "layout.html", "reauth_modal", data)
+}
+
 func unixTime(sec int64) time.Time { return time.Unix(sec, 0) }
 
 func humanAgo(d time.Duration) string {

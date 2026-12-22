@@ -31,6 +31,13 @@
     initTerminalIfNeeded();
   });
 
+  document.addEventListener("submit", function (ev) {
+    var f = ev.target;
+    if (f && f.getAttribute && f.getAttribute("data-confirm")) {
+      if (!window.confirm(f.getAttribute("data-confirm"))) ev.preventDefault();
+    }
+  });
+
   document.addEventListener("click", function (ev) {
     var btn = ev.target.closest("[data-close-modal]");
     if (btn) {

@@ -1,0 +1,136 @@
+{{define "content"}}{{with .Data}}
+<div id="svc-body" hx-get="/services/fragment?scope={{.Scope}}&q={{.Query}}" hx-trigger="every 5s" hx-target="#svc-body" hx-swap="innerHTML">
+{{template "services_body" .}}
+</div>
+{{end}}{{end}}
+
+{{define "services_body"}}{{$csrf := .CSRF}}{{$scope := .Scope}}{{with .}}
+<div class="card">
+  <div class="card-header">
+    <h3 class="card-title">{{icon "server"}} {{.T "systemd 服务" "systemd services"}}</h3>
+    <div class="card-actions d-flex flex-wrap gap-1">
+      <span class="badge bg-blue-lt">{{.Tf "共 %d" "%d total" .Snapshot.Total}}</span>
+      <span class="badge bg-green-lt">{{.Tf "运行 %d" "%d running" .Snapshot.Running}}</span>
+      {{if .Snapshot.Failed}}<span class="badge bg-red-lt">{{.Tf "失败 %d" "%d failed" .Snapshot.Failed}}</span>{{end}}
+      {{if .Snapshot.Enabled}}<span class="badge bg-secondary-lt">{{.Tf "开机启用 %d" "%d enabled" .Snapshot.Enabled}}</span>{{end}}
+    </div>
+  </div>
+  <div class="card-body border-bottom">
+    <form method="get" action="/services" class="row g-2 align-items-end">
+      <div class="col-12 col-md-3">
+        <label class="form-label" for="svc-scope">{{.T "范围" "Scope"}}</label>
+        <select id="svc-scope" name="scope" class="form-select">
+          <option value="all" {{if eq .Scope "all"}}selected{{end}}>{{.T "全部" "All"}}</option>
+          <option value="system" {{if eq .Scope "system"}}selected{{end}}>{{.T "系统服务" "System"}}</option>
+          <option value="user" {{if eq .Scope "user"}}selected{{end}}>{{.T "用户服务" "User"}}</option>
+        </select>
+      </div>
+      <div class="col-12 col-md-5">
+        <label class="form-label" for="svc-q">{{.T "搜索单元名或说明" "Search unit name or description"}}</label>
+        <input id="svc-q" class="form-control" type="search" name="q" value="{{.Query}}" placeholder="{{.T "例如 ssh、gh0st、network" "for example ssh, gh0st, network"}}">
+      </div>
+      <div class="col-6 col-md-2">
+        <button class="btn btn-primary w-100" type="submit">{{icon "search"}} {{.T "筛选" "Filter"}}</button>
+      </div>
+    </form>
+    <div class="small text-secondary mt-2">
+      {{.T "每 5 秒自动刷新；系统服务操作需要设备密码，操作后清除 sudo 时间戳。用户服务以设备用户身份直接执行。" "auto-refreshes every 5 s; system service actions need the device password and clear the sudo timestamp afterwards. User services run directly as the device user."}}
+      {{if not .Snapshot.UserAvailable}}<span class="text-orange"> · {{.T "用户级 systemd 不可用" "user systemd is not available"}}</span>{{end}}
+      {{if .Snapshot.Error}}<span class="text-danger"> · {{.Snapshot.Error}}</span>{{end}}
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm table-vcenter card-table">
+      <thead>
+        <tr>
+          <th>{{.T "单元" "Unit"}}</th>
+          <th>{{.T "范围" "Scope"}}</th>
+          <th>{{.T "状态" "State"}}</th>
+          <th>{{.T "开机" "Boot"}}</th>
+          <th class="text-end">{{.T "操作" "Actions"}}</th>
+        </tr>
+      </thead>
+      <tbody>
+      {{range .Rows}}
+        <tr>
+          <td><div class="fw-semibold small-mono">{{.Name}}</div>{{if .Description}}<div class="small text-secondary">{{short .Description 90}}</div>{{end}}</td>
+          <td><span class="badge {{if eq .Scope "user"}}bg-azure-lt{{else}}bg-purple-lt{{end}}">{{.Scope}}</span></td>
+          <td>
+            {{if eq .Active "active"}}<span class="badge bg-green-lt">{{.Active}}</span>
+            {{else if eq .Active "failed"}}<span class="badge bg-red-lt">{{.Active}}</span>
+            {{else if or (eq .Active "activating") (eq .Active "deactivating") (eq .Active "reloading")}}<span class="badge bg-orange-lt">{{.Active}}</span>
+            {{else}}<span class="badge bg-secondary-lt">{{.Active}}</span>{{end}}
+            {{if .Sub}}<span class="small text-secondary ms-1">{{.Sub}}</span>{{end}}
+          </td>
+          <td>
+            {{if eq .UnitFileState "enabled"}}<span class="badge bg-green-lt">enabled</span>
+            {{else if eq .UnitFileState "disabled"}}<span class="badge bg-secondary-lt">disabled</span>
+            {{else if eq .UnitFileState "masked"}}<span class="badge bg-red-lt">masked</span>
+            {{else if .UnitFileState}}<span class="badge bg-secondary-lt">{{.UnitFileState}}</span>
+            {{else}}<span class="text-secondary">-</span>{{end}}
+          </td>
+          <td class="text-end">
+            {{if or (eq .Active "active") (eq .Active "activating") (eq .Active "reloading")}}
+            <form hx-post="/services/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+              <input type="hidden" name="_csrf" value="{{$csrf}}">
+              <input type="hidden" name="scope" value="{{.Scope}}">
+              <input type="hidden" name="unit" value="{{.Name}}">
+              <input type="hidden" name="action" value="stop">
+              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <button class="btn btn-sm btn-outline-danger" type="submit">{{$.T "停止" "Stop"}}</button>
+            </form>
+            <form hx-post="/services/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+              <input type="hidden" name="_csrf" value="{{$csrf}}">
+              <input type="hidden" name="scope" value="{{.Scope}}">
+              <input type="hidden" name="unit" value="{{.Name}}">
+              <input type="hidden" name="action" value="restart">
+              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <button class="btn btn-sm btn-outline-primary" type="submit">{{$.T "重启" "Restart"}}</button>
+            </form>
+            <form hx-post="/services/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+              <input type="hidden" name="_csrf" value="{{$csrf}}">
+              <input type="hidden" name="scope" value="{{.Scope}}">
+              <input type="hidden" name="unit" value="{{.Name}}">
+              <input type="hidden" name="action" value="reload">
+              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <button class="btn btn-sm btn-outline-secondary" type="submit">{{$.T "重载" "Reload"}}</button>
+            </form>
+            {{else}}
+            <form hx-post="/services/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+              <input type="hidden" name="_csrf" value="{{$csrf}}">
+              <input type="hidden" name="scope" value="{{.Scope}}">
+              <input type="hidden" name="unit" value="{{.Name}}">
+              <input type="hidden" name="action" value="start">
+              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <button class="btn btn-sm btn-outline-success" type="submit">{{$.T "启动" "Start"}}</button>
+            </form>
+            {{end}}
+            {{if eq .UnitFileState "enabled"}}
+            <form hx-post="/services/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+              <input type="hidden" name="_csrf" value="{{$csrf}}">
+              <input type="hidden" name="scope" value="{{.Scope}}">
+              <input type="hidden" name="unit" value="{{.Name}}">
+              <input type="hidden" name="action" value="disable">
+              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <button class="btn btn-sm btn-outline-secondary" type="submit">{{$.T "禁用开机" "Disable"}}</button>
+            </form>
+            {{else if eq .UnitFileState "disabled"}}
+            <form hx-post="/services/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+              <input type="hidden" name="_csrf" value="{{$csrf}}">
+              <input type="hidden" name="scope" value="{{.Scope}}">
+              <input type="hidden" name="unit" value="{{.Name}}">
+              <input type="hidden" name="action" value="enable">
+              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <button class="btn btn-sm btn-outline-primary" type="submit">{{$.T "启用开机" "Enable"}}</button>
+            </form>
+            {{end}}
+          </td>
+        </tr>
+      {{else}}
+        <tr><td colspan="5" class="text-secondary">{{$.T "没有匹配的服务" "No matching units"}}</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}{{end}}

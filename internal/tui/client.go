@@ -148,8 +148,13 @@ type apiCertStatus struct {
 type apiSystem struct {
 	Hostname     string            `json:"hostname"`
 	Version      string            `json:"version"`
+	RootMode     bool              `json:"root_mode"`
 	Gh0stOS      bool              `json:"gh0st_os"`
+	DeviceUser   string            `json:"device_user"`
 	Web          apiWebStatus      `json:"web"`
+	AdminEnabled bool              `json:"admin_enabled"`
+	AdminSource  string            `json:"admin_source"`
+	Sessions     int               `json:"sessions"`
 	TLSTailscale bool              `json:"tls_tailscale"`
 	TLSCert      *apiCertStatus    `json:"tls_cert"`
 	Overview     system.Overview   `json:"overview"`
@@ -157,14 +162,18 @@ type apiSystem struct {
 	UpdateText   string            `json:"update_text"`
 	UpdateTone   string            `json:"update_tone"`
 	Progress     *gh0st.Progress   `json:"progress"`
+	CtlAvailable bool              `json:"ctl_available"`
+	CtlPath      string            `json:"ctl_path"`
 	Listen       string            `json:"listen"`
 	TLS          bool              `json:"tls"`
 	Lang         string            `json:"lang"`
 }
 
 type apiApps struct {
-	Snapshot gh0st.Snapshot `json:"snapshot"`
-	Gh0stOS  bool           `json:"gh0st_os"`
+	Snapshot     gh0st.Snapshot `json:"snapshot"`
+	CtlAvailable bool           `json:"ctl_available"`
+	CtlPath      string         `json:"ctl_path"`
+	Gh0stOS      bool           `json:"gh0st_os"`
 }
 
 type apiStore struct {
@@ -185,6 +194,27 @@ type apiPackage struct {
 	InstalledSize int64  `json:"installed_size_kb"`
 }
 
+type apiJob struct {
+	ID       string     `json:"id"`
+	Kind     string     `json:"kind"`
+	Title    string     `json:"title"`
+	State    string     `json:"state"`
+	ExitCode int        `json:"exit_code"`
+	Error    string     `json:"error"`
+	Lines    []string   `json:"lines"`
+	Started  time.Time  `json:"started"`
+	Ended    *time.Time `json:"ended"`
+}
+
+type apiSession struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	IP        string    `json:"ip"`
+	UserAgent string    `json:"user_agent"`
+	Created   time.Time `json:"created"`
+	LastSeen  time.Time `json:"last_seen"`
+}
+
 type apiPackages struct {
 	Gh0stOS        bool              `json:"gh0st_os"`
 	Packages       []apiPackage      `json:"packages"`
@@ -192,12 +222,14 @@ type apiPackages struct {
 	Update         gh0st.UpdateState `json:"update"`
 	UpdateText     string            `json:"update_text"`
 	Progress       *gh0st.Progress   `json:"progress"`
+	Jobs           []apiJob          `json:"jobs"`
 }
 
 func logsPath(source string, lines int) string {
 	return "/api/logs?source=" + url.QueryEscape(source) + "&lines=" + strconv.Itoa(lines)
 }
 
+// isAPIError reports whether err is an APIError with the given code.
 func isAPIError(err error, code string) (*APIError, bool) {
 	var ae *APIError
 	if errors.As(err, &ae) && (code == "" || ae.Code == code) {

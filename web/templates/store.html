@@ -1,65 +1,130 @@
 {{define "content"}}{{with .Data}}
-<div class="card mb-3">
-  <div class="card-header">
-    <h3 class="card-title">{{icon "shopping-bag"}} {{.T "M5 Store（只读）" "M5 Store (read-only)"}}</h3>
-    <div class="card-actions">
-      {{if .Gh0stOS}}
-      <span class="badge bg-{{.OutcomeTone}}-lt">{{default .OutcomeText "-"}}</span>
-      {{if .UpdatedText}}<span class="small text-secondary ms-2">{{.T "更新于" "updated"}} {{.UpdatedText}}</span>{{end}}
-      {{else}}
-      <span class="badge bg-secondary-lt">{{.T "原厂系统使用设备 App Store" "stock uses device App Store"}}</span>
-      {{end}}
-    </div>
-  </div>
+<div id="store-status" hx-get="/store/status/fragment" hx-trigger="every 5s" hx-target="#store-status" hx-swap="innerHTML">
+{{template "store_status" .}}
+</div>
+
+{{if not .Gh0stOS}}
+<div class="alert alert-info mt-3" role="alert">
+  {{.T "M5 Store 管理仅适用于 Gh0st OS。原厂 Cardputer Zero 系统使用设备上的 App Store 安装、更新或卸载应用。" "M5 Store management is available only on Gh0st OS. On the stock Cardputer Zero system, use the App Store on the device to install, update or remove apps."}}
+</div>
+{{else}}
+<div class="card mt-3">
   <div class="card-body">
-    <p class="text-secondary small mb-3">{{.T "此页只读取设备上 Store 的目录与安装状态。安装、卸载和更新由设备 M5 Store 完成，由 Gh0st OS 系统认证处理；wisputer 不请求密码，也不调用 helper/root。" "This page only reads the Store catalog and installed state from the device. Install, remove and update are done by the device M5 Store and handled by Gh0st OS authorization; wisputer requests no password and calls no helper or root."}}</p>
     <form method="get" action="/store" class="row g-2 align-items-end">
       <div class="col-12 col-md-4">
         <label class="form-label" for="store-q">{{.T "搜索" "Search"}}</label>
-        <input id="store-q" class="form-control" type="search" name="q" value="{{.Query}}" placeholder="{{.T "名称、包名、作者" "title, package, author"}}">
+        <input id="store-q" type="search" name="q" value="{{.Query}}" class="form-control" placeholder="{{.T "名称、包名、作者、分享码" "name, package, author, share code"}}">
       </div>
       <div class="col-6 col-md-3">
         <label class="form-label" for="store-cat">{{.T "分类" "Category"}}</label>
         <select id="store-cat" name="cat" class="form-select">
-          <option value="">{{.T "全部分类" "All"}}</option>
+          <option value="">{{.T "全部分类" "All categories"}}</option>
           {{range .Categories}}<option value="{{.}}" {{if eq . $.Data.Category}}selected{{end}}>{{.}}</option>{{end}}
         </select>
       </div>
-      <div class="col-6 col-md-3">
-        <label class="form-label" for="store-tab">{{.T "范围" "Scope"}}</label>
+      <div class="col-6 col-md-2">
+        <label class="form-label" for="store-tab">{{.T "范围" "Show"}}</label>
         <select id="store-tab" name="tab" class="form-select">
           <option value="all" {{if eq .Tab "all"}}selected{{end}}>{{.T "全部" "All"}}</option>
           <option value="installed" {{if eq .Tab "installed"}}selected{{end}}>{{.T "已安装" "Installed"}}</option>
           <option value="updates" {{if eq .Tab "updates"}}selected{{end}}>{{.T "有更新" "Updates"}}</option>
         </select>
       </div>
-      <div class="col-12 col-md-2"><button class="btn btn-primary w-100" type="submit">{{icon "search"}} {{.T "筛选" "Filter"}}</button></div>
+      <div class="col-12 col-md-3">
+        <button class="btn btn-primary w-100" type="submit">{{icon "search"}} {{.T "筛选" "Filter"}}</button>
+      </div>
     </form>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-header">
+    <h3 class="card-title">{{.Tf "应用列表（%d）" "Apps (%d)" (len .Rows)}}</h3>
+    <div class="card-actions btn-list">
+      <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="refresh"><input type="hidden" name="back" value="/store">
+        <button class="btn btn-sm btn-outline-secondary" type="submit">{{icon "refresh"}} {{.T "刷新目录" "Refresh catalog"}}</button>
+      </form>
+      <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="upgrade"><input type="hidden" name="mirror" value="{{.Mirror}}"><input type="hidden" name="back" value="/store">
+        <button class="btn btn-sm btn-outline-primary" type="submit">{{icon "player-track-next"}} {{.T "全部更新" "Update all"}}</button>
+      </form>
+      <span class="badge bg-secondary-lt align-self-center">{{.T "镜像" "mirror"}}: {{.Mirror}}</span>
+    </div>
   </div>
   <div class="table-responsive">
     <table class="table table-vcenter card-table">
-      <thead><tr><th>{{.T "应用" "App"}}</th><th>{{.T "分类" "Category"}}</th><th class="text-end">{{.T "版本" "Version"}}</th><th>{{.T "已安装" "Installed"}}</th></tr></thead>
+      <thead><tr><th>{{.T "应用" "App"}}</th><th>{{.T "分类" "Category"}}</th><th>{{.T "版本 / 大小" "Version / size"}}</th><th>{{.T "状态" "Status"}}</th><th class="text-end">{{.T "操作" "Actions"}}</th></tr></thead>
       <tbody>
+      {{$d := .}}
       {{range .Rows}}
         <tr>
           <td>
             <div class="d-flex align-items-center gap-2">
-              <img class="app-icon" src="/store/icon/{{.App.Package}}" alt="" onerror="this.style.display='none'">
+              <img class="app-icon" src="/store/icon/{{.App.Package}}" alt="">
               <div>
-                <div class="fw-semibold"><a href="/store/{{.App.Package}}" class="text-body text-decoration-none">{{.App.Title}}</a></div>
-                <div class="small text-secondary">{{short .App.Summary 100}}</div>
+                <div class="fw-semibold"><a class="text-body text-decoration-none" href="/store/{{.App.Package}}">{{.App.Title}}</a></div>
+                <div class="small text-secondary">{{.App.Package}} · {{.App.Author}} · <span class="small-mono">{{.App.Share}}</span></div>
+                <div class="small text-secondary">{{.App.Summary}}</div>
               </div>
             </div>
           </td>
-          <td class="small">{{default .App.Category "-"}}</td>
-          <td class="text-end small">{{.App.Version}}</td>
-          <td>{{if .Installed}}<span class="badge bg-green-lt">{{.Installed}}</span>{{if .HasUpdate}} <span class="badge bg-orange-lt">{{$.T "可更新" "update"}}</span>{{end}}{{else}}<span class="text-secondary">-</span>{{end}}</td>
+          <td><span class="badge bg-azure-lt">{{.App.Category}}</span></td>
+          <td class="small">{{.App.Version}}<br><span class="text-secondary">{{humanBytes .App.Size}}</span></td>
+          <td>
+            {{if .Installed}}<span class="badge bg-green-lt">{{$d.T "已安装" "installed"}} {{.Installed}}</span>{{end}}
+            {{if .HasUpdate}}<span class="badge bg-orange-lt">{{$d.T "可更新" "update"}} → {{.App.Version}}</span>{{end}}
+            {{if and (not .Installed) (not .HasUpdate)}}<span class="badge bg-secondary-lt">{{$d.T "未安装" "not installed"}}</span>{{end}}
+          </td>
+          <td class="text-end">
+            <div class="btn-list justify-content-end">
+              <a href="/store/{{.App.Package}}" class="btn btn-sm btn-outline-secondary">{{$d.T "详情" "Details"}}</a>
+              {{if not .Installed}}
+              <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML">
+                <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="mirror" value="{{$d.Mirror}}"><input type="hidden" name="back" value="/store">
+                <button class="btn btn-sm btn-primary" type="submit">{{icon "download"}} {{$d.T "安装" "Install"}}</button>
+              </form>
+              {{else if .HasUpdate}}
+              <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML">
+                <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="mirror" value="{{$d.Mirror}}"><input type="hidden" name="back" value="/store">
+                <button class="btn btn-sm btn-orange" type="submit">{{icon "refresh"}} {{$d.T "更新" "Update"}}</button>
+              </form>
+              <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML">
+                <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="remove"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="back" value="/store">
+                <button class="btn btn-sm btn-outline-danger" type="submit">{{$d.T "卸载" "Remove"}}</button>
+              </form>
+              {{else}}
+              <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML">
+                <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="remove"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="back" value="/store">
+                <button class="btn btn-sm btn-outline-danger" type="submit">{{$d.T "卸载" "Remove"}}</button>
+              </form>
+              {{end}}
+            </div>
+          </td>
         </tr>
       {{else}}
-        <tr><td colspan="4" class="text-secondary">{{.T "没有匹配的应用（目录为空时在设备 M5 Store 刷新）" "No matching apps (refresh the catalog in the device M5 Store if empty)"}}</td></tr>
+        <tr><td colspan="5" class="text-center text-secondary py-4">{{if .View.Catalog}}{{$d.T "没有匹配的应用" "No matching apps"}}{{else}}{{$d.T "还没有 M5 应用列表，点击“刷新目录”。" "No M5 app list yet; click Refresh catalog."}}{{end}}</td></tr>
       {{end}}
       </tbody>
     </table>
   </div>
 </div>
+{{end}}
 {{end}}{{end}}
+
+{{define "store_status"}}
+<div class="card">
+  <div class="card-body d-flex flex-wrap align-items-center gap-2">
+    <span class="badge bg-{{.OutcomeTone}}-lt">{{.T "上次运行" "Last run"}}: {{.OutcomeText}}</span>
+    {{if .UpdatedText}}<span class="text-secondary small">{{.T "目录刷新于" "catalog refreshed"}} {{.UpdatedText}}</span>{{end}}
+    {{if .View.Catalog}}<span class="text-secondary small">{{.Tf "共 %d 个应用 · %d 个可更新" "%d apps · %d updates" (len .View.Catalog.Apps) (len .View.Updates)}}</span>{{end}}
+    {{if .View.Progress}}
+    <div class="w-100 mt-2">
+      <div class="d-flex justify-content-between small mb-1"><span>{{.View.Progress.Phase}} {{.View.Progress.Item}}</span><span>{{if .View.Progress.Percent}}{{derefPercent .View.Progress.Percent}}%{{else}}{{humanBytes .View.Progress.Done}} / {{humanBytes .View.Progress.Total}}{{end}}</span></div>
+      <div class="progress"><div class="progress-bar progress-bar-indeterminate"></div></div>
+    </div>
+    {{end}}
+    {{range .View.Errors}}<div class="text-danger small w-100">{{.}}</div>{{end}}
+  </div>
+</div>
+{{end}}

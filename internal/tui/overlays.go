@@ -15,6 +15,7 @@ type sectionKind int
 const (
 	secOverview sectionKind = iota
 	secProcesses
+	secServices
 	secApps
 	secStore
 	secPackages
@@ -22,7 +23,7 @@ const (
 	secAbout
 )
 
-var sections = []sectionKind{secOverview, secProcesses, secApps, secStore, secPackages, secLogs, secAbout}
+var sections = []sectionKind{secOverview, secProcesses, secServices, secApps, secStore, secPackages, secLogs, secAbout}
 
 type rootView struct {
 	sel int
@@ -32,19 +33,21 @@ type rootView struct {
 func (v *rootView) label(m *Model, s sectionKind) (string, string) {
 	switch s {
 	case secOverview:
-		return m.T("仪表盘", "Dashboard"), m.T("系统、CPU、内存、存储、网络", "system, CPU, memory, disks, network")
+		return m.T("仪表盘", "Dashboard"), m.T("系统、CPU、内存、存储、网络、服务", "system, CPU, memory, disks, network, services")
 	case secProcesses:
-		return m.T("进程", "Processes"), m.T("任务管理器：CPU/内存占用、排序、过滤、详情、本人进程信号", "task manager: CPU/MEM, sort, filter, details, signals for own processes")
+		return m.T("进程", "Processes"), m.T("任务管理器：CPU/内存占用、排序、过滤、查看详情、发送信号", "task manager: CPU/MEM, sort, filter, details, signals")
+	case secServices:
+		return m.T("系统服务", "Services"), m.T("systemd 服务/套接字/定时器：启动、停止、重启、重载、开机启用", "systemd units: start, stop, restart, reload, enable at boot")
 	case secApps:
-		return m.T("应用", "Apps"), m.T("运行状态与用户设置：置顶、文件夹、后台、权限", "running state and user settings: pins, folder, background, permissions")
+		return m.T("应用", "Apps"), m.T("运行状态、隔离与权限、置顶/文件夹/后台", "state, isolation & permissions, pin/folder/background")
 	case secStore:
-		return m.T("M5 Store", "M5 Store"), m.T("只读浏览 M5 应用目录（安装与更新在设备 Store 完成）", "read-only M5 catalog (install and updates happen in the device Store)")
+		return m.T("M5 Store", "M5 Store"), m.T("浏览、安装、卸载、更新 M5 应用", "browse, install, remove, update M5 apps")
 	case secPackages:
-		return m.T("软件包与更新", "Packages & Updates"), m.T("已安装软件包与更新状态的只读视图", "read-only installed packages and update state")
+		return m.T("软件包与更新", "Packages & Updates"), m.T("系统更新、已安装软件包、移除", "system updates, installed packages, removal")
 	case secLogs:
 		return m.T("日志", "Logs"), m.T("Gh0st 用户日志 / 系统日志", "Gh0st user journal / system journal")
 	default:
-		return m.T("关于", "About"), m.T("版本、监听地址、TLS 证书、语言与 Web 面板", "version, listen address, TLS certificate, language, web panel")
+		return m.T("关于", "About"), m.T("版本、监听地址、shell 控制补丁、语言", "version, listen address, shell ctl patch, language")
 	}
 }
 
@@ -104,6 +107,8 @@ func (v *rootView) open(m *Model) tea.Cmd {
 		return m.push(newOverviewView())
 	case secProcesses:
 		return m.push(newProcessesView())
+	case secServices:
+		return m.push(newServicesView())
 	case secApps:
 		return m.push(newAppsView())
 	case secStore:
@@ -120,6 +125,7 @@ func (v *rootView) menu(m *Model) []menuItem {
 	return []menuItem{
 		{Label: m.T("打开所选", "Open selected"), Hint: "", Action: func(m *Model) tea.Cmd { return v.open(m) }},
 		{Label: m.T("进程 / 任务管理器", "Processes / Task manager"), Action: func(m *Model) tea.Cmd { return m.push(newProcessesView()) }},
+		{Label: m.T("系统服务控制", "System service control"), Action: func(m *Model) tea.Cmd { return m.push(newServicesView()) }},
 		{Label: m.T("Web 面板状态与开关", "Web panel status & switch"), Hint: "w", Action: func(m *Model) tea.Cmd { return m.push(newAboutView()) }},
 		{Label: m.T("切换语言 (中文/English)", "Switch language (中文/English)"), Hint: "l", Action: func(m *Model) tea.Cmd { return m.toggleLang() }},
 		{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
@@ -248,29 +254,34 @@ func (v *menuView) Keys(m *Model, k string) (bool, tea.Cmd) {
 // --- help --------------------------------------------------------------------
 
 type helpView struct {
-	sel int
+	lines [][2]string
+	sel   int
 }
 
-func newHelpView() *helpView { return &helpView{} }
+func newHelpView() *helpView {
+	// localized in Body via markers: first element is zh, second en, third key label
+	return &helpView{}
+}
 
 var helpEntries = [][3]string{
-	{"4 / z / ←", "返回（过滤/编辑时清空或退出输入）", "Back (clears a filter or leaves an input)"},
+	{"4 / Z / ←", "返回（过滤/编辑时清空或退出输入）", "Back (clears a filter or leaves an input)"},
 	{"5 6 7", "底部动作条上写的动作", "The actions on the bottom action bar"},
 	{"8 (≡)", "菜单：该页全部动作及字母键", "Menu: every action of the page with its letter"},
-	{"f / x (↑/↓)", "上下移动；PgUp/PgDn 翻页", "Move up / down; PgUp/PgDn page"},
+	{"F / X (↑/↓)", "上下移动；PgUp/PgDn 翻页", "Move up / down; PgUp/PgDn page"},
 	{"Enter", "打开 / 确认", "Open / confirm"},
 	{"/", "过滤列表（空过滤时 Del/BS 返回）", "Filter the list (Del/BS on an empty filter goes back)"},
 	{"?", "本帮助", "This help"},
 	{"q", "返回；在主菜单退出", "Back; quits from the main menu"},
-	{"l", "切换界面语言（中文 / English）", "Switch interface language (中文 / English)"},
-	{"b / g", "日志：回到行首 / 顶部", "Logs: back to line start / top"},
 	{"", "", ""},
-	{"", "应用：Enter 进入详情；5 置顶/取消置顶，6 打开设置菜单（权限、文件夹、后台）。只修改用户自己的配置文件，不请求密码。", "Apps: Enter opens details; 5 pin/unpin, 6 opens the settings menu (permissions, folder, background). Only the user's config files are written; no password is requested."},
-	{"", "Store 与软件包为只读视图。安装、卸载、系统更新与 systemd 服务控制由 Gh0st OS 的系统认证与设备应用完成；wisputer 不收集密码，也不使用提权命令。", "Store and packages are read-only. Installation, removal, system updates and systemd service control belong to Gh0st OS system authorization and device apps; wisputer collects no passwords and uses no privilege-escalation commands."},
-	{"", "日志：f/x 或 PgUp/PgDn 上下滚动；z/c 或 ←/→ 左右滚动（b 回到行首，7 右移）；6 切换用户/系统日志。", "Logs: f/x or PgUp/PgDn scroll; z/c or ←/→ pan sideways (b resets, 7 pans right); 6 switches user/system journal."},
-	{"", "进程 / 任务管理器：f/x 移动；/ 过滤；s 切换排序（CPU/内存/PID/名称/用户/状态）；k 打开信号菜单；Enter 查看详情；r 刷新。只能向运行用户自己的进程发送信号，PID 1 与 wisputer 守护进程被拒绝。", "Processes / Task manager: f/x move; / filters; s cycles sort (CPU/MEM/PID/NAME/USER/STATE); k opens the signal menu; Enter shows details; r refreshes. Only the current user's own processes can be signalled; PID 1 and the wisputer daemon are refused."},
-	{"", "关于页：按 7 或 w 开关 Web 面板；按 c 续期 Tailscale 证书；按 l 切换语言。", "About page: press 7 or w to switch the web panel; press c to renew the Tailscale certificate; press l to change language."},
-	{"", "TUI 通过本机 Unix socket 访问 wisputer daemon；没有密码提示，也不修改系统文件。", "The TUI talks to the wisputer daemon over a local Unix socket; there are no password prompts and no system file changes."},
+	{"", "应用：Enter 进入详情；5 启动、6 停止、7 置顶、8 菜单（权限、文件夹、后台、隔离、root）。", "Apps: Enter opens details; 5 open, 6 stop, 7 pin, 8 menu (grants, folder, background, isolation, root)."},
+	{"", "隔离 / Network tools / Root access / 软件包移除 / Store 安装与卸载 / 系统更新安装需要设备密码；gh0st-helper 成功后 5 分钟内免重复输入。", "Isolation / Network tools / Root access / package removal / Store install & remove / update install need the device password; gh0st-helper remembers it for 5 minutes."},
+	{"", "Store：5 刷新目录，7 全部更新，8 菜单（镜像、过滤）；Enter 进入详情后安装/卸载/更新。已安装应用在详情页按 8 的设置菜单中管理隔离、Root 权限、权限访问、后台运行、置顶与文件夹（Gh0st OS）。", "Store: 5 refresh catalog, 7 update all, 8 menu (mirror, filter); Enter opens details to install/remove/update. On Gh0st OS, press 8 in an installed app's detail page for its settings menu: isolation, root access, permissions, background, pin and folder."},
+	{"", "软件包：5 卸载所选，6 检查系统更新，7 安装系统更新，8 菜单（停止、显示更新列表、过滤）。", "Packages: 5 remove selected, 6 check updates, 7 install updates, 8 menu (stop, show update list, filter)."},
+	{"", "日志：F/X 或 PgUp/PgDn 上下滚动；z/c 或 ←/→ 左右滚动（b 回到行首，7 右移）；6 切换用户/系统日志。", "Logs: F/X or PgUp/PgDn scroll; z/c or ←/→ pan sideways (b resets, 7 pans right); 6 switches user/system journal."},
+	{"", "进程 / 任务管理器：F/X 移动；/ 过滤；s 切换排序（CPU/内存/PID/名称/用户/状态）；k 打开信号菜单；Enter 查看详情；r 刷新。", "Processes / Task manager: F/X move; / filters; s cycles sort (CPU/MEM/PID/NAME/USER/STATE); k opens the signal menu; Enter shows details; r refreshes."},
+	{"", "系统服务：F/X 移动；s 切换范围（全部/系统/用户）；a 打开服务操作菜单（启动/停止/重启/重载/启用/禁用开机启动）；Enter 查看详情；r 刷新。", "Services: F/X move; s cycles scope (all/system/user); a opens the service action menu (start/stop/restart/reload/enable/disable); Enter shows details; r refreshes."},
+	{"", "关于页：按 7 开启或关闭 Web 面板；关闭后 TUI 与本地 socket 继续运行。", "About page: press 7 to turn the web panel on or off; when off, the TUI and local socket keep running."},
+	{"", "TUI 通过本机 Unix socket 访问 wisputer daemon；密码不写入磁盘或日志。", "The TUI talks to the wisputer daemon over a local Unix socket; passwords are not written to disk or logs."},
 }
 
 func (v *helpView) Title(m *Model) string { return m.T("帮助", "Help") }
@@ -296,6 +307,7 @@ func (v *helpView) Body(m *Model, w, h int) []row {
 			}
 		}
 	}
+	// Wrap long lines; keys shorter than width.
 	var wrapped []string
 	for _, l := range all {
 		ws := wrapText(l, w-1)
@@ -440,7 +452,9 @@ type inputView struct {
 	mask     bool
 	errMsg   string
 	onSubmit func(m *Model, value string) tea.Cmd
-	done     func(m *Model) tea.Cmd
+	// done is called after the view is popped (and before onSubmit runs); it
+	// lets passwordView submit a pendingAction.
+	done func(m *Model) tea.Cmd
 }
 
 func (v *inputView) Title(m *Model) string { return v.title }
@@ -496,6 +510,120 @@ func (v *inputView) submit(m *Model) tea.Cmd {
 	return nil
 }
 func (v *inputView) Keys(m *Model, k string) (bool, tea.Cmd) {
+	switch {
+	case k == "enter":
+		return true, v.submit(m)
+	case isBackKey(k):
+		return true, m.pop()
+	case k == "backspace":
+		if v.value == "" {
+			return true, m.pop()
+		}
+		v.value = dropLastRune(v.value)
+		return true, nil
+	}
+	if len(k) == 1 && k[0] >= 0x20 {
+		if runeCount(v.value) < 128 {
+			v.value += k
+		}
+		return true, nil
+	}
+	if len(k) > 1 && k[0] >= 0x20 && !strings.HasPrefix(k, "ctrl+") {
+		// UTF-8 runes arrive as a single multi-byte key string in bubbletea.
+		if runeCount(v.value) < 128 {
+			v.value += k
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+// --- password prompt ---------------------------------------------------------
+
+type passwordView struct {
+	pending *pendingAction
+	errMsg  string
+	value   string
+}
+
+func newPasswordView(pa *pendingAction, errMsg string) *passwordView {
+	return &passwordView{pending: pa, errMsg: errMsg}
+}
+func (v *passwordView) Title(m *Model) string {
+	return m.T("需要设备密码", "Device password required")
+}
+func (v *passwordView) Right(m *Model) string {
+	if v.pending != nil {
+		switch v.pending.Tool {
+		case "sudo":
+			return "sudo"
+		case "account":
+			return "unix_chkpwd"
+		}
+	}
+	return "gh0st-helper"
+}
+func (v *passwordView) Body(m *Model, w, h int) []row {
+	reason := m.T("此操作需要设备用户密码。", "This action requires the device user's password.")
+	hint := m.T("由 gh0st-helper 校验；成功后 5 分钟内其他特权操作无需再次输入。", "gh0st-helper verifies it; for 5 minutes other privileged actions need no password.")
+	if v.pending != nil && v.pending.Reason != "" {
+		reason = v.pending.Reason
+	}
+	if v.pending != nil {
+		switch v.pending.Tool {
+		case "sudo":
+			hint = m.T("系统特权操作由 sudo 校验设备密码（密码经 stdin 传入）；操作结束后清除 sudo 时间戳。", "Privileged system operations check the device password with sudo (the password is sent on stdin); the sudo timestamp is cleared when the operation ends.")
+		case "account":
+			hint = m.T("由 unix_chkpwd 校验设备密码；成功后吊销全部浏览器会话，本地 TUI 连接不受影响。", "unix_chkpwd verifies the device password; after success all browser sessions are revoked while the local TUI connection stays active.")
+		}
+	}
+	var rows []row
+	rows = append(rows, row{bg: cNone})
+	for _, l := range wrapText(reason, w-2) {
+		rows = append(rows, textRow(" "+l, cWhite, cNone))
+	}
+	rows = append(rows, row{bg: cNone})
+	boxW := w - 4
+	if boxW > 36 {
+		boxW = 36
+	}
+	shown := strings.Repeat("*", runeCount(v.value)) + "_"
+	r := row{bg: bgSel}
+	r.add(" "+pad(shown, boxW, false), style{fg: cWhite, bg: bgSel, bold: true})
+	rows = append(rows, r)
+	if v.errMsg != "" {
+		rows = append(rows, row{bg: cNone})
+		for _, l := range wrapText(v.errMsg, w-2) {
+			rows = append(rows, textRow(" "+l, cRed, cNone))
+		}
+	}
+	rows = append(rows, row{bg: cNone})
+	for _, l := range wrapText(hint, w-2) {
+		rows = append(rows, textRow(" "+l, cGrey, cNone))
+	}
+	return rows
+}
+func (v *passwordView) Chips(m *Model) []chip { return nil }
+func (v *passwordView) Typing() bool          { return true }
+func (v *passwordView) Footer(m *Model) [][2]string {
+	return [][2]string{{"Enter", m.T("完成", "OK")}, {"Del", m.T("返回", "back")}}
+}
+func (v *passwordView) Init(m *Model) tea.Cmd                        { return nil }
+func (v *passwordView) Refresh(m *Model) tea.Cmd                     { return nil }
+func (v *passwordView) Update(m *Model, msg tea.Msg) (bool, tea.Cmd) { return false, nil }
+func (v *passwordView) Back(m *Model) (bool, tea.Cmd)                { return true, m.pop() }
+func (v *passwordView) submit(m *Model) tea.Cmd {
+	if v.value == "" {
+		v.errMsg = m.T("输入密码", "Enter the password")
+		return nil
+	}
+	pw := v.value
+	v.value = ""
+	pa := withPassword(v.pending, pw)
+	m.popSilent()
+	return m.runAction(pa)
+}
+func (v *passwordView) Keys(m *Model, k string) (bool, tea.Cmd) {
 	switch {
 	case k == "enter":
 		return true, v.submit(m)

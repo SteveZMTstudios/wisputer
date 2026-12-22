@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="${1:-${VERSION:-0.2.0}}"
+VERSION="${1:-${VERSION:-0.3.0}}"
 VERSION="${VERSION#v}"
 
 mkdir -p bin
@@ -16,3 +16,4 @@ GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=vendor -trimpath \
 echo "built bin/wisputer-linux-arm64 ($(du -h bin/wisputer-linux-arm64 | cut -f1))"
 
 bash packaging/build-deb.sh "$VERSION"
+

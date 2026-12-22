@@ -20,6 +20,7 @@ import (
 	"github.com/creack/pty"
 
 	"wisputer/internal/auth"
+	"wisputer/internal/gh0st"
 )
 
 type wsFirstMsg struct {
@@ -35,12 +36,6 @@ type wsClientMsg struct {
 	Cols  int    `json:"cols"`
 	Rows  int    `json:"rows"`
 	Token string `json:"token"`
-}
-
-type wsServerMsg struct {
-	Type    string `json:"type"`
-	Code    int    `json:"code,omitempty"`
-	Message string `json:"message,omitempty"`
 }
 
 func clampDim(n, def, min, max int) int {
@@ -113,25 +108,19 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	cols := clampDim(first.Cols, 100, 20, 400)
 	rows := clampDim(first.Rows, 30, 5, 200)
 
+	cfg := s.Config()
+	devUser := cfg.Auth.DeviceUser
 	uid := os.Getuid()
-	devUser := os.Getenv("USER")
-	if devUser == "" {
-		if u, err := user.LookupId(strconv.Itoa(uid)); err == nil {
-			devUser = u.Username
-		}
-	}
-	if devUser == "" {
-		devUser = "user"
-	}
+	gid := os.Getgid()
 	home := s.P.Home
-	shell := os.Getenv("SHELL")
-	if u, err := user.LookupId(strconv.Itoa(uid)); err == nil {
-		if home == "" {
-			home = u.HomeDir
+	shell := "/bin/bash"
+	if u, err := user.Lookup(devUser); err == nil {
+		uid, _ = strconv.Atoi(u.Uid)
+		gid, _ = strconv.Atoi(u.Gid)
+		home = u.HomeDir
+		if sh := passwdShell(devUser); sh != "" {
+			shell = sh
 		}
-	}
-	if shell == "" || !filepathIsAbs(shell) {
-		shell = passwdShell(devUser)
 	}
 	if st, err := os.Stat(shell); err != nil || !st.Mode().IsRegular() || !filepathIsAbs(shell) {
 		shell = "/bin/bash"
@@ -148,6 +137,11 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		env = append(env, "XDG_RUNTIME_DIR="+xdg)
 	}
 	cmd.Env = env
+	if gh0st.IsRoot() && uid != 0 {
+		// Optional root deployment: the web terminal still runs as the
+		// unprivileged device user.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+	}
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {
 		s.sendWSJSON(ctx, ws, wsServerMsg{Type: "error", Message: tr.T("无法启动终端", "Failed to start the terminal")})
@@ -287,16 +281,6 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = s.sendWSJSON(context.Background(), ws, wsServerMsg{Type: "exit", Code: code})
-}
-
-func (s *Server) sendWSJSON(ctx context.Context, ws *websocket.Conn, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	return ws.Write(wctx, websocket.MessageText, b)
 }
 
 func passwdShell(name string) string {
