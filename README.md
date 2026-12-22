@@ -1,6 +1,6 @@
 # wisputer
 
-wisputer 是 M5Stack **Cardputer Zero** 的 Web 与终端管理面板，同时提供浏览器桌面与虚拟远程桌面。一个静态 Go 二进制同时提供后台服务（systemd）、Web 界面（Tabler + HTMX + xterm.js）与 TUI（Bubble Tea，按键与布局参照 M5Stack Peers）。支持 Gh0st OS 与出厂/Stock Cardputer Zero（APPLaunch）系统。
+wisputer 是 M5Stack **Cardputer Zero** 及普通 Linux（Ubuntu/Debian）服务器的 Web 与终端管理面板，同时提供浏览器桌面与虚拟远程桌面。一个静态 Go 二进制同时提供后台服务（systemd）、Web 界面（Tabler + HTMX + xterm.js）与 TUI（Bubble Tea，按键与布局参照 M5Stack Peers）。支持 Gh0st OS 与出厂/Stock Cardputer Zero（APPLaunch）系统。
 
 ## 功能
 
@@ -32,7 +32,7 @@ wisputer 是 M5Stack **Cardputer Zero** 的 Web 与终端管理面板，同时�
 
 - 配置文件：`~/.config/wisputer/config.json`（可选，不存在时使用默认值；可用 `--config` 覆盖）。
 - 状态目录：`~/.local/state/wisputer/`，包含 `sessions.json`、`web.json`、`ui.json`、`tls/`、`uploads/`、`jobs/`、`vdesk/` 等（目录 `0700`，文件 `0600`）。
-- 默认监听 `0.0.0.0:443`，启用 Tailscale 受信证书（`tailscale cert`）；无 Tailscale 时可在配置中改为 HTTP 8080 或自签证书。
+- 默认监听 `0.0.0.0:443`，启用 Tailscale 受信证书（`tailscale cert`）。首次安装时 `postinst` 会根据主机生成 `~/.config/wisputer/config.json`：检测到 Tailscale 运行时使用 443/HTTPS；普通 Ubuntu/Debian 服务器没有 Tailscale 时自动使用 `http://<host>:8080`，设备用户取 UID 1000 账户（不存在时取第一个普通用户），服务单元通过 systemd drop-in 适配其它 UID。安装后如账户不在 `sudo` 组，把该用户加入 `sudo` 组即可执行特权管理操作。
 - 数据目录示例字段见 `~/.local/state/wisputer` 与 `packaging/config.*.json`。
 
 ## 构建与安装

@@ -2,6 +2,7 @@ package gh0st
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 )
@@ -53,4 +54,22 @@ func FindStoreApp(snap Snapshot, pkg, desktop string) (App, AppState, bool) {
 		}
 	}
 	return App{}, AppState{}, false
+}
+
+// ResolveDeviceUser returns name when that account exists, otherwise the
+// account running the daemon. This keeps the default "steve" on Gh0st OS while
+// allowing the package to run on a normal Ubuntu or Debian server.
+func ResolveDeviceUser(name string) string {
+	if name != "" {
+		if _, err := user.Lookup(name); err == nil {
+			return name
+		}
+	}
+	if u, err := user.Current(); err == nil && u.Username != "" {
+		return u.Username
+	}
+	if name == "" {
+		return "root"
+	}
+	return name
 }

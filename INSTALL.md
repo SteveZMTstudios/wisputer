@@ -122,3 +122,24 @@ HTTP 8080 或自有证书：关闭 `tls.enabled`（或设置 `tls.tailscale=fals
 
 - 日志：`journalctl -u wisputer -f` 或 `journalctl --user -u wisputer -f`（按部署方式）。
 - 卸载：`sudo apt-get purge wisputer`。删除自身文件并清理旧版 `/etc/wisputer`、`/var/lib/wisputer` 残留；用户目录中的 `~/.config/gh0st`、`~/.config/cardputerzero`、`~/.local/state/gh0st`、`~/.config/wisputer`、`~/.local/state/wisputer` 保留，需要时手动删除。
+
+
+## 8 Ubuntu / Debian 普通服务器
+
+同一个 `.deb` 可以安装在普通 Ubuntu/Debian 服务器（不要求 Gh0st OS 或 Cardputer 硬件）：
+
+```sh
+sudo dpkg -i wisputer_0.3.0_arm64.deb   # 架构与主机一致时
+```
+
+- `postinst` 选择 UID 1000 账户（不存在时选择第一个普通登录用户），为该用户创建 `~/.config/wisputer/config.json` 和 `~/.local/state/wisputer`。
+- 未运行 Tailscale 的主机自动使用 `http://<host>:8080`；有 Tailscale 运行时使用 443/HTTPS。
+- 登录用户名默认为该服务器账户；若账户未设置登录密码，可设置独立管理员密码：
+
+  ```sh
+  wisputer passwd --config ~/.config/wisputer/config.json --stdin < new-password.txt
+  ```
+
+  或在终端交互运行 `wisputer passwd`。
+- 特权操作（进程信号、服务、`.deb` 安装/移除）通过该账户的 `sudo` 执行；请确保该用户在 `sudo` 组。Gh0st 专用功能（M5 Store、应用隔离、Gh0st 更新引擎）在普通 Ubuntu 上不可用，其它仪表盘、进程、服务、日志、终端、文件、软件包、桌面和虚拟桌面功能均可用。
+- 虚拟桌面需要安装 `sway wayvnc foot`（Debian/Ubuntu 软件源提供）；不安装不影响其余功能。

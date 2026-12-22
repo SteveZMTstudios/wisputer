@@ -69,7 +69,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8*1024)
-	if !sameOrigin(r) {
+	if !loginOriginAllowed(r) {
 		s.renderLogin(w, r, http.StatusForbidden, "跨站登录请求已被拒绝", "")
 		return
 	}

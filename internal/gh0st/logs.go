@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -81,6 +82,13 @@ type LogBatch struct {
 func ReadLogs(ctx context.Context, r runner.Runner, p Paths, source, unit string, lines int) LogBatch {
 	if r == nil {
 		r = runner.OS{}
+	}
+	if (source == "" || source == "user") && !p.IsGh0stOS() {
+		if fi, err := os.Stat(p.AppsStock); err != nil || !fi.IsDir() {
+			// A generic Linux system has no APPLaunch user unit: its daemon
+			// logs live in the system journal under wisputer.service.
+			source, unit = "system", "wisputer.service"
+		}
 	}
 	args, err := JournalArgs(source, unit, lines)
 	if err != nil {

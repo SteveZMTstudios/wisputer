@@ -360,19 +360,76 @@ func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 // sameOrigin checks Origin / Sec-Fetch-Site for state-changing browser
 // requests. Requests without Origin (curl, scripts) are allowed; cookie
 // carrying cross-site requests always carry Origin in modern browsers.
-func sameOrigin(r *http.Request) bool {
-	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
-		return false
+func hostNameOnly(host string) string {
+	host = strings.TrimSpace(strings.ToLower(host))
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
 	}
+	return strings.TrimSuffix(host, ".")
+}
+
+func originHost(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.EqualFold(raw, "null") {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return hostNameOnly(u.Host)
+}
+
+// sameOrigin accepts same-host requests even behind TLS reverse proxies or
+// privacy browsers that omit/rewrite ports, Origin or Sec-Fetch-Site. A
+// present Origin with a different host is always refused, as is a cross-site
+// Fetch Metadata request without a matching Origin.
+func sameOrigin(r *http.Request) bool {
+	want := hostNameOnly(r.Host)
+	forwarded := originHost(r.Header.Get("X-Forwarded-Host"))
 	origin := r.Header.Get("Origin")
+	if origin != "" {
+		if originHost(origin) == "" {
+			// Origin: null cannot be compared; fall through to Fetch Metadata.
+		} else {
+			got := originHost(origin)
+			if got == want || (forwarded != "" && got == forwarded) {
+				return true
+			}
+			return false
+		}
+	}
+	if ref := r.Header.Get("Referer"); ref != "" {
+		if got := originHost(ref); got != "" && (got == want || (forwarded != "" && got == forwarded)) {
+			return true
+		}
+	}
+	return !strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site")
+}
+
+// loginOriginAllowed is the relaxed same-origin check for the login form:
+// browsers and privacy proxies sometimes omit Origin or send Origin: null.
+// A concrete Origin with another host is still refused.
+func loginOriginAllowed(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
+		return !strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site")
+	}
+	if strings.EqualFold(origin, "null") {
 		return true
 	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
-		return false
+	got := originHost(origin)
+	if got == "" {
+		return true
 	}
-	return strings.EqualFold(u.Host, r.Host)
+	want := hostNameOnly(r.Host)
+	if got == want {
+		return true
+	}
+	if f := originHost(r.Header.Get("X-Forwarded-Host")); f != "" && got == f {
+		return true
+	}
+	return false
 }
 
 func (s *Server) requireCSRF(next http.HandlerFunc) http.HandlerFunc {

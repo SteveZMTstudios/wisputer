@@ -105,6 +105,7 @@ func cmdServe(args []string) error {
 		return err
 	}
 	paths := gh0st.DefaultPaths()
+	cfg.Auth.DeviceUser = gh0st.ResolveDeviceUser(cfg.Auth.DeviceUser)
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: levelFrom(cfg.Logging.Level)}))
 	srv, err := server.New(server.Options{
 		Config: cfg, ConfigPath: *cfgPath, Paths: paths, Version: version, Logger: logger,
@@ -149,7 +150,10 @@ func platformName(paths gh0st.Paths) string {
 	if paths.IsGh0stOS() {
 		return "gh0st-os"
 	}
-	return "stock-cardputer-zero"
+	if fi, err := os.Stat(paths.AppsStock); err == nil && fi.IsDir() {
+		return "stock-cardputer-zero"
+	}
+	return "linux"
 }
 
 type webCLIStatus struct {
