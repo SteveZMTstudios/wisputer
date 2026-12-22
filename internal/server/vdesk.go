@@ -23,6 +23,7 @@ type vdeskManager struct {
 	stopFn   func()
 	clients  int
 	starting bool
+	closed   bool
 	waitCh   chan struct{}
 	idle     *time.Timer
 }
@@ -34,6 +35,10 @@ func newVdeskManager(p gh0st.Paths) *vdeskManager {
 func (m *vdeskManager) acquire(ctx context.Context) (int, error) {
 	for {
 		m.mu.Lock()
+		if m.closed {
+			m.mu.Unlock()
+			return 0, context.Canceled
+		}
 		if m.idle != nil {
 			m.idle.Stop()
 			m.idle = nil
@@ -59,16 +64,23 @@ func (m *vdeskManager) acquire(ctx context.Context) (int, error) {
 		ch := m.waitCh
 		m.mu.Unlock()
 
-		port, stop, err := startVirtualDesktop(m.paths)
+		port, stop, err := startVirtualDesktop(ctx, m.paths)
 
 		m.mu.Lock()
 		m.starting = false
-		if err == nil {
+		closed := m.closed
+		if err == nil && !closed {
 			m.port = port
 			m.stopFn = stop
 		}
 		close(ch)
 		m.mu.Unlock()
+		if stop != nil && (err != nil || closed) {
+			stop()
+		}
+		if closed {
+			return 0, context.Canceled
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -77,7 +89,6 @@ func (m *vdeskManager) acquire(ctx context.Context) (int, error) {
 
 func (m *vdeskManager) release() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.clients > 0 {
 		m.clients--
 	}
@@ -87,32 +98,35 @@ func (m *vdeskManager) release() {
 		}
 		m.idle = time.AfterFunc(90*time.Second, func() {
 			m.mu.Lock()
-			defer m.mu.Unlock()
+			var fn func()
 			if m.clients == 0 && m.stopFn != nil {
-				m.stopFn()
+				fn = m.stopFn
 				m.stopFn = nil
 				m.port = 0
 			}
+			m.mu.Unlock()
+			if fn != nil {
+				fn()
+			}
 		})
 	}
+	m.mu.Unlock()
 }
 
 func (m *vdeskManager) Close() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.closed = true
 	if m.idle != nil {
 		m.idle.Stop()
 		m.idle = nil
 	}
-	if m.stopFn != nil {
-		m.stopFn()
-		m.stopFn = nil
-		m.port = 0
+	stop := m.stopFn
+	m.stopFn = nil
+	m.port = 0
+	m.mu.Unlock()
+	if stop != nil {
+		stop()
 	}
-}
-
-type vdeskPageData struct {
-	Embedded bool
 }
 
 func (s *Server) handleDesktopPage(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +136,7 @@ func (s *Server) handleDesktopPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleVdeskPage(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	s.renderPage(w, r, http.StatusOK, "virtual_desktop.html", tr.T("虚拟桌面", "Virtual desktop"), "vdesk", vdeskPageData{})
+	s.renderPage(w, r, http.StatusOK, "virtual_desktop.html", tr.T("虚拟桌面", "Virtual desktop"), "vdesk", nil)
 }
 
 func (s *Server) handleVdeskWS(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +161,8 @@ func (s *Server) handleVdeskWS(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	port, err := s.vdesk.acquire(ctx)
 	if err != nil {
-		http.Error(w, "virtual desktop unavailable: "+err.Error(), http.StatusServiceUnavailable)
+		s.log.Warn("virtual desktop unavailable", "err", err)
+		http.Error(w, "virtual desktop unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	defer s.vdesk.release()
@@ -204,5 +219,6 @@ func (s *Server) handleVdeskWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cancel()
+	_ = conn.Close()
 	<-done
 }

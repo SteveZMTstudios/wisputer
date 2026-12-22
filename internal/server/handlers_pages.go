@@ -462,16 +462,14 @@ type settingsData struct {
 		SessionCount int
 		RootMode     bool
 	}
-	Sessions     []sessionView
-	CurrentID    string
-	AdminEnabled bool
-	AdminSource  string // web, config, none
-	Ctl          bool
-	CtlPath      string
-	StateDir     string
-	ConfigFile   string
-	ConfigPath   string
-	Web          WebStatus
+	Sessions   []sessionView
+	CurrentID  string
+	Ctl        bool
+	CtlPath    string
+	StateDir   string
+	ConfigFile string
+	ConfigPath string
+	Web        WebStatus
 }
 
 type sessionView struct {
@@ -490,12 +488,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
 	d := settingsData{Translator: tr, CurrentID: sess.ID, Ctl: s.ctlAvailable(), CtlPath: gh0st.ShellCtlSocket(),
 		StateDir: s.P.StateDir, ConfigFile: s.cfgPath, ConfigPath: s.P.ConfigFile,
-		AdminEnabled: s.adminHash() != "", AdminSource: "none", Web: s.WebStatus()}
-	if _, err := os.Stat(s.adminHashPath()); err == nil {
-		d.AdminSource = "web"
-	} else if s.adminHash() != "" {
-		d.AdminSource = "config"
-	}
+		Web: s.WebStatus()}
 	certFP := ""
 	if cfg.TLS.Enabled {
 		if fp, err := certFingerprint(cfg.TLS.Cert); err == nil {

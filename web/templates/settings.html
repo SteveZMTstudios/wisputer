@@ -80,7 +80,7 @@
           {{range .Sessions}}
           <tr>
             <td class="small-mono">{{.ID}}{{if .Current}} <span class="badge bg-green-lt">{{$.T "本次" "current"}}</span>{{end}}</td>
-            <td><span class="badge {{if eq .Kind "device"}}bg-blue-lt{{else}}bg-purple-lt{{end}}">{{.Kind}}</span></td>
+            <td><span class="badge {{if eq .Kind "device"}}bg-blue-lt{{else}}bg-purple-lt{{end}}">{{if eq .Kind "pair"}}{{$.T "配对" "paired"}}{{else}}{{.Kind}}{{end}}</span></td>
             <td class="small">{{.IP}}</td>
             <td class="small text-secondary">{{short .UserAgent 60}}</td>
             <td class="small">{{.Created.Format "2006-01-02 15:04:05"}}</td>

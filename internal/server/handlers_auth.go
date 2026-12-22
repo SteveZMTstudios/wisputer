@@ -13,7 +13,6 @@ import (
 type loginData struct {
 	PlainHTTP bool
 	Next      string
-	Code      string
 }
 
 func safeNext(next string) string {
@@ -24,25 +23,13 @@ func safeNext(next string) string {
 	return next
 }
 
-func (s *Server) renderLoginCode(w http.ResponseWriter, r *http.Request, status int, errMsg, next, code string) {
-	s.renderLoginWithCode(w, r, status, errMsg, next, code)
-}
-
 func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, status int, errMsg, next string) {
-	s.renderLoginWithCode(w, r, status, errMsg, next, "")
-}
-
-func (s *Server) renderLoginWithCode(w http.ResponseWriter, r *http.Request, status int, errMsg, next, code string) {
 	tr := s.langForReq(r)
 	p := Page{
 		Translator: tr,
-		Title:      tr.T("登录", "Sign in"), Hostname: s.hostname(), Version: s.Version, Error: errMsg,
+		Title:      tr.T("浏览器配对", "Browser pairing"), Hostname: s.hostname(), Version: s.Version, Error: errMsg,
 		Path: "/login", IsLogin: true,
-		Data: loginData{
-			PlainHTTP: r.TLS == nil,
-			Next:      safeNext(next),
-			Code:      strings.TrimSpace(code),
-		},
+		Data: loginData{PlainHTTP: r.TLS == nil, Next: safeNext(next)},
 	}
 	t, ok := s.Pages["login.html"]
 	if !ok {
@@ -61,24 +48,24 @@ func (s *Server) renderLoginWithCode(w http.ResponseWriter, r *http.Request, sta
 }
 
 func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
-	// Already signed in: go to the dashboard.
 	if c, err := r.Cookie(cookieName); err == nil {
 		if _, ok := s.Sessions.Lookup(c.Value, s.nowTime()); ok {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
 	}
-	s.renderLoginCode(w, r, http.StatusOK, "", r.URL.Query().Get("next"), r.URL.Query().Get("code"))
+	s.renderLogin(w, r, http.StatusOK, "", r.URL.Query().Get("next"))
 }
 
 func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
+	tr := s.langForReq(r)
 	r.Body = http.MaxBytesReader(w, r.Body, 8*1024)
 	if !loginOriginAllowed(r) {
-		s.renderLogin(w, r, http.StatusForbidden, "跨站登录请求已被拒绝", "")
+		s.renderLogin(w, r, http.StatusForbidden, tr.T("跨站登录请求已被拒绝", "Cross-site login request refused"), "")
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		s.renderLogin(w, r, http.StatusBadRequest, "请求格式错误", "")
+		s.renderLogin(w, r, http.StatusBadRequest, tr.T("请求格式错误", "Invalid request format"), "")
 		return
 	}
 	next := safeNext(r.PostForm.Get("next"))
@@ -95,27 +82,15 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 			secs = 1
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		s.renderLoginCode(w, r, http.StatusTooManyRequests,
-			"尝试次数过多，"+strconv.Itoa(secs)+" 秒后重试", next, code)
-		return
-	}
-	if wait, ok := s.LoginLim.Check("login:global", now); !ok {
-		secs := int(math.Ceil(wait.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		s.renderLoginCode(w, r, http.StatusTooManyRequests, "登录尝试过于频繁，请稍后再试", next, code)
+		s.renderLogin(w, r, http.StatusTooManyRequests, tr.Tf("尝试次数过多，%d 秒后重试", "Too many attempts; retry in %d s", secs), next)
 		return
 	}
 	if !s.Pairs.Consume(code, now) {
 		s.LoginLim.Fail(key, now)
-		s.LoginLim.Fail("login:global", now)
-		s.renderLoginCode(w, r, http.StatusUnauthorized, "配对码无效或已过期", next, "")
+		s.renderLogin(w, r, http.StatusUnauthorized, tr.T("配对码无效或已过期", "The pairing code is invalid or expired"), next)
 		return
 	}
 	s.LoginLim.Success(key)
-	s.LoginLim.Success("login:global")
 	cfg := s.Config()
 	maxAge := -1
 	if cfg.Session.AbsoluteHours > 0 {
@@ -124,7 +99,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	token, sess, err := s.Sessions.Create("pair", ip, r.UserAgent(), now)
 	if err != nil {
 		s.log.Error("create session", "err", err)
-		s.renderLogin(w, r, http.StatusInternalServerError, "无法创建会话", next)
+		s.renderLogin(w, r, http.StatusInternalServerError, tr.T("无法创建会话", "Could not create a session"), next)
 		return
 	}
 	setSessionCookie(w, r, token, maxAge)

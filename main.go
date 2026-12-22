@@ -4,7 +4,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,7 +19,6 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"golang.org/x/term"
 
 	"wisputer/internal/config"
 	"wisputer/internal/gh0st"
@@ -325,82 +323,6 @@ func cmdPair(args []string) error {
 	return nil
 }
 
-func cmdPasswd(args []string) error {
-	fs := flag.NewFlagSet("passwd", flag.ContinueOnError)
-	cfgPath := fs.String("config", defaultConfigPath(), "configuration file")
-	fromStdin := fs.Bool("stdin", false, "read the new password from the first stdin line")
-	clear := fs.Bool("clear", false, "remove the standalone admin password")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	cfg, err := config.Load(*cfgPath)
-	if err != nil {
-		return err
-	}
-	paths := gh0st.DefaultPaths()
-	if *clear {
-		cfg.Auth.AdminPasswordHash = ""
-	} else {
-		var pw []byte
-		if *fromStdin {
-			rd := bufio.NewReader(os.Stdin)
-			line, err := rd.ReadString('\n')
-			if err != nil && line == "" {
-				return fmt.Errorf("read password from stdin: %w", err)
-			}
-			pw = []byte(strings.TrimRight(line, "\r\n"))
-		} else {
-			if !term.IsTerminal(int(os.Stdin.Fd())) {
-				return errors.New("stdin is not a terminal; use --stdin")
-			}
-			fmt.Fprint(os.Stderr, "New admin password: ")
-			a, err := term.ReadPassword(int(os.Stdin.Fd()))
-			fmt.Fprintln(os.Stderr)
-			if err != nil {
-				return err
-			}
-			fmt.Fprint(os.Stderr, "Repeat new admin password: ")
-			b, err := term.ReadPassword(int(os.Stdin.Fd()))
-			fmt.Fprintln(os.Stderr)
-			if err != nil {
-				return err
-			}
-			if string(a) != string(b) {
-				return errors.New("passwords do not match")
-			}
-			pw = a
-		}
-		if len(pw) < 8 {
-			return errors.New("the admin password needs at least 8 characters")
-		}
-		hash, err := config.HashPassword(pw)
-		for i := range pw {
-			pw[i] = 0
-		}
-		if err != nil {
-			return err
-		}
-		cfg.Auth.AdminPasswordHash = hash
-	}
-	if err := cfg.Save(*cfgPath); err != nil {
-		return fmt.Errorf("save config: %w", err)
-	}
-	// The web UI keeps its own override at StateDir/admin.json; remove it so
-	// this change takes effect.
-	override := filepath.Join(paths.StateDir, "admin.json")
-	if _, err := os.Stat(override); err == nil {
-		if err := os.Remove(override); err != nil {
-			return fmt.Errorf("remove web admin-password override %s: %w", override, err)
-		}
-	}
-	if *clear {
-		fmt.Println("standalone admin password cleared; restart wisputer.service if it is running")
-	} else {
-		fmt.Println("standalone admin password updated; restart wisputer.service if it is running")
-	}
-	return nil
-}
-
 func cmdGenCert(args []string) error {
 	fs := flag.NewFlagSet("gen-cert", flag.ContinueOnError)
 	hosts := fs.String("host", "", "comma-separated DNS names and IP addresses")
@@ -513,7 +435,6 @@ func cmdDoctor(args []string) error {
 	if cfg.TLS.Enabled {
 		fmt.Printf("tls: cert=%s key=%s tailscale=%v renew_before=%s\n", cfg.TLS.Cert, cfg.TLS.Key, cfg.TLS.Tailscale, cfg.TLS.MinValidity())
 	}
-	fmt.Printf("device user: %s uid=%d allow_device_password=%v admin_hash=%v\n", cfg.Auth.DeviceUser, gh0st.DeviceUID(cfg.Auth.DeviceUser), cfg.Auth.AllowDevicePassword, cfg.Auth.AdminPasswordHash != "")
 	check := func(label, path string) {
 		st := "missing"
 		if fi, err := os.Stat(path); err == nil {

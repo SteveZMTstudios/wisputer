@@ -117,51 +117,7 @@ func (v *processesView) rows() []system.ProcessInfo {
 	return out
 }
 
-func sortProcesses(rows []system.ProcessInfo, key string) {
-	// Local insertion sort via sort.Slice-like simple loops keeps this file
-	// independent of the web handler's sort helper.
-	for i := 1; i < len(rows); i++ {
-		for j := i; j > 0; j-- {
-			if !procLess(rows[j], rows[j-1], key) {
-				break
-			}
-			rows[j-1], rows[j] = rows[j], rows[j-1]
-		}
-	}
-}
-
-func procLess(a, b system.ProcessInfo, key string) bool {
-	switch key {
-	case "mem":
-		if a.RSSKB != b.RSSKB {
-			return a.RSSKB > b.RSSKB
-		}
-	case "pid":
-		if a.PID != b.PID {
-			return a.PID < b.PID
-		}
-	case "name":
-		if !strings.EqualFold(a.Name, b.Name) {
-			return strings.ToLower(a.Name) < strings.ToLower(b.Name)
-		}
-	case "user":
-		if a.User != b.User {
-			return a.User < b.User
-		}
-	case "state":
-		if a.State != b.State {
-			return a.State < b.State
-		}
-	default:
-		if a.CPUPercent != b.CPUPercent {
-			return a.CPUPercent > b.CPUPercent
-		}
-	}
-	if a.RSSKB != b.RSSKB {
-		return a.RSSKB > b.RSSKB
-	}
-	return a.PID < b.PID
-}
+func sortProcesses(rows []system.ProcessInfo, key string) { system.SortProcesses(rows, key) }
 
 func (v *processesView) current() (system.ProcessInfo, bool) {
 	rows := v.rows()

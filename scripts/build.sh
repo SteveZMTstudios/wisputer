@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="${1:-${VERSION:-0.4.0}}"
+VERSION="${1:-${VERSION:-0.4.1}}"
 VERSION="${VERSION#v}"
 
 mkdir -p bin

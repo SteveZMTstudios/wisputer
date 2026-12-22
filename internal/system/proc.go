@@ -5,7 +5,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -143,16 +142,7 @@ func (c *Collector) Processes() ProcessSnapshot {
 	c.procPrevAt = now
 	c.procMu.Unlock()
 
-	// Sorting in the collector keeps API consumers and default views stable.
-	sort.Slice(procs, func(i, j int) bool {
-		if procs[i].CPUPercent != procs[j].CPUPercent {
-			return procs[i].CPUPercent > procs[j].CPUPercent
-		}
-		if procs[i].RSSKB != procs[j].RSSKB {
-			return procs[i].RSSKB > procs[j].RSSKB
-		}
-		return procs[i].PID < procs[j].PID
-	})
+	SortProcesses(procs, "cpu")
 	for _, p := range procs {
 		snap.Total++
 		snap.Threads += p.Threads

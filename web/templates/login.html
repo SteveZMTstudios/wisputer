@@ -35,7 +35,7 @@
           <input type="hidden" name="next" value="{{.Data.Next}}">
           <div class="mb-3">
             <label class="form-label" for="code">{{.T "配对码" "Pairing code"}}</label>
-            <input type="text" class="form-control form-control-lg text-center text-uppercase small-mono" id="code" name="code" value="{{.Data.Code}}" placeholder="XXXX-XXXX" inputmode="latin" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" maxlength="12" required autofocus>
+            <input type="text" class="form-control form-control-lg text-center text-uppercase small-mono" id="code" name="code" placeholder="XXXX-XXXX" inputmode="latin" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" maxlength="12" required autofocus>
             <span class="form-hint mt-2 d-block">{{.T "配对码 10 分钟内有效，仅可使用一次；生成新码会使旧码失效。" "The code is valid for 10 minutes and works once; generating a new one invalidates the old code."}}</span>
           </div>
           <div class="form-footer">

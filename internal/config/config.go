@@ -8,11 +8,9 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -26,8 +24,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/crypto/argon2"
 )
 
 // DefaultAllowedCIDRs lets loopback, private LAN ranges, link-local, Tailscale
@@ -91,7 +87,6 @@ func (t TLSConfig) MinValidity() time.Duration {
 type AuthConfig struct {
 	DeviceUser          string `json:"device_user"`
 	AllowDevicePassword bool   `json:"allow_device_password"`
-	AdminPasswordHash   string `json:"admin_password_hash"`
 }
 
 type SessionConfig struct {
@@ -300,57 +295,6 @@ func IPAllowed(ip net.IP, nets []*net.IPNet) bool {
 		}
 	}
 	return false
-}
-
-// --- password hashing (Argon2id) -------------------------------------------
-
-const (
-	argonTime    uint32 = 3
-	argonMemory  uint32 = 32 * 1024
-	argonThreads uint8  = 2
-	argonKeyLen  uint32 = 32
-)
-
-// HashPassword encodes pw as an Argon2id PHC string with a random salt.
-func HashPassword(pw []byte) (string, error) {
-	if len(pw) == 0 {
-		return "", errors.New("password is empty")
-	}
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return "", err
-	}
-	key := argon2.IDKey(pw, salt, argonTime, argonMemory, argonThreads, argonKeyLen)
-	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
-		argon2.Version, argonMemory, argonTime, argonThreads,
-		base64.RawStdEncoding.EncodeToString(salt),
-		base64.RawStdEncoding.EncodeToString(key)), nil
-}
-
-// VerifyPassword checks pw against an encoded Argon2id hash in constant time.
-func VerifyPassword(encoded string, pw []byte) bool {
-	parts := strings.Split(encoded, "$")
-	if len(parts) != 6 || parts[1] != "argon2id" {
-		return false
-	}
-	var memory, iterations uint32
-	var threads uint8
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &iterations, &threads); err != nil {
-		return false
-	}
-	if memory == 0 || memory > 1024*1024 || iterations == 0 || iterations > 50 || threads == 0 {
-		return false
-	}
-	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
-	if err != nil || len(salt) < 8 {
-		return false
-	}
-	want, err := base64.RawStdEncoding.DecodeString(parts[5])
-	if err != nil || len(want) == 0 || len(want) > 64 {
-		return false
-	}
-	got := argon2.IDKey(pw, salt, iterations, memory, threads, uint32(len(want)))
-	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
 // --- self-signed TLS certificate -------------------------------------------

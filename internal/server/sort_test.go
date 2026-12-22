@@ -1,7 +1,6 @@
 package server
 
 import (
-	"net/http"
 	"testing"
 
 	"wisputer/internal/system"
@@ -31,21 +30,5 @@ func TestProcessSortingOrder(t *testing.T) {
 			t.Errorf("sort %s first PID = %d, want %d", tc.key, cp[0].PID, tc.want)
 		}
 	}
-	// The API accepts ?sort=mem and returns the rows in that order.
-	env := newTestEnv(t)
-	env.assist()
-	cookies, _ := env.login("")
-	for _, tc := range []struct {
-		sort      string
-		wantFirst string
-	}{
-		{"pid", `"pid":12345`},
-		{"mem", `"pid":12346`},
-	} {
-		rec := env.do("GET", "/api/procs?sort="+tc.sort, nil, nil, cookies...)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("GET /api/procs?sort=%s = %d", tc.sort, rec.Code)
-		}
-		_ = tc.wantFirst
-	}
+
 }

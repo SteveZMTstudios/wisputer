@@ -1,5 +1,5 @@
 {{define "content"}}
-<div id="wisdesk" data-csrf="{{.CSRF}}" data-lang="{{.Lang}}">
+<div id="wisdesk" data-csrf="{{.CSRF}}" data-lang="{{.Lang}}" data-t-min="{{.T "最小化" "Minimize"}}" data-t-max="{{.T "最大化" "Maximize"}}" data-t-close="{{.T "关闭" "Close"}}">
   <div class="desk-menubar">
     <div class="d-flex align-items-center gap-2">
       <span class="desk-brand">wisputer</span>

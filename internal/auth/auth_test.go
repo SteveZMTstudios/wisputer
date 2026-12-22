@@ -189,9 +189,3 @@ func TestSessionValidDoesNotSlide(t *testing.T) {
 		t.Error("revoked session valid")
 	}
 }
-
-func TestVerifyAdminPasswordEmptyHash(t *testing.T) {
-	if VerifyAdminPassword("", []byte("x")) {
-		t.Error("empty hash verified")
-	}
-}

@@ -38,21 +38,21 @@ wisputer 是 M5Stack **Cardputer Zero** 及普通 Linux（Ubuntu/Debian）服务
 ## 构建与安装
 
 ```powershell
-.\scripts\build.ps1 -Version 0.3.0
+.\scripts\build.ps1 -Version 0.4.1
 ```
 
 或在 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.3.0
+bash scripts/build.sh 0.4.1
 ```
 
-产物：`dist/wisputer_0.3.0_arm64.deb`。安装：
+产物：`dist/wisputer_0.4.1_arm64.deb`。安装：
 
 ```sh
-scp dist/wisputer_0.3.0_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.4.1_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.3.0_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.4.1_arm64.deb
 systemctl status wisputer
 ```
 

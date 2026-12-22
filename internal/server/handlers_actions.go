@@ -3,9 +3,7 @@ package server
 import (
 	"net/http"
 
-	"wisputer/internal/config"
 	"wisputer/internal/gh0st"
-	"wisputer/internal/i18n"
 )
 
 func formField(r *http.Request, name string) string {
@@ -195,95 +193,6 @@ func (s *Server) handleDiscardUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- settings actions ---------------------------------------------------------
-
-func (s *Server) verifyDevicePasswordForWeb(r *http.Request, tr i18n.Translator, passwordens ...string) (string, *svcErr) {
-	pw := ""
-	if len(passwordens) > 0 {
-		pw = passwordens[0]
-	}
-	ip := "unknown"
-	if pip := clientIP(r); pip != nil {
-		ip = pip.String()
-	}
-	key := "settings:" + ip
-	now := s.nowTime()
-	if wait, ok := s.PrivLim.Check(key, now); !ok {
-		secs := int(wait.Seconds()) + 1
-		return "", errLocked(tr.Tf("尝试过于频繁，%d 秒后重试", "Too many attempts; retry in %d s", secs), secs)
-	}
-	if pw == "" {
-		return "", errReauth(tr)
-	}
-	cfg := s.Config()
-	ok, err := gh0st.VerifyDevicePassword(r.Context(), s.Runner, s.P.Chkpwd, cfg.Auth.DeviceUser, []byte(pw))
-	if err != nil {
-		s.log.Error("verify device password", "err", err)
-	}
-	if !ok {
-		s.PrivLim.Fail(key, now)
-		return "", errWrong(tr.T("设备密码错误", "Wrong device password"))
-	}
-	s.PrivLim.Success(key)
-	return ip, nil
-}
-
-func (s *Server) handleAdminPasswordForm(w http.ResponseWriter, r *http.Request) {
-	tr := s.langForReq(r)
-	pw := formField(r, "password")
-	np := formField(r, "new_password")
-	np2 := formField(r, "new_password2")
-	if _, serr := s.verifyDevicePasswordForWeb(r, tr, pw); serr != nil {
-		if serr.Code == "reauth_required" || serr.Code == "wrong_password" || serr.Code == "locked" {
-			s.redirectFlash(w, r, "/settings", "danger", serr.Message)
-			return
-		}
-		s.redirectFlash(w, r, "/settings", "danger", serr.Message)
-		return
-	}
-	if len(np) < 8 {
-		s.redirectFlash(w, r, "/settings", "danger", tr.T("管理员密码至少需要 8 个字符", "The admin password needs at least 8 characters"))
-		return
-	}
-	if len(np) > 128 {
-		s.redirectFlash(w, r, "/settings", "danger", tr.T("管理员密码过长", "The admin password is too long"))
-		return
-	}
-	if np != np2 {
-		s.redirectFlash(w, r, "/settings", "danger", tr.T("两次输入的新密码不一致", "The two new passwords do not match"))
-		return
-	}
-	hash, err := config.HashPassword([]byte(np))
-	if err != nil {
-		s.redirectFlash(w, r, "/settings", "danger", tr.T("生成密码哈希失败", "Failed to hash the password"))
-		return
-	}
-	if err := s.setAdminHash(hash); err != nil {
-		s.redirectFlash(w, r, "/settings", "danger", tr.T("保存管理员密码失败: ", "Failed to save the admin password: ")+err.Error())
-		return
-	}
-	if tok := sessionToken(r); tok != "" {
-		s.Sessions.RevokeAll(tok)
-	}
-	s.log.Info("admin password updated from web settings")
-	s.redirectFlash(w, r, "/settings", "success", tr.T("独立管理员密码已更新；其他浏览器会话已退出。", "The standalone admin password was updated; other browser sessions were signed out."))
-}
-
-func (s *Server) handleAdminPasswordClear(w http.ResponseWriter, r *http.Request) {
-	tr := s.langForReq(r)
-	pw := formField(r, "password")
-	if _, serr := s.verifyDevicePasswordForWeb(r, tr, pw); serr != nil {
-		s.redirectFlash(w, r, "/settings", "danger", serr.Message)
-		return
-	}
-	if err := s.setAdminHash(""); err != nil {
-		s.redirectFlash(w, r, "/settings", "danger", tr.T("清除管理员密码失败: ", "Failed to clear the admin password: ")+err.Error())
-		return
-	}
-	if tok := sessionToken(r); tok != "" {
-		s.Sessions.RevokeAll(tok)
-	}
-	s.redirectFlash(w, r, "/settings", "success", tr.T("独立管理员密码已清除；其他浏览器会话已退出。", "The standalone admin password was cleared; other browser sessions were signed out."))
-}
 
 func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)

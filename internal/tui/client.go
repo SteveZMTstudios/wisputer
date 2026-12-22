@@ -152,8 +152,6 @@ type apiSystem struct {
 	Gh0stOS      bool              `json:"gh0st_os"`
 	DeviceUser   string            `json:"device_user"`
 	Web          apiWebStatus      `json:"web"`
-	AdminEnabled bool              `json:"admin_enabled"`
-	AdminSource  string            `json:"admin_source"`
 	Sessions     int               `json:"sessions"`
 	TLSTailscale bool              `json:"tls_tailscale"`
 	TLSCert      *apiCertStatus    `json:"tls_cert"`

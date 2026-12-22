@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"wisputer/internal/auth"
 	"wisputer/internal/config"
 	"wisputer/internal/gh0st"
 )
@@ -82,18 +83,19 @@ func (s *Server) failSvc(w http.ResponseWriter, e *svcErr) {
 // the 0600 socket or the TUI/CLI can create one.
 func (s *Server) apiPairNew(w http.ResponseWriter, r *http.Request) {
 	tr := s.apiLang(r)
-	code, exp, err := s.Pairs.Issue(s.nowTime(), 10*time.Minute)
+	now := s.nowTime()
+	code, exp, err := s.Pairs.Issue(now, auth.PairingTTL)
 	if err != nil {
 		s.writeError(w, r, http.StatusInternalServerError, "failed", err.Error(), 0)
 		return
 	}
-	secs := int(time.Until(exp).Seconds())
+	secs := int(exp.Sub(now).Seconds())
 	if secs < 0 {
 		secs = 0
 	}
 	s.writeData(w, http.StatusOK, map[string]any{
 		"code": code, "expires_at": exp.Unix(), "expires_in": secs,
-		"login_url": s.pairBaseURL() + "/login?code=" + code,
+		"login_url": s.pairBaseURL() + "/login",
 		"message":   tr.T("配对码已生成，请在浏览器登录页输入。", "Pairing code created; enter it on the browser login page."),
 	})
 }
@@ -131,7 +133,6 @@ func (s *Server) apiSystem(w http.ResponseWriter, r *http.Request) {
 		"hostname": s.hostname(), "version": s.Version, "root_mode": gh0st.IsRoot(),
 		"overview": d.O, "update": d.Update, "update_text": d.UpdateText, "update_tone": d.UpdateTone,
 		"progress": d.Progress, "ctl_available": d.Ctl, "ctl_path": gh0st.ShellCtlSocket(),
-		"admin_enabled": s.adminHash() != "", "admin_source": s.adminSourceNow(),
 		"listen": s.Config().Listen, "tls": s.Config().TLS.Enabled,
 		"tls_tailscale": s.Config().TLS.Tailscale, "tls_cert": s.certStatus(),
 		"sessions": s.Sessions.Count(s.nowTime()),
@@ -140,18 +141,6 @@ func (s *Server) apiSystem(w http.ResponseWriter, r *http.Request) {
 		"lang": string(tr.Lang),
 	}
 	s.writeData(w, http.StatusOK, data)
-}
-
-// adminSourceNow reports where the admin password hash comes from:
-// "web" (/var/lib/wisputer/admin.json override), "config" or "none".
-func (s *Server) adminSourceNow() string {
-	if _, err := os.Stat(s.adminHashPath()); err == nil {
-		return "web"
-	}
-	if s.adminHash() != "" {
-		return "config"
-	}
-	return "none"
 }
 
 // certStatus returns read-only certificate details for the TUI About page.
@@ -170,56 +159,6 @@ func (s *Server) certStatus() any {
 		"dns_names":   info.DNSNames,
 		"subject":     info.Subject,
 	}
-}
-
-// apiAdminPassword sets, changes or clears the standalone admin password.
-// It verifies the device password with unix_chkpwd and revokes all browser
-// sessions after a change. The local TUI calls it over the Unix socket.
-func (s *Server) apiAdminPassword(w http.ResponseWriter, r *http.Request) {
-	tr := s.apiLang(r)
-	var body struct {
-		Password    string `json:"password"`
-		NewPassword string `json:"new_password"`
-		Clear       bool   `json:"clear"`
-	}
-	if !decodeJSONBody(w, r, &body) {
-		return
-	}
-	if _, serr := s.verifyDevicePasswordForWeb(r, tr, body.Password); serr != nil {
-		s.failSvc(w, serr)
-		return
-	}
-	if body.Clear {
-		if err := s.setAdminHash(""); err != nil {
-			s.writeError(w, r, http.StatusInternalServerError, "failed", tr.T("清除管理员密码失败: ", "Failed to clear the admin password: ")+err.Error(), 0)
-			return
-		}
-		s.Sessions.RevokeAll("")
-		s.log.Info("admin password cleared via local API")
-		s.writeData(w, http.StatusOK, map[string]any{"message": tr.T("独立管理员密码已清除；全部浏览器会话已吊销。", "Standalone admin password cleared; all browser sessions were revoked.")})
-		return
-	}
-	np := body.NewPassword
-	if len(np) < 8 {
-		s.writeError(w, r, http.StatusBadRequest, "bad_request", tr.T("管理员密码至少需要 8 个字符", "The admin password needs at least 8 characters"), 0)
-		return
-	}
-	if len(np) > 128 {
-		s.writeError(w, r, http.StatusBadRequest, "bad_request", tr.T("管理员密码过长", "The admin password is too long"), 0)
-		return
-	}
-	hash, err := config.HashPassword([]byte(np))
-	if err != nil {
-		s.writeError(w, r, http.StatusInternalServerError, "failed", tr.T("生成密码哈希失败", "Failed to hash the password"), 0)
-		return
-	}
-	if err := s.setAdminHash(hash); err != nil {
-		s.writeError(w, r, http.StatusInternalServerError, "failed", tr.T("保存管理员密码失败: ", "Failed to save the admin password: ")+err.Error(), 0)
-		return
-	}
-	s.Sessions.RevokeAll("")
-	s.log.Info("admin password updated via local API")
-	s.writeData(w, http.StatusOK, map[string]any{"message": tr.T("独立管理员密码已更新；全部浏览器会话已吊销。", "Standalone admin password updated; all browser sessions were revoked.")})
 }
 
 // apiCertRefresh forces a Tailscale certificate renewal. The daemon reloads

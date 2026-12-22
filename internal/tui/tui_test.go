@@ -29,14 +29,13 @@ type fakeCall struct {
 }
 
 type fakeDaemon struct {
-	mu           sync.Mutex
-	calls        []fakeCall
-	password     string
-	stock        bool
-	webDisabled  bool
-	adminEnabled bool
-	lang         string
-	sessions     []apiSession
+	mu          sync.Mutex
+	calls       []fakeCall
+	password    string
+	stock       bool
+	webDisabled bool
+	lang        string
+	sessions    []apiSession
 }
 
 func (f *fakeDaemon) record(c fakeCall) {
@@ -80,22 +79,15 @@ func (f *fakeDaemon) authOrReject(w http.ResponseWriter, pw string) bool {
 func (f *fakeDaemon) fixtureSystem() apiSystem {
 	f.mu.Lock()
 	webOff := f.webDisabled
-	adminOn := f.adminEnabled
 	nSessions := len(f.sessions)
 	f.mu.Unlock()
 	web := apiWebStatus{Enabled: !webOff, Running: !webOff, Listen: "0.0.0.0:443", Scheme: "https", TLS: true}
-	adminSource := "none"
-	if adminOn {
-		adminSource = "web"
-	}
 	return apiSystem{
 		Hostname:     "cardputer",
 		Version:      "0.1.0-test",
 		RootMode:     false,
 		Gh0stOS:      !f.stock,
 		Web:          web,
-		AdminEnabled: adminOn,
-		AdminSource:  adminSource,
 		Sessions:     nSessions,
 		TLSTailscale: true,
 		TLS:          true,
@@ -262,26 +254,6 @@ func (f *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			writeData(w, map[string]any{"message": "Service action done"})
-		case path == "/api/admin-password":
-			pw, _ := body["password"].(string)
-			if pw != f.password {
-				writeErr(w, http.StatusUnauthorized, "wrong_password", "wrong password")
-				return
-			}
-			f.mu.Lock()
-			if clr, _ := body["clear"].(bool); clr {
-				f.adminEnabled = false
-			} else {
-				np, _ := body["new_password"].(string)
-				if len(np) < 8 {
-					f.mu.Unlock()
-					writeErr(w, http.StatusBadRequest, "bad_request", "The admin password needs at least 8 characters")
-					return
-				}
-				f.adminEnabled = true
-			}
-			f.mu.Unlock()
-			writeData(w, map[string]any{"message": "Admin password updated."})
 		case path == "/api/cert/refresh":
 			writeData(w, map[string]any{"message": "TLS certificate renewed."})
 		case strings.HasPrefix(path, "/api/sessions/") && strings.HasSuffix(path, "/revoke") && r.Method == "POST":

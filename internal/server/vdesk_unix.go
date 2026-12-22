@@ -4,6 +4,7 @@ package server
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -21,7 +22,7 @@ import (
 // detectWaylandDesktop looks for a running wlroots desktop session (for
 // example Gh0st OS's HDMI sway desktop) and returns its Wayland display and
 // first enabled output. A real HDMI output wins over a headless output.
-func detectWaylandDesktop(runtime string) (display, output string) {
+func detectWaylandDesktop(ctx context.Context, runtime string) (display, output string) {
 	ents, err := os.ReadDir(runtime)
 	if err != nil {
 		return "", ""
@@ -31,9 +32,11 @@ func detectWaylandDesktop(runtime string) (display, output string) {
 		if !strings.HasPrefix(name, "wayland-") || strings.HasSuffix(name, ".lock") {
 			continue
 		}
-		cmd := exec.Command("wlr-randr")
+		rctx, rcancel := context.WithTimeout(ctx, 2*time.Second)
+		cmd := exec.CommandContext(rctx, "wlr-randr")
 		cmd.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+runtime, "WAYLAND_DISPLAY="+name)
 		out, err := cmd.Output()
+		rcancel()
 		if err != nil {
 			continue
 		}
@@ -137,7 +140,7 @@ func pickPort() (int, error) {
 // is running. Otherwise it starts sway on card0 (HDMI) with the Gh0st OS
 // seat-less settings; if no usable DRM output exists (for example on a server
 // without HDMI) it falls back to a private headless sway output.
-func startVirtualDesktop(p gh0st.Paths) (int, func(), error) {
+func startVirtualDesktop(ctx context.Context, p gh0st.Paths) (int, func(), error) {
 	port, err := pickPort()
 	if err != nil {
 		return 0, nil, err
@@ -157,7 +160,7 @@ func startVirtualDesktop(p gh0st.Paths) (int, func(), error) {
 	// 1. An existing Wayland desktop (e.g. HDMI sway) is used directly so the
 	// browser sees exactly the same windows as the HDMI screen.
 	if runtime := os.Getenv("XDG_RUNTIME_DIR"); runtime != "" {
-		if display, output := detectWaylandDesktop(runtime); display != "" {
+		if display, output := detectWaylandDesktop(ctx, runtime); display != "" {
 			env := append(os.Environ(), "XDG_RUNTIME_DIR="+runtime, "WAYLAND_DISPLAY="+display)
 			cmd, done, err := startWayvnc(env, wayvncCfg, port, output)
 			if err == nil {

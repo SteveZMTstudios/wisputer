@@ -290,15 +290,6 @@ func (s *Store) saveLocked() error {
 	return nil
 }
 
-// VerifyAdminPassword checks pw against the configured Argon2id hash. A
-// missing hash never verifies.
-func VerifyAdminPassword(hash string, pw []byte) bool {
-	if hash == "" || len(pw) == 0 {
-		return false
-	}
-	return config.VerifyPassword(hash, pw)
-}
-
 var ErrNoSecret = errors.New("csrf token mismatch")
 
 // CheckCSRF compares the request header against the session's CSRF token.

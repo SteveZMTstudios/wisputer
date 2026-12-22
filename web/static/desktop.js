@@ -70,13 +70,13 @@
     title.className = "desk-win-title";
     title.textContent = meta.title || app;
     var btnMin = document.createElement("button");
-    btnMin.type = "button"; btnMin.className = "desk-win-btn"; btnMin.title = "Minimize";
+    btnMin.type = "button"; btnMin.className = "desk-win-btn"; btnMin.title = root.getAttribute("data-t-min") || "Minimize";
     btnMin.textContent = "–"; btnMin.setAttribute("data-win", "min");
     var btnMax = document.createElement("button");
-    btnMax.type = "button"; btnMax.className = "desk-win-btn"; btnMax.title = "Maximize";
+    btnMax.type = "button"; btnMax.className = "desk-win-btn"; btnMax.title = root.getAttribute("data-t-max") || "Maximize";
     btnMax.textContent = "□"; btnMax.setAttribute("data-win", "max");
     var btnClose = document.createElement("button");
-    btnClose.type = "button"; btnClose.className = "desk-win-btn desk-close"; btnClose.title = "Close";
+    btnClose.type = "button"; btnClose.className = "desk-win-btn desk-close"; btnClose.title = root.getAttribute("data-t-close") || "Close";
     btnClose.textContent = "×"; btnClose.setAttribute("data-win", "close");
     head.appendChild(title); head.appendChild(btnMin); head.appendChild(btnMax); head.appendChild(btnClose);
 

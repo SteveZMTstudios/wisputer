@@ -2,7 +2,6 @@ package server
 
 import (
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -21,48 +20,9 @@ type processesData struct {
 	Query    string
 }
 
-func validProcessSort(s string) string {
-	switch s {
-	case "mem", "pid", "name", "user", "state":
-		return s
-	default:
-		return "cpu"
-	}
-}
+func validProcessSort(s string) string { return system.NormalizeProcessSort(s) }
 
-func sortProcessRows(rows []system.ProcessInfo, key string) {
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := rows[i], rows[j]
-		switch key {
-		case "mem":
-			if a.RSSKB != b.RSSKB {
-				return a.RSSKB > b.RSSKB
-			}
-		case "pid":
-			return a.PID < b.PID
-		case "name":
-			if !strings.EqualFold(a.Name, b.Name) {
-				return strings.ToLower(a.Name) < strings.ToLower(b.Name)
-			}
-		case "user":
-			if a.User != b.User {
-				return a.User < b.User
-			}
-		case "state":
-			if a.State != b.State {
-				return a.State < b.State
-			}
-		default: // cpu
-			if a.CPUPercent != b.CPUPercent {
-				return a.CPUPercent > b.CPUPercent
-			}
-		}
-		if a.RSSKB != b.RSSKB {
-			return a.RSSKB > b.RSSKB
-		}
-		return a.PID < b.PID
-	})
-}
+func sortProcessRows(rows []system.ProcessInfo, key string) { system.SortProcesses(rows, key) }
 
 func (s *Server) buildProcessesData(r *http.Request) processesData {
 	tr := s.langForReq(r)

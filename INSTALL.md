@@ -14,23 +14,23 @@ wisputer 提供 Cardputer Zero 的 Web 管理面板、浏览器桌面、虚拟�
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.3.0
+.\scripts\build.ps1 -Version 0.4.1
 ```
 
 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.3.0
+bash scripts/build.sh 0.4.1
 ```
 
-产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.3.0_arm64.deb`。
+产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.4.1_arm64.deb`。
 
 ## 3 安装
 
 ```sh
-scp dist/wisputer_0.3.0_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.4.1_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.3.0_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.4.1_arm64.deb
 systemctl status wisputer
 ```
 
@@ -131,7 +131,7 @@ HTTP 8080 或自有证书：关闭 `tls.enabled`（或设置 `tls.tailscale=fals
 同一个 `.deb` 可以安装在普通 Ubuntu/Debian 服务器（不要求 Gh0st OS 或 Cardputer 硬件）：
 
 ```sh
-sudo dpkg -i wisputer_0.3.0_arm64.deb   # 架构与主机一致时
+sudo dpkg -i wisputer_0.4.1_arm64.deb   # 架构与主机一致时
 ```
 
 - `postinst` 选择 UID 1000 账户（不存在时选择第一个普通登录用户），为该用户创建 `~/.config/wisputer/config.json` 和 `~/.local/state/wisputer`。

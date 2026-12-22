@@ -1,6 +1,3 @@
-// Package auth: browser pairing codes. A signed-in browser is created by a
-// short-lived one-time code shown only on the device (TUI or local CLI); no
-// account password is accepted by the web login form.
 package auth
 
 import (
@@ -12,6 +9,9 @@ import (
 )
 
 const pairAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+// PairingTTL is how long a browser pairing code stays valid.
+const PairingTTL = 10 * time.Minute
 
 // Pairing holds at most one active browser pairing code. Issuing a new code
 // invalidates the previous one; consuming a code invalidates it immediately.
@@ -83,11 +83,4 @@ func (p *Pairing) Consume(input string, now time.Time) bool {
 	p.code = ""
 	p.expires = time.Time{}
 	return true
-}
-
-// Pending reports whether a code is currently usable.
-func (p *Pairing) Pending(now time.Time) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.code != "" && !now.After(p.expires)
 }

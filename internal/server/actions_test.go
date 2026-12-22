@@ -167,7 +167,7 @@ func TestAuthGuardsAndSecurityHeaders(t *testing.T) {
 	// Security headers on pages.
 	rec = env.do("GET", "/", nil, nil, cookies...)
 	h := rec.Header()
-	if !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'self'") || h.Get("X-Frame-Options") != "DENY" ||
+	if !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'self'") || h.Get("X-Frame-Options") != "SAMEORIGIN" ||
 		h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Cache-Control") != "no-store" || !strings.Contains(h.Get("Referrer-Policy"), "no-referrer") {
 		t.Errorf("security headers wrong: %+v", h)
 	}

@@ -114,31 +114,6 @@ func TestSaveAndWriteAtomic(t *testing.T) {
 	}
 }
 
-func TestPasswordHashing(t *testing.T) {
-	h, err := HashPassword([]byte("s3cret-pass"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if h == "s3cret-pass" || !VerifyPassword(h, []byte("s3cret-pass")) {
-		t.Fatalf("hash/verify failed: %s", h)
-	}
-	if VerifyPassword(h, []byte("wrong")) {
-		t.Error("wrong password verified")
-	}
-	h2, _ := HashPassword([]byte("s3cret-pass"))
-	if h == h2 {
-		t.Error("hashes should use random salts")
-	}
-	for _, bad := range []string{"", "plain", "$argon2id$v=19$m=0,t=1,p=1$AAAA$AAAA", "$argon2i$v=19$m=1024,t=1,p=1$AAAA$AAAA"} {
-		if VerifyPassword(bad, []byte("x")) {
-			t.Errorf("malformed hash %q verified", bad)
-		}
-	}
-	if _, err := HashPassword(nil); err == nil {
-		t.Error("empty password hashed")
-	}
-}
-
 func TestSelfSignedCertificate(t *testing.T) {
 	certPEM, keyPEM, fp, err := SelfSigned([]string{"cardputer.lan", "192.168.1.148", "::1"}, 30)
 	if err != nil {
