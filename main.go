@@ -6,13 +6,11 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -45,6 +43,7 @@ Usage:
                                                  generate a self-signed TLS certificate
   wisputer cert  [--tailscale] [--domain NAME] [--cert FILE] [--key FILE] [--force]
                                                  fetch or renew the Tailscale HTTPS certificate
+  wisputer web   [status|on|off] [--socket PATH]  show or switch the background web panel
   wisputer doctor [--config FILE]                read-only deployment self-check
   wisputer version                               print version
 `
@@ -72,6 +71,8 @@ func run(args []string) error {
 		return cmdGenCert(args[1:])
 	case "cert":
 		return cmdCert(args[1:])
+	case "web":
+		return cmdWeb(args[1:])
 	case "doctor":
 		return cmdDoctor(args[1:])
 	case "version", "--version", "-v":
@@ -117,70 +118,22 @@ func cmdServe(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// With tls.tailscale enabled, obtain or renew the publicly trusted
-	// Tailscale certificate for the device's MagicDNS name before binding.
-	if cfg.TLS.Enabled && cfg.TLS.Tailscale {
-		res, err := config.EnsureTailscaleCert(ctx, cfg.TLS.Cert, cfg.TLS.Key, "", cfg.TLS.MinValidity(), false, time.Now())
-		if err != nil {
-			srv.Close()
-			stop()
-			return fmt.Errorf("tailscale certificate: %w (set tls.tailscale=false and provide tls.cert/tls.key, or use listen 0.0.0.0:8080 with tls.enabled=false)", err)
-		}
-		if res.Changed {
-			logger.Info("tailscale certificate ready", "domain", res.Domain, "not_after", res.NotAfter.Format(time.RFC3339))
-		}
-	}
-
-	// Local Unix socket for the TUI. Failure is logged but does not stop the
-	// web panel.
+	// Local socket first: the TUI can show and switch the web panel even when
+	// the browser listener failed to start (for example without a Tailscale
+	// certificate or when the port is busy).
 	localDone := make(chan error, 1)
 	go func() { localDone <- srv.ServeLocal(ctx) }()
 
-	ln, err := net.Listen("tcp", cfg.Listen)
-	if err != nil {
-		stop()
-		return fmt.Errorf("listen %s: %w", cfg.Listen, err)
-	}
-	tlsEnabled := cfg.TLS.Enabled
-	if tlsEnabled {
-		tc, err := srv.TLSConfig()
-		if err != nil {
-			_ = ln.Close()
-			stop()
-			return fmt.Errorf("tls: %w", err)
-		}
-		ln = tls.NewListener(ln, tc)
-	}
-	httpSrv := &http.Server{
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       120 * time.Second,
-	}
-	errCh := make(chan error, 1)
-	go func() {
-		if err := httpSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
-		}
-		close(errCh)
-	}()
-	scheme := "http"
-	if tlsEnabled {
-		scheme = "https"
-	}
-	logger.Info("wisputer listening", "addr", cfg.Listen, "scheme", scheme, "version", version,
-		"root_mode", gh0st.IsRoot(), "lan_only", cfg.LanOnly, "socket", paths.SocketPath())
+	// Start the browser listener according to the persisted web switch. A
+	// start failure is reported in logs and WebStatus instead of stopping
+	// the daemon.
+	srv.StartWeb(ctx)
+	st := srv.WebStatus()
+	logger.Info("wisputer started", "version", version, "root_mode", gh0st.IsRoot(), "lan_only", cfg.LanOnly,
+		"platform", platformName(paths), "web_enabled", st.Enabled, "web_running", st.Running,
+		"web_scheme", st.Scheme, "web_listen", st.Listen, "socket", paths.SocketPath(), "web_error", st.Error)
 
-	select {
-	case <-ctx.Done():
-	case err := <-errCh:
-		if err != nil {
-			logger.Error("http server", "err", err)
-		}
-		stop()
-	}
-	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = httpSrv.Shutdown(shutCtx)
+	<-ctx.Done()
 	select {
 	case err := <-localDone:
 		if err != nil && ctx.Err() == nil {
@@ -189,6 +142,120 @@ func cmdServe(args []string) error {
 	case <-time.After(2 * time.Second):
 	}
 	srv.Close()
+	return nil
+}
+
+func platformName(paths gh0st.Paths) string {
+	if paths.IsGh0stOS() {
+		return "gh0st-os"
+	}
+	return "stock-cardputer-zero"
+}
+
+type webCLIStatus struct {
+	Enabled bool   `json:"enabled"`
+	Running bool   `json:"running"`
+	Listen  string `json:"listen"`
+	Scheme  string `json:"scheme"`
+	Error   string `json:"error"`
+}
+
+func printWebCLIStatus(st webCLIStatus) {
+	state := "stopped"
+	if st.Running {
+		state = "running"
+	} else if st.Enabled && st.Error != "" {
+		state = "failed"
+	}
+	fmt.Printf("web panel: %s\nenabled: %v\nlisten: %s://%s\n", state, st.Enabled, st.Scheme, st.Listen)
+	if st.Error != "" {
+		fmt.Printf("error: %s\n", st.Error)
+	}
+}
+
+func readWebState(dir string) bool {
+	data, err := os.ReadFile(filepath.Join(dir, "web.json"))
+	if err != nil {
+		return true
+	}
+	var st struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if json.Unmarshal(data, &st) != nil || st.Enabled == nil {
+		return true
+	}
+	return *st.Enabled
+}
+
+func writeWebState(dir string, enabled bool) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(map[string]bool{"enabled": enabled})
+	if err != nil {
+		return err
+	}
+	return config.WriteAtomic(filepath.Join(dir, "web.json"), append(data, '\n'), 0o600)
+}
+
+// cmdWeb shows or switches the browser-facing web panel over the local
+// control socket. When the daemon is not running, it saves the switch state
+// for the next start.
+func cmdWeb(args []string) error {
+	fs := flag.NewFlagSet("web", flag.ContinueOnError)
+	paths := gh0st.DefaultPaths()
+	socket := fs.String("socket", paths.SocketPath(), "daemon control socket")
+	action := "status"
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		action = strings.ToLower(args[0])
+		args = args[1:]
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if len(fs.Args()) > 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Args()[0])
+	}
+	if action != "status" && action != "on" && action != "off" {
+		return fmt.Errorf("unknown web action %q (use status, on or off)", action)
+	}
+	client := tui.NewClient(*socket)
+	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
+	defer cancel()
+	var st webCLIStatus
+	if action == "status" {
+		if err := client.Get(ctx, "/api/web", "", &st); err != nil {
+			on := readWebState(paths.StateDir)
+			state := "off"
+			if on {
+				state = "on"
+			}
+			fmt.Printf("web panel: daemon not reachable (%v)\nsaved switch state: %s (applies on next start)\n", err, state)
+			return nil
+		}
+		printWebCLIStatus(st)
+		return nil
+	}
+	want := action == "on"
+	var out struct {
+		Message string `json:"message"`
+	}
+	if err := client.Post(ctx, "/api/web/toggle", "", map[string]any{"enabled": want}, &out); err != nil {
+		var ae *tui.APIError
+		if errors.As(err, &ae) {
+			return err
+		}
+		if werr := writeWebState(paths.StateDir, want); werr != nil {
+			return fmt.Errorf("%v; saving switch state also failed: %v", err, werr)
+		}
+		state := "off"
+		if want {
+			state = "on"
+		}
+		fmt.Printf("daemon not reachable (%v); saved web panel switch: %s (applies on next start)\n", err, state)
+		return nil
+	}
+	fmt.Println(out.Message)
 	return nil
 }
 

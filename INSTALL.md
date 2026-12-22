@@ -18,25 +18,25 @@
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.1.1
+.\scripts\build.ps1 -Version 0.1.2
 ```
 
-产物为 `bin/wisputer-linux-arm64` 与 `dist/wisputer_0.1.1_arm64.deb`。只构建二进制时加 `-SkipDeb`。WSL 发行版名称不同时使用 `-WslDistro <名称>`。
+产物为 `bin/wisputer-linux-arm64` 与 `dist/wisputer_0.1.2_arm64.deb`。只构建二进制时加 `-SkipDeb`。WSL 发行版名称不同时使用 `-WslDistro <名称>`。
 
 Linux 或 WSL：
 
 ```bash
-bash scripts/build.sh 0.1.1
+bash scripts/build.sh 0.1.2
 ```
 
-构建命令为 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w -X main.version=0.1.1"`。
+构建命令为 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w -X main.version=0.1.2"`。
 
 ## 3 部署
 
 ### 3.1 使用部署脚本
 
 ```powershell
-.\scripts\deploy.ps1 -Version 0.1.1
+.\scripts\deploy.ps1 -Version 0.1.2
 ```
 
 脚本依次完成以下操作：用 `scp` 把 `.deb` 上传到 `/tmp/`。隐藏输入设备密码，经 stdin 传给远端 `sudo -S -p '' dpkg -i`。`dpkg` 的 `postinst` 创建配置、状态目录、证书目录与 systemd drop-in，启用并重启 `wisputer.service`，并在配置启用 Tailscale 时启用 `wisputer-cert-refresh.timer`。脚本随后检查服务状态、`wisputer doctor` 与登录页响应。
@@ -50,9 +50,9 @@ bash scripts/build.sh 0.1.1
 ### 3.2 手动部署
 
 ```bash
-scp dist/wisputer_0.1.1_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.1.2_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.1.1_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.1.2_arm64.deb
 systemctl status wisputer --no-pager
 wisputer doctor --config /etc/wisputer/config.json
 ```
@@ -92,7 +92,7 @@ wisputer doctor --config /etc/wisputer/config.json
 | 按键 | 动作 |
 |---|---|
 | `4` | 返回。过滤或输入状态下清空过滤或退出输入；根页面退出程序。 |
-| `5`、`6`、`7` | 执行底部动作条对应动作。 |
+| `5`、`6`、`7` | 执行底部动作条对应动作。在 **关于** 页按 `7` 开启或关闭 Web 面板。 |
 | `8`（≡） | 打开该页面的动作菜单。Store 详情页的菜单包含已安装应用的应用设置。 |
 | `F`/`↑`、`X`/`↓` | 上下移动或滚动列表。`PgUp`/`PgDn` 翻页。 |
 | `Enter`、`→`、`c` | 打开或确认。 |
@@ -159,7 +159,7 @@ sudo wisputer gen-cert --host cardputer.lan,192.168.1.148 --days 825
 
 ### 6.3 从 HTTP 8080 切换到 HTTPS 443
 
-设备已有 HTTP 配置时，部署 0.1.1 包不会覆盖现有 `/etc/wisputer/config.json`。执行以下步骤切换：
+设备已有 HTTP 配置时，部署 0.1.2 包不会覆盖现有 `/etc/wisputer/config.json`。执行以下步骤切换：
 
 ```sh
 wisputer cert --config /etc/wisputer/config.json --tailscale
@@ -171,6 +171,22 @@ wisputer doctor --config /etc/wisputer/config.json
 ```
 
 Stock Cardputer Zero 系统或未连接 Tailscale 的设备使用 `/usr/lib/wisputer/config.http.json`。切换前确认 443 端口空闲，并确认 `tailscale status` 显示 `Running`。
+
+### 6.4 Web 面板开关
+
+Web **设置** 页顶部的 **Web 面板服务** 卡片显示运行状态、监听地址与错误信息，并提供 **关闭 Web 面板** 或 **重试启动** 按钮。关闭后浏览器访问停止，页面返回重新开启说明。Web 开关请求需要会话与 CSRF 令牌。
+
+TUI 的 **关于** 页显示 Web 面板状态，按 `7` 切换。关闭前弹出确认对话框，确认后监听停止，本地 socket 与 TUI 继续运行。非 compact 模式可按 `w` 或使用菜单中的 **Web 面板开关**。
+
+在设备或 SSH 中以设备用户运行：
+
+```sh
+wisputer web status
+wisputer web off
+wisputer web on
+```
+
+`/var/lib/wisputer/web.json` 保存开关状态（`0600`，属主为设备用户）。服务重启后沿用保存的状态。守护进程未运行时，命令只写入该文件并在下次启动生效。Web 面板关闭或启动失败时，`wisputer.service` 与本地控制 socket 保持运行，TUI 可继续查看日志、管理应用与重新开启 Web 面板。
 
 ## 7 Stock Cardputer Zero 系统
 

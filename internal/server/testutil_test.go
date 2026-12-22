@@ -200,6 +200,9 @@ func newTestEnv(t *testing.T) *testEnv {
 	cfg := config.Default()
 	cfg.LanOnly = false
 	cfg.Listen = "127.0.0.1:0"
+	// The browser listener is started only by tests that exercise the web
+	// switch; keep it plain HTTP on an ephemeral loopback port.
+	cfg.TLS.Enabled = false
 	cfg.Session.IdleMinutes = 30
 	cfg.Session.AbsoluteHours = 12
 	cfg.Limits.LoginFailures = 3
@@ -211,6 +214,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	}
 	srv.Ctl = gh0st.NewShellCtl(filepath.Join(root, "no-ctl.sock"))
 	env := &testEnv{t: t, srv: srv, run: fr, root: root, home: home, paths: paths, now: now}
+	t.Cleanup(func() { srv.Close() })
 	env.handler = srv.Handler()
 	return env
 }

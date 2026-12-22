@@ -1,5 +1,35 @@
 {{define "content"}}{{with .Data}}
 <div class="row row-cards">
+  <div class="col-12">
+    <div class="card" id="web-panel">
+      <div class="card-header">
+        <h3 class="card-title">{{icon "world"}} {{.T "Web 面板服务" "Web panel service"}}</h3>
+        <div class="card-actions">
+          {{if .Web.Running}}<span class="badge bg-green-lt">{{.T "运行中" "running"}}</span>
+          {{else if .Web.Error}}<span class="badge bg-red-lt">{{.T "启动失败" "failed"}}</span>
+          {{else}}<span class="badge bg-secondary-lt">{{.T "已停止" "stopped"}}</span>{{end}}
+        </div>
+      </div>
+      <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
+        <div>
+          <div class="fw-semibold">{{if .Web.Running}}{{.T "浏览器可以访问 Web 面板" "The web panel accepts browser connections"}}{{else}}{{.T "Web 面板监听已停止" "The web panel listener is stopped"}}{{end}}</div>
+          <div class="small text-secondary">{{.Web.Scheme}}://{{.Web.Listen}} · {{.T "本地 socket 与 TUI 不受此开关影响；关闭后在本页按 7（关于页）或运行" "The local socket and TUI are independent of this switch; after turning it off, press 7 on the About page or run"}} <code>wisputer web on</code> {{.T "重新开启。" "to enable it again."}}</div>
+          {{if .Web.Error}}<div class="small text-danger mt-1">{{.Web.Error}}</div>{{end}}
+        </div>
+        <form method="post" action="/settings/web/toggle">
+          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+          {{if .Web.Running}}
+          <input type="hidden" name="enabled" value="off">
+          <button class="btn btn-outline-danger" type="submit">{{icon "player-stop"}} {{.T "关闭 Web 面板" "Turn off web panel"}}</button>
+          {{else}}
+          <input type="hidden" name="enabled" value="on">
+          <button class="btn btn-primary" type="submit">{{icon "player-play"}} {{if .Web.Error}}{{.T "重试启动" "Retry start"}}{{else}}{{.T "开启 Web 面板" "Turn on web panel"}}{{end}}</button>
+          {{end}}
+        </form>
+      </div>
+    </div>
+  </div>
+
   <div class="col-12 col-lg-6">
     <div class="card">
       <div class="card-header"><h3 class="card-title">{{icon "info-circle"}} {{.T "关于与运行信息" "About & runtime"}}</h3></div>

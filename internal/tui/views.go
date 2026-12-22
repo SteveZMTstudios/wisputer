@@ -2315,10 +2315,12 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 	if d.RootMode {
 		owner += " · " + m.T("以 root 运行（特权操作仍校验设备密码）", "running as root (privileged calls still verify the device password)")
 	}
+	webText := v.webStateText(m)
 	pairs := [][2]string{
 		{"wisputer", d.Version},
 		{m.T("主机", "Host"), d.Hostname},
 		{m.T("平台", "Platform"), platform},
+		{m.T("Web 面板", "Web panel"), webText},
 		{m.T("监听", "Listen"), owner},
 		{"TLS", tls},
 		{m.T("管理员密码", "Admin password"), admin},
@@ -2332,19 +2334,67 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 	}
 	rows := kvRows(m, pairs, w, 14)
 	rows = append(rows, row{bg: cNone})
-	for _, l := range wrapText(m.T("TUI 只通过本机 Unix socket 连接 wisputer daemon；密码只在需要时由 daemon 交给 gh0st-helper / sudo，不写入磁盘或日志。Web 面板地址由“监听”一行给出（默认 0.0.0.0:443，使用 Tailscale 受信 HTTPS 证书）。",
-		"The TUI talks only to the wisputer daemon over the local Unix socket; passwords are passed by the daemon to gh0st-helper or sudo only when needed and are never written to disk or logs. The web panel address is shown on the Listen row (default 0.0.0.0:443 with a trusted Tailscale HTTPS certificate)."), w-2) {
+	for _, l := range wrapText(m.T("TUI 通过本机 Unix socket 连接 wisputer daemon，不依赖 Web 面板。按 7 或菜单中的“Web 面板开关”可在后台开启或关闭浏览器访问；关闭后 Web 页面不可用，TUI 继续运行。TUI 中的密码只在需要时由 daemon 交给 gh0st-helper 或 sudo，不写入磁盘或日志。",
+		"The TUI talks to the wisputer daemon over the local Unix socket and does not depend on the web panel. Press 7 or use the Web panel switch in the menu to turn browser access on or off in the background; when off, web pages stop while the TUI keeps running. Passwords are passed by the daemon to gh0st-helper or sudo only when needed and are not written to disk or logs."), w-2) {
 		rows = append(rows, textRow(" "+l, cGrey, cNone))
 	}
 	return rows
 }
+func (v *aboutView) webStateText(m *Model) string {
+	if v.data == nil {
+		return "-"
+	}
+	d := v.data
+	if d.Web.Running {
+		return m.T("运行中", "running") + " · " + d.Web.Scheme + "://" + d.Web.Listen
+	}
+	if d.Web.Error != "" {
+		return m.T("启动失败: ", "failed: ") + d.Web.Error
+	}
+	if !d.Web.Enabled {
+		return m.T("已关闭（按 7 开启）", "off (press 7 to turn on)")
+	}
+	return m.T("已停止（按 7 开启）", "stopped (press 7 to turn on)")
+}
+
+func (v *aboutView) webToggleLabel(m *Model) string {
+	if v.data == nil {
+		return m.T("Web 面板", "Web")
+	}
+	if v.data.Web.Running {
+		return m.T("关闭 Web|Web 关", "Web off|Web")
+	}
+	if v.data.Web.Error != "" {
+		return m.T("重试 Web|Web 重试", "Web retry|Web")
+	}
+	return m.T("开启 Web|Web 开", "Web on|Web")
+}
+
+func (v *aboutView) toggleWeb(m *Model) tea.Cmd {
+	wantOn := true
+	if v.data != nil && v.data.Web.Running {
+		wantOn = false
+	}
+	if !wantOn {
+		return m.push(newConfirmView(m.T("关闭 Web 面板？", "Turn off the web panel?"),
+			m.T("浏览器访问会停止，本地 socket 与 TUI 继续运行。之后可在本页按 7 重新开启，或运行 wisputer web on。",
+				"Browser access stops; the local socket and TUI keep running. Press 7 on this page or run `wisputer web on` to enable it again."),
+			func(m *Model) tea.Cmd {
+				return m.runAction(&pendingAction{Path: "/api/web/toggle", Body: map[string]any{"enabled": false}})
+			}))
+	}
+	return m.runAction(&pendingAction{Path: "/api/web/toggle", Body: map[string]any{"enabled": true}})
+}
+
 func (v *aboutView) Chips(m *Model) []chip {
 	return []chip{
 		{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }},
 		{slot: 2, label: m.T("语言", "Language|Lang"), act: func(m *Model) tea.Cmd { return m.toggleLang() }},
+		{slot: 3, label: v.webToggleLabel(m), act: func(m *Model) tea.Cmd { return v.toggleWeb(m) }},
 		{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd {
 			return m.push(newMenuView(m, m.T("关于 wisputer", "About wisputer"), []menuItem{
 				{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
+				{Label: v.webToggleLabel(m) + m.T("（Web 面板开关）", " (web panel switch)"), Hint: "w", Action: func(m *Model) tea.Cmd { return v.toggleWeb(m) }},
 				{Label: m.T("切换语言 (中文/English)", "Switch language (中文/English)"), Hint: "L", Action: func(m *Model) tea.Cmd { return m.toggleLang() }},
 				{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
 			}))
@@ -2358,6 +2408,8 @@ func (v *aboutView) Keys(m *Model, k string) (bool, tea.Cmd) {
 	switch k {
 	case "r":
 		return true, v.Refresh(m)
+	case "w":
+		return true, v.toggleWeb(m)
 	case "L":
 		return true, m.toggleLang()
 	}

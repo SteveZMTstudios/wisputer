@@ -29,10 +29,11 @@ type fakeCall struct {
 }
 
 type fakeDaemon struct {
-	mu       sync.Mutex
-	calls    []fakeCall
-	password string
-	stock    bool
+	mu          sync.Mutex
+	calls       []fakeCall
+	password    string
+	stock       bool
+	webDisabled bool
 }
 
 func (f *fakeDaemon) record(c fakeCall) {
@@ -74,11 +75,16 @@ func (f *fakeDaemon) authOrReject(w http.ResponseWriter, pw string) bool {
 }
 
 func (f *fakeDaemon) fixtureSystem() apiSystem {
+	f.mu.Lock()
+	webOff := f.webDisabled
+	f.mu.Unlock()
+	web := apiWebStatus{Enabled: !webOff, Running: !webOff, Listen: "0.0.0.0:443", Scheme: "https", TLS: true}
 	return apiSystem{
 		Hostname: "cardputer",
 		Version:  "0.1.0-test",
 		RootMode: false,
 		Gh0stOS:  !f.stock,
+		Web:      web,
 		Overview: system.Overview{
 			System: system.SystemInfo{Hostname: "cardputer", OS: "Debian 13", Kernel: "6.18.0", Arch: "arm64", Gh0stVersion: "0.7.1", UptimeSec: 7300},
 			CPU:    system.CPUInfo{Cores: 2, UsagePercent: 12.5, Load1: 0.1, Load5: 0.2, Load15: 0.3},
@@ -180,6 +186,16 @@ func (f *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		pw, _ := body["password"].(string)
 		f.record(fakeCall{Path: path, Action: action, Password: pw})
 		switch {
+		case path == "/api/web/toggle":
+			enabled, _ := body["enabled"].(bool)
+			f.mu.Lock()
+			f.webDisabled = !enabled
+			f.mu.Unlock()
+			msg := "Web panel turned on"
+			if !enabled {
+				msg = "Web panel turned off"
+			}
+			writeData(w, map[string]any{"message": msg})
 		case path == "/api/apps/reload":
 			writeData(w, map[string]any{"message": "shell reloaded"})
 		case strings.HasPrefix(path, "/api/apps/") && strings.HasSuffix(path, "/action"):
@@ -1147,6 +1163,77 @@ func TestStockSystemHidesGh0stControls(t *testing.T) {
 	}
 	if strings.Contains(text, "Shell ctl") || strings.Contains(text, "Updates") {
 		t.Errorf("stock about shows Gh0st rows:\n%s", text)
+	}
+}
+
+func TestAboutWebPanelSwitch(t *testing.T) {
+	f := &fakeDaemon{}
+	m := newTestModel(t, i18n.EN, true, f)
+	// Open About from the root menu (Web panel switch entry) or the last page.
+	for i := 0; i < 5; i++ {
+		press(t, m, "down")
+	}
+	press(t, m, "enter")
+	if _, ok := m.top().(*aboutView); !ok {
+		t.Fatalf("top = %T, want aboutView", m.top())
+	}
+	text := plain(m.View())
+	if !strings.Contains(text, "Web panel") || !strings.Contains(text, "https://0.0.0.0:443") || !strings.Contains(text, "Web off") {
+		t.Errorf("about view missing web panel status or switch:\n%s", text)
+	}
+	// 7 turns the web panel off after a confirmation; the TUI stays on About.
+	press(t, m, "7")
+	if _, ok := m.top().(*confirmView); !ok {
+		t.Fatalf("turning off web panel did not confirm: %T", m.top())
+	}
+	if !strings.Contains(plain(m.View()), "Turn off the web panel?") {
+		t.Errorf("web off confirmation text missing")
+	}
+	press(t, m, "7")
+	if _, ok := m.top().(*aboutView); !ok {
+		t.Fatalf("after web toggle top = %T, want aboutView", m.top())
+	}
+	call := f.lastCall()
+	if call.Path != "/api/web/toggle" || call.Password != "" {
+		t.Errorf("web toggle call = %+v", call)
+	}
+	text = plain(m.View())
+	if !strings.Contains(text, "off (press 7 to turn on)") || !strings.Contains(text, "Web on") {
+		t.Errorf("about view did not show stopped web panel:\n%s", text)
+	}
+	// The TUI keeps working while the web panel is off; 7 turns it back on
+	// without a password prompt.
+	press(t, m, "7")
+	if _, ok := m.top().(*aboutView); !ok {
+		t.Fatalf("turning on web panel left top = %T", m.top())
+	}
+	text = plain(m.View())
+	if !strings.Contains(text, "running · https://0.0.0.0:443") || !strings.Contains(text, "Web off") {
+		t.Errorf("about view did not show running web panel:\n%s", text)
+	}
+	// Root menu opens the About page that hosts the switch.
+	press(t, m, "4")
+	if len(m.stack) != 1 {
+		t.Fatalf("expected root, depth=%d", len(m.stack))
+	}
+	press(t, m, "8")
+	menu, ok := m.top().(*menuView)
+	if !ok {
+		t.Fatalf("top = %T, want root menu", m.top())
+	}
+	found := false
+	for i, it := range menu.items {
+		if it.Label == "Web panel status & switch" {
+			found = true
+			menu.sel = i
+		}
+	}
+	if !found {
+		t.Fatalf("root menu missing web panel entry")
+	}
+	press(t, m, "enter")
+	if _, ok := m.top().(*aboutView); !ok {
+		t.Fatalf("root menu web panel entry opened %T", m.top())
 	}
 }
 

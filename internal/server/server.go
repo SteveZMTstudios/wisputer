@@ -47,6 +47,7 @@ type Server struct {
 	Pages    map[string]*template.Template
 	Icons    map[string]template.HTML
 	Version  string
+	web      *webRuntime
 
 	allowed []*net.IPNet
 	now     func() time.Time
@@ -119,6 +120,7 @@ func New(o Options) (*Server, error) {
 	}
 	s.Jobs = NewJobManager(filepath.Join(o.Paths.StateDir, "jobs"), o.Paths.Home, logger)
 	s.Uploads = NewUploadStore(filepath.Join(o.Paths.StateDir, "uploads"), cfg.Limits.MaxUploadMB)
+	s.web = newWebRuntime(s, logger, filepath.Join(o.Paths.StateDir, "web.json"))
 	if err := s.loadTemplates(); err != nil {
 		return nil, err
 	}
@@ -151,7 +153,12 @@ func (s *Server) SetConfig(cfg *config.Config) error {
 
 // Close waits briefly for background jobs to finish logging (they keep
 // running in their own processes; this only stops job goroutines cleanly).
-func (s *Server) Close() { s.Jobs.Close() }
+func (s *Server) Close() {
+	if s.web != nil {
+		s.web.close()
+	}
+	s.Jobs.Close()
+}
 
 func (s *Server) nowTime() time.Time { return s.now() }
 
@@ -197,6 +204,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /jobs/{id}/fragment", s.requireAuth(s.handleJobFragment))
 
 	mux.HandleFunc("GET /settings", s.requireAuth(s.handleSettings))
+	mux.HandleFunc("POST /settings/web/toggle", s.requireAuth(s.requireCSRF(s.handleWebToggleForm)))
 	mux.HandleFunc("POST /settings/sessions/{id}/revoke", s.requireAuth(s.requireCSRF(s.handleRevokeSession)))
 	mux.HandleFunc("POST /settings/sessions/revoke-others", s.requireAuth(s.requireCSRF(s.handleRevokeOthers)))
 	mux.HandleFunc("POST /settings/admin-password", s.requireAuth(s.requireCSRF(s.handleAdminPasswordForm)))

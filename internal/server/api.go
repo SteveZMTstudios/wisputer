@@ -27,6 +27,8 @@ func (s *Server) apiRoutes(mux *http.ServeMux, protected bool) {
 		return h
 	}
 	mux.HandleFunc("GET /api/system", wrapGet(s.apiSystem))
+	mux.HandleFunc("GET /api/web", wrapGet(s.apiWeb))
+	mux.HandleFunc("POST /api/web/toggle", wrapPost(s.apiWebToggle))
 	mux.HandleFunc("GET /api/apps", wrapGet(s.apiApps))
 	mux.HandleFunc("POST /api/apps/{stem}/action", wrapPost(s.apiAppAction))
 	mux.HandleFunc("POST /api/apps/reload", wrapPost(s.apiReloadShell))
@@ -70,6 +72,7 @@ func (s *Server) apiSystem(w http.ResponseWriter, r *http.Request) {
 		"progress": d.Progress, "ctl_available": d.Ctl, "ctl_path": gh0st.ShellCtlSocket(),
 		"admin_enabled": s.adminHash() != "", "listen": s.Config().Listen, "tls": s.Config().TLS.Enabled,
 		"gh0st_os": s.P.IsGh0stOS(), "device_user": s.Config().Auth.DeviceUser,
+		"web":  s.WebStatus(),
 		"lang": string(tr.Lang),
 	}
 	s.writeData(w, http.StatusOK, data)

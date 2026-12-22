@@ -128,12 +128,22 @@ func (c *Client) Post(ctx context.Context, path, lang string, body, out any) err
 
 // --- payloads (mirror the daemon's JSON API) ---------------------------------
 
+type apiWebStatus struct {
+	Enabled bool   `json:"enabled"`
+	Running bool   `json:"running"`
+	Listen  string `json:"listen"`
+	Scheme  string `json:"scheme"`
+	TLS     bool   `json:"tls"`
+	Error   string `json:"error,omitempty"`
+}
+
 type apiSystem struct {
 	Hostname     string            `json:"hostname"`
 	Version      string            `json:"version"`
 	RootMode     bool              `json:"root_mode"`
 	Gh0stOS      bool              `json:"gh0st_os"`
 	DeviceUser   string            `json:"device_user"`
+	Web          apiWebStatus      `json:"web"`
 	Overview     system.Overview   `json:"overview"`
 	Update       gh0st.UpdateState `json:"update"`
 	UpdateText   string            `json:"update_text"`

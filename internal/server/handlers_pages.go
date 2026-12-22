@@ -477,6 +477,7 @@ type settingsData struct {
 	StateDir     string
 	ConfigFile   string
 	ConfigPath   string
+	Web          WebStatus
 }
 
 type sessionView struct {
@@ -495,7 +496,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
 	d := settingsData{Translator: tr, CurrentID: sess.ID, Ctl: s.ctlAvailable(), CtlPath: gh0st.ShellCtlSocket(),
 		StateDir: s.P.StateDir, ConfigFile: s.cfgPath, ConfigPath: s.P.ConfigFile,
-		AdminEnabled: s.adminHash() != "", AdminSource: "none"}
+		AdminEnabled: s.adminHash() != "", AdminSource: "none", Web: s.WebStatus()}
 	if _, err := os.Stat(s.adminHashPath()); err == nil {
 		d.AdminSource = "web"
 	} else if s.adminHash() != "" {

@@ -101,6 +101,7 @@ func (v *rootView) open(m *Model) tea.Cmd {
 func (v *rootView) menu(m *Model) []menuItem {
 	return []menuItem{
 		{Label: m.T("打开所选", "Open selected"), Hint: "", Action: func(m *Model) tea.Cmd { return v.open(m) }},
+		{Label: m.T("Web 面板状态与开关", "Web panel status & switch"), Hint: "w", Action: func(m *Model) tea.Cmd { return m.push(newAboutView()) }},
 		{Label: m.T("切换语言 (中文/English)", "Switch language (中文/English)"), Hint: "L", Action: func(m *Model) tea.Cmd { return m.toggleLang() }},
 		{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
 		{Label: m.T("退出", "Quit"), Hint: "q", Action: func(m *Model) tea.Cmd { m.quitting = true; return tea.Quit }},
@@ -249,6 +250,7 @@ var helpEntries = [][3]string{
 	{"", "Store：5 刷新目录，7 全部更新，8 菜单（镜像、过滤）；Enter 进入详情后安装/卸载/更新。已安装应用在详情页按 8 的设置菜单中管理隔离、Root 权限、权限访问、后台运行、置顶与文件夹（Gh0st OS）。", "Store: 5 refresh catalog, 7 update all, 8 menu (mirror, filter); Enter opens details to install/remove/update. On Gh0st OS, press 8 in an installed app's detail page for its settings menu: isolation, root access, permissions, background, pin and folder."},
 	{"", "软件包：5 卸载所选，6 检查系统更新，7 安装系统更新，8 菜单（停止、显示更新列表、过滤）。", "Packages: 5 remove selected, 6 check updates, 7 install updates, 8 menu (stop, show update list, filter)."},
 	{"", "日志：F/X 或 PgUp/PgDn 滚动；6 切换用户/系统日志。", "Logs: F/X or PgUp/PgDn scroll; 6 switches user/system journal."},
+	{"", "关于页：按 7 开启或关闭 Web 面板；关闭后 TUI 与本地 socket 继续运行。", "About page: press 7 to turn the web panel on or off; when off, the TUI and local socket keep running."},
 	{"", "TUI 通过本机 Unix socket 访问 wisputer daemon；密码不写入磁盘或日志。", "The TUI talks to the wisputer daemon over a local Unix socket; passwords are not written to disk or logs."},
 }
 

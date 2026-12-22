@@ -5,6 +5,7 @@ wisputer 为 M5Stack Cardputer Zero 提供浏览器与终端管理界面，并�
 ## 1 信任边界与默认配置
 
 - **后台服务**：`wisputer.service` 以设备用户（默认 `steve`）运行，由 systemd 启动并设置开机自启。`KillMode=process` 使面板重启时正在运行的 apt 或 dpkg 事务不随主进程终止。
+- **Web 面板开关**：浏览器监听可由 Web 设置页、TUI 关于页或 `wisputer web` 开关。开关保存在 `/var/lib/wisputer/web.json`（`0600`）。关闭浏览器监听后，daemon 与本地 socket 继续运行；本地 socket 仍按 uid 与 `0700` 目录、`0600` socket 限制访问。Web 开关写入需要会话与 CSRF 令牌。
 - **端口与 TLS**：默认监听 `0.0.0.0:443` 并启用 HTTPS。配置 `tls.tailscale=true` 时，证书来自 `tailscale cert`，对设备的 Tailscale MagicDNS 名称有效，由公开 CA 签发。`tls.tailscale=false` 时可使用自有证书或自签证书。关闭 TLS 时仅适合受信局域网或回环监听。
 - **来源限制**：`lan_only=true` 时仅允许回环、RFC1918 私网、链路本地、IPv6 ULA 与 Tailscale CGNAT（`100.64.0.0/10`）来源。其它来源在认证前返回 403。
 - **非 root 运行**：特权动作经 `pkexec`、`gh0st-helper` 与 `sudo` 完成。可选 root 模式不绕过密码或 helper 校验，但守护进程本身获得 root 权限。仅在需要直接读取系统 journal 时启用。

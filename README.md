@@ -18,6 +18,7 @@ wisputer is a single-binary web and terminal admin panel for the M5Stack Cardput
 | 模块 | 能力 |
 |---|---|
 | 后台服务 | `wisputer.service` 由 systemd 管理，随系统启动，日志写入 journal。默认监听端口 443 并使用 HTTPS；端口可在 `/etc/wisputer/config.json` 中修改。 |
+| Web 面板开关 | Web **设置** 页显示浏览器监听状态，并提供关闭与重试按钮。TUI 的 **关于** 页显示状态，按 `7`（或菜单中的“Web 面板开关”）切换。开关状态保存在 `/var/lib/wisputer/web.json`（`0600`）。关闭后浏览器监听停止，本地 socket 与 TUI 继续运行；使用 TUI 或 `wisputer web on` 重新开启。 |
 | HTTPS 与证书 | `tls.tailscale=true` 时，启动过程调用 `tailscale cert`，为设备的 Tailscale MagicDNS 名称获取公开受信证书。`wisputer-cert-refresh.timer` 每日检查证书剩余有效期，并在不足 30 天时续期。守护进程在下次 TLS 握手时读取新证书，不需要重启。也可以关闭 `tls.tailscale` 并使用自有证书或 `wisputer gen-cert` 生成的自签证书。 |
 | 认证 | 设备用户密码由 `unix_chkpwd` 校验。独立管理员密码可在 Web **设置** 页或 `wisputer passwd` 中配置，只保存 Argon2id 哈希。会话持久化，写请求要求会话绑定的 CSRF 令牌，并校验 `Origin` 与 `Sec-Fetch-Site`。登录失败按 IP 与全局退避。`lan_only=true` 时仅允许回环、私网、链路本地与 Tailscale 来源。 |
 | 仪表盘 | 系统、内核、Gh0st 版本、运行时间、CPU、内存与交换、磁盘、温度、电池、网络接口与网关、服务状态。页面每 5 秒局部刷新。在 Stock Cardputer Zero 系统上显示 APPLaunch 平台信息。 |
@@ -40,14 +41,14 @@ wisputer is a single-binary web and terminal admin panel for the M5Stack Cardput
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.1.1
-.\scripts\deploy.ps1 -Version 0.1.1
+.\scripts\build.ps1 -Version 0.1.2
+.\scripts\deploy.ps1 -Version 0.1.2
 ```
 
 Linux 或 WSL：
 
 ```bash
-bash scripts/build.sh 0.1.1
+bash scripts/build.sh 0.1.2
 ```
 
 `scripts/deploy.ps1` 上传 `.deb`，执行 `sudo dpkg -i`，启用并启动 `wisputer.service`，随后检查服务状态、`wisputer doctor` 与登录页。脚本不修改 apt 源、apt preferences、Tailscale 配置、`/etc/gh0st/*`、用户设置或其它软件包。
@@ -117,12 +118,15 @@ wisputer serve [--config FILE]
 wisputer tui [--socket PATH] [--lang zh|en] [--compact]
 wisputer passwd [--stdin] [--clear]
 wisputer cert [--tailscale] [--domain NAME] [--cert FILE] [--key FILE] [--force] [--quiet]
+wisputer web [status|on|off] [--socket PATH]
 wisputer gen-cert [--host a,b] [--cert FILE] [--key FILE]
 wisputer doctor [--config FILE]
 wisputer version
 ```
 
 `wisputer cert --tailscale` 获取或续期证书并写入 `tls.cert` 与 `tls.key`，保留属主与权限。`wisputer gen-cert` 生成自签证书。`wisputer doctor` 输出平台、配置、TLS 路径、设备用户与依赖文件检查结果。
+
+`wisputer web off` 停止浏览器监听但保留守护进程与本地 socket；`wisputer web on` 重新启动监听；`wisputer web status` 输出开关、运行状态与监听地址。守护进程运行时命令通过本地 socket 执行；守护进程未运行时命令写入 `/var/lib/wisputer/web.json`，在下次启动生效。状态文件权限 `0600`，属主为设备用户。
 
 ### 平台检测
 
