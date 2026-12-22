@@ -77,7 +77,7 @@ func TestLoadMissingAndPartial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != "127.0.0.1:9000" || c.Auth.DeviceUser != "alice" || !c.LanOnly || c.Auth.AllowDevicePassword != true {
+	if c.Listen != "127.0.0.1:9000" || c.Auth.DeviceUser != "alice" || !c.LanOnly {
 		t.Errorf("partial merge wrong: %+v", c)
 	}
 	if err := os.WriteFile(path, []byte("{broken"), 0o640); err != nil {

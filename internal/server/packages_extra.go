@@ -16,7 +16,8 @@ import (
 
 type aptSearchRow struct {
 	Name, Version, Summary string
-	Installed              bool
+	Installed, Protected   bool
+	Reason                 string
 }
 
 type aptUpgradeRow struct {
@@ -56,6 +57,10 @@ func (s *Server) aptSearch(ctx context.Context, q string) []aptSearchRow {
 			continue
 		}
 		row := aptSearchRow{Name: name, Summary: summary}
+		if why := gh0st.ProtectionReason(name); why != "" {
+			row.Protected = true
+			row.Reason = why
+		}
 		if p, ok := installed[name]; ok && p.Installed {
 			row.Installed = true
 			row.Version = p.Version
@@ -165,6 +170,16 @@ func (s *Server) aptUpgradable(ctx context.Context) []aptUpgradeRow {
 		return old
 	}
 	rows := parseUpgradableList(string(res.Stdout))
+	// Protected OS packages are not offered as one-click upgrades here; they
+	// are managed by the OS update mechanism and the named-install handler
+	// rejects them anyway.
+	filtered := rows[:0]
+	for _, r := range rows {
+		if gh0st.ProtectionReason(r.Name) == "" {
+			filtered = append(filtered, r)
+		}
+	}
+	rows = filtered
 	s.aptMu.Lock()
 	s.aptCache = rows
 	s.aptCacheAt = time.Now()
@@ -219,6 +234,19 @@ func (s *Server) installPackageByName(r *http.Request, tr i18n.Translator, name,
 	name = strings.TrimSpace(name)
 	if !gh0st.ValidPackage(name) {
 		return nil, errBad(tr.T("无效的包名", "Invalid package name"))
+	}
+	// The .deb and remove paths enforce this policy; named installs and
+	// upgrades must do the same or a web button could change/update protected
+	// system packages (including the shell, sudo and kernels).
+	if why := gh0st.ProtectionReason(name); why != "" {
+		return nil, errBad(tr.Tf("%s 受保护：%s", "%s is protected: %s", name, why))
+	}
+	plan, err := s.Sudoer.SimulateInstall(r.Context(), name)
+	if err != nil {
+		return nil, errFail(err.Error())
+	}
+	if perr := gh0st.CheckInstallPlan(plan); perr != nil {
+		return nil, errConflict(perr.Error())
 	}
 	argv := s.Sudoer.AptInstallNameArgv(name)
 	title := tr.Tf("安装软件包 %s", "Install package %s", name)

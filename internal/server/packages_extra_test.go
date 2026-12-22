@@ -1,12 +1,16 @@
 package server
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"wisputer/internal/runner"
 )
@@ -67,6 +71,44 @@ func TestCameraQueryAndQuality(t *testing.T) {
 	joined = strings.Join(ffmpeg, " ")
 	if !strings.Contains(joined, "-video_size 320x240 -framerate 5") {
 		t.Errorf("ffmpeg args = %s", joined)
+	}
+}
+
+func TestNamedInstallRejectsProtectedPackages(t *testing.T) {
+	env := newTestEnv(t)
+	env.assist()
+	cookies, csrf := env.login(testPassword)
+
+	for _, name := range []string{"sudo", "linux-image-arm64", "gh0st-store"} {
+		body := "_csrf=" + csrf + "&name=" + name + "&password=" + testPassword
+		rec := env.do("POST", "/packages/install-name", strings.NewReader(body), func(r *http.Request) {
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.Header.Set("X-CSRF-Token", csrf)
+		}, cookies...)
+		if rec.Code != http.StatusOK || !(strings.Contains(rec.Body.String(), "protected") || strings.Contains(rec.Body.String(), "受保护")) {
+			t.Errorf("%s: code=%d body=%.300s", name, rec.Code, rec.Body.String())
+		}
+	}
+	if n := env.run.count("apt-get"); n != 0 {
+		t.Errorf("apt ran %d times for protected named installs", n)
+	}
+}
+
+func TestReadCameraFrameTimeout(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	defer pr.Close()
+	js := newJPEGStream(pr)
+	start := time.Now()
+	_, err := readCameraFrame(context.Background(), js, 60*time.Millisecond)
+	if !errors.Is(err, errCameraFrameTimeout) {
+		t.Fatalf("err = %v, want timeout", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("timeout took %v", elapsed)
+	}
+	if _, err := readCameraFrame(context.Background(), js, time.Second); err == nil {
+		t.Fatalf("expected EOF after closing pipe")
 	}
 }
 

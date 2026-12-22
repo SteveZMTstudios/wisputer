@@ -25,27 +25,35 @@
     if (connecting) return;
     connecting = true;
     setStatus(attr("connecting", "Starting…"), "");
+    var prev = rfb;
+    rfb = null;
+    if (prev) { try { prev.disconnect(); } catch (e) {} }
+    host.replaceChildren();
     try {
-      if (rfb) { try { rfb.disconnect(); } catch (e) {} rfb = null; }
-      host.replaceChildren();
       var noVNC = window.WisputerNoVNC;
       var RFB = noVNC && noVNC.RFB;
       if (!RFB) throw new Error("noVNC client did not load");
       var proto = location.protocol === "https:" ? "wss:" : "ws:";
       var url = proto + "//" + location.host + "/ws/vdesk?csrf=" + encodeURIComponent(csrf);
-      rfb = new RFB(host, url, { wsProtocols: ["binary"] });
-      rfb.scaleViewport = true;
-      rfb.resizeSession = false;
-      rfb.background = "#111";
-      rfb.compressionLevel = 1;
-      rfb.qualityLevel = 7;
-      rfb.showDotCursor = false;
-      rfb.addEventListener("connect", function () {
+      var conn = new RFB(host, url, { wsProtocols: ["binary"] });
+      rfb = conn;
+      conn.scaleViewport = true;
+      conn.resizeSession = false;
+      conn.background = "#111";
+      conn.compressionLevel = 1;
+      conn.qualityLevel = 7;
+      // wayvnc does not send a cursor shape without a server-side overlay, so
+      // render noVNC's local dot cursor; otherwise remote desktops appear to
+      // have no pointer at all.
+      conn.showDotCursor = true;
+      conn.addEventListener("connect", function () {
+        if (rfb !== conn) return;
         connecting = false;
         setStatus(attr("ready", "Connected"), "ok");
-        try { rfb.focus(); } catch (e) {}
+        try { conn.focus(); } catch (e) {}
       });
-      rfb.addEventListener("disconnect", function (ev) {
+      conn.addEventListener("disconnect", function (ev) {
+        if (rfb !== conn) return;
         connecting = false;
         if (!ev || !ev.detail || !ev.detail.clean) {
           setStatus(attr("error", "Connection failed"), "err");
@@ -53,7 +61,8 @@
           setStatus(attr("closed", "Connection closed"), "");
         }
       });
-      rfb.addEventListener("credentialsrequired", function () {
+      conn.addEventListener("credentialsrequired", function () {
+        if (rfb !== conn) return;
         setStatus(attr("error", "Connection failed"), "err");
       });
     } catch (e) {

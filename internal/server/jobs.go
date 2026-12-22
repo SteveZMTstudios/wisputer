@@ -58,7 +58,12 @@ var ErrBusy = errors.New("another package operation is running")
 // job may run at a time. onDone is called after the process exits, before the
 // lock is released (used to clear sudo and discard uploads).
 func (m *JobManager) StartPackageJob(kind, title, dir string, argv []string, stdin []byte, onDone func()) (*Job, error) {
-	m.pkgMu.Lock()
+	// Only one privileged package transaction may run; reject immediately so
+	// the documented "another package operation is already running" error is
+	// reachable instead of blocking the HTTP request for minutes.
+	if !m.pkgMu.TryLock() {
+		return nil, ErrBusy
+	}
 	// Lock is released by the goroutine when the process ends.
 	var stdinR *os.File
 	if len(stdin) > 0 {
@@ -83,6 +88,7 @@ func (m *JobManager) StartPackageJob(kind, title, dir string, argv []string, std
 	m.jobs[id] = j
 	m.order = append(m.order, id)
 	m.pruneLocked()
+	snap := j.snapshot()
 	m.mu.Unlock()
 
 	m.wg.Add(1)
@@ -107,7 +113,7 @@ func (m *JobManager) StartPackageJob(kind, title, dir string, argv []string, std
 		}
 		m.mu.Unlock()
 	}()
-	return j.snapshot(), nil
+	return snap, nil
 }
 
 func (m *JobManager) runJob(j *Job, dir string, argv []string, stdinR *os.File) (int, error) {

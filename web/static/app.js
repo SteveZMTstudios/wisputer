@@ -198,33 +198,40 @@
         if (nextPre) nextPre.scrollTop = stayBottom ? nextPre.scrollHeight : oldTop;
       }).catch(function () { logFetching = false; });
   }
-  document.addEventListener("DOMContentLoaded", function () {
+  var logTimer = null;
+  function initLogsPage() {
     pinLogBottom();
-    if (document.getElementById("log-body")) setInterval(pollLogs, 4000);
-  });
+    if (logTimer) { clearInterval(logTimer); logTimer = null; }
+    if (document.getElementById("log-body")) logTimer = setInterval(pollLogs, 4000);
+  }
+  document.addEventListener("DOMContentLoaded", initLogsPage);
 
   // Page navigation: soft (fetch + DOM swap) for same-origin links and GET
   // forms so the current page stays visible with a top progress bar and a
   // dimmed/fading body instead of a blank browser spinner.
-  var navTimer = null, navBusy = false, navSeq = 0;
+  var navBusy = false, navSeq = 0, navAbort = null, pendingNav = null;
   var CORE_SCRIPTS = /^\/(?:static\/)?(?:app\.js|vendor\/(?:htmx|xterm|tabler)\/)/;
   function isPageScript(src) { return !!src && !CORE_SCRIPTS.test(src); }
   function startNav() {
     var bar = document.getElementById("page-progress");
-    if (bar) bar.classList.add("on");
+    if (bar) { bar.classList.remove("done"); bar.classList.add("on"); }
     document.body.classList.add("nav-busy");
-    clearTimeout(navTimer);
-    navTimer = setTimeout(stopNav, 12000);
   }
   function stopNav() {
     var bar = document.getElementById("page-progress");
-    if (bar) bar.classList.remove("on");
+    if (bar) {
+      bar.classList.remove("on");
+      bar.classList.add("done");
+      setTimeout(function () { bar.classList.remove("done"); }, 260);
+    }
     document.body.classList.remove("nav-busy");
     document.querySelectorAll(".page-body.nav-leaving").forEach(function (el) { el.classList.remove("nav-leaving"); });
-    clearTimeout(navTimer);
   }
   window.addEventListener("pageshow", stopNav);
-  window.addEventListener("beforeunload", function () { var bar = document.getElementById("page-progress"); if (bar) bar.classList.add("on"); });
+  window.addEventListener("beforeunload", function () {
+    var bar = document.getElementById("page-progress");
+    if (bar) bar.classList.add("on");
+  });
 
   function syncStyles(doc) {
     var have = {};
@@ -238,10 +245,19 @@
       have[href] = true;
     });
   }
-  function syncSidebar(pathname) {
+  function navHrefFor(pathname) {
+    var best = "";
     document.querySelectorAll(".navbar-vertical .nav-link[href]").forEach(function (a) {
       var h = a.getAttribute("href");
-      a.classList.toggle("active", h === pathname || (h === "/" && pathname === "/"));
+      var match = h === "/" ? pathname === "/" : (pathname === h || pathname.indexOf(h + "/") === 0);
+      if (match && h.length > best.length) best = h;
+    });
+    return best;
+  }
+  function syncSidebar(pathname) {
+    var active = navHrefFor(pathname || location.pathname);
+    document.querySelectorAll(".navbar-vertical .nav-link[href]").forEach(function (a) {
+      a.classList.toggle("active", a.getAttribute("href") === active);
     });
   }
   function reexecutePageScripts(doc) {
@@ -259,41 +275,67 @@
     wanted.forEach(function (src) {
       if (/novnc\.bundle\.js/.test(src) && window.WisputerNoVNC) return;
       chain = chain.then(function () {
-        return new Promise(function (resolve) {
+        return new Promise(function (resolve, reject) {
           var s = document.createElement("script");
           s.src = src; s.async = false; s.setAttribute("data-wp-page", "1");
-          s.onload = s.onerror = function () { resolve(); };
+          s.onload = function () { resolve(); };
+          s.onerror = function () { reject(new Error("page script failed: " + src)); };
           document.head.appendChild(s);
         });
       });
     });
-    // app.js owns the terminal initializer and is not reloaded on soft nav.
-    if (window.wisputer && window.wisputer.initTerminal) { try { window.wisputer.initTerminal(); } catch (e) {} }
+    // app.js owns the terminal/log initializers and is not reloaded on soft nav.
+    if (window.wisputer) {
+      if (window.wisputer.initTerminal) { try { window.wisputer.initTerminal(); } catch (e) {} }
+      if (window.wisputer.initLogs) { try { window.wisputer.initLogs(); } catch (e) {} }
+    }
     return chain;
   }
-  function softNavigate(url, push) {
-    if (navBusy) return;
-    navBusy = true;
+  function softNavigate(url, push, force) {
+    if (navBusy) {
+      if (!force) { pendingNav = { url: url, push: push }; return; }
+      if (navAbort) { try { navAbort.abort(); } catch (e) {} }
+    }
     var seq = ++navSeq;
+    var ctrl = window.AbortController ? new AbortController() : null;
+    navAbort = ctrl;
+    navBusy = true;
     startNav();
-    var oldBody = document.querySelector(".page-body");
-    if (oldBody) oldBody.classList.add("nav-leaving");
-    fetch(url, { credentials: "same-origin", cache: "no-store", headers: { "X-Requested-With": "wisputer-soft-nav" } })
-      .then(function (r) {
+    var finished = false;
+    var watchdog = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, 15000);
+    function done(ok, target) {
+      if (finished || seq !== navSeq) return;
+      finished = true;
+      clearTimeout(watchdog);
+      navBusy = false;
+      navAbort = null;
+      stopNav();
+      if (!ok) { location.assign(target || url); return; }
+      if (pendingNav) {
+        var p = pendingNav;
+        pendingNav = null;
+        softNavigate(p.url, p.push);
+      }
+    }
+    (async function () {
+      try {
+        var opts = { credentials: "same-origin", cache: "no-store", headers: { "X-Requested-With": "wisputer-soft-nav" } };
+        if (ctrl) opts.signal = ctrl.signal;
+        var r = await fetch(url, opts);
+        if (seq !== navSeq) return;
         if (r.redirected && new URL(r.url).pathname === "/login" && location.pathname !== "/login") {
-          location.href = r.url;
-          return null;
+          done(false, r.url);
+          return;
         }
         var ct = r.headers.get("content-type") || "";
         if (!r.ok || ct.indexOf("text/html") < 0) throw new Error("not html");
-        return r.text().then(function (html) { return { html: html, url: r.url }; });
-      })
-      .then(function (res) {
-        if (!res) return;
-        var doc = new DOMParser().parseFromString(res.html, "text/html");
+        var html = await r.text();
+        if (seq !== navSeq) return;
+        var doc = new DOMParser().parseFromString(html, "text/html");
         var newBody = doc.querySelector(".page-body");
-        if (!newBody) { location.href = res.url || url; return; }
+        if (!newBody) { done(false, r.url || url); return; }
         try { window.dispatchEvent(new Event("wisputer:leave")); } catch (e) {}
+        var oldBody = document.querySelector(".page-body");
         if (oldBody && window.htmx) {
           oldBody.querySelectorAll("[hx-get],[hx-post],[hx-put],[hx-delete],[hx-trigger]").forEach(function (el) {
             try { htmx.trigger(el, "htmx:abort"); } catch (e) {}
@@ -307,34 +349,44 @@
         else document.body.appendChild(imported);
         document.title = doc.title;
         var nt = doc.querySelector(".page-title"), pt = doc.querySelector(".page-pretitle");
-        var ct = document.querySelector(".page-title"), cp = document.querySelector(".page-pretitle");
-        if (nt && ct) ct.textContent = nt.textContent;
+        var ctEl = document.querySelector(".page-title"), cp = document.querySelector(".page-pretitle");
+        if (nt && ctEl) ctEl.textContent = nt.textContent;
         if (pt && cp) cp.textContent = pt.textContent;
-        var finalUrl = res.url || url;
+        var finalUrl = r.url || url;
         try {
           var u = new URL(finalUrl, location.href);
           syncSidebar(u.pathname);
-          if (u.pathname === "/desktop") document.body.classList.add("zd-mode");
+          document.body.classList.toggle("zd-mode", u.pathname === "/desktop");
         } catch (e) {}
         if (window.htmx && window.htmx.process) { try { htmx.process(imported); } catch (e) {} }
-        if (push !== false && finalUrl !== location.href) history.pushState({ wisputer: 1 }, "", finalUrl);
+        if (push !== false && new URL(finalUrl, location.href).href !== location.href) {
+          history.pushState({ wisputer: 1 }, "", finalUrl);
+        }
         window.scrollTo(0, 0);
-        return reexecutePageScripts(doc).then(function () {
-          if (seq !== navSeq) return;
-          navBusy = false;
-          stopNav();
-          if (window.wisputer && window.wisputer.refreshActivities) { try { window.wisputer.refreshActivities(); } catch (e) {} }
-        });
-      })
-      .catch(function () {
+        await reexecutePageScripts(doc);
         if (seq !== navSeq) return;
-        navBusy = false;
-        location.href = url;
-      });
+        done(true);
+      } catch (e) {
+        if (seq !== navSeq) return;
+        if (e && e.name === "AbortError") { done(false, url); return; }
+        done(false, url);
+      }
+    })();
   }
-  window.addEventListener("popstate", function () { softNavigate(location.href, false); });
+  window.addEventListener("popstate", function () {
+    if (window.self !== window.top) return;
+    softNavigate(location.href, false, true);
+  });
 
   document.addEventListener("click", function (ev) {
+    if (window.self !== window.top) {
+      var topLink = ev.target.closest && ev.target.closest('a[href="/desktop"]');
+      if (topLink && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey) {
+        ev.preventDefault();
+        try { window.top.location.assign(topLink.href); } catch (e) {}
+      }
+      return;
+    }
     var a = ev.target.closest && ev.target.closest("a[href]");
     if (!a || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     if (a.target && a.target !== "_self") return;
@@ -352,12 +404,13 @@
     softNavigate(u.href);
   });
   document.addEventListener("submit", function (ev) {
+    if (window.self !== window.top) return;
     if (ev.defaultPrevented) return;
     var f = ev.target;
     if (!f || !f.getAttribute) return;
     if (f.hasAttribute("data-no-soft") || f.hasAttribute("hx-post") || f.hasAttribute("hx-get")) return;
     var method = (f.getAttribute("method") || "get").toLowerCase();
-    if (method !== "get") { startNav(); return; }
+    if (method !== "get") return;
     if (f.getAttribute("target") && f.getAttribute("target") !== "_self") return;
     ev.preventDefault();
     var u;
@@ -366,12 +419,21 @@
     fd.forEach(function (v, k) { if (typeof v === "string") u.searchParams.append(k, v); });
     softNavigate(u.href);
   });
+  function isFragmentPoll(el) {
+    var trigger = el && el.getAttribute && (el.getAttribute("hx-trigger") || "");
+    return !!(el && el.closest && /(^|,)\s*(every|load)\b/.test(trigger));
+  }
   document.addEventListener("htmx:beforeRequest", function (ev) {
     var el = ev.detail && ev.detail.elt;
-    if (el && el.closest && el.closest(".modal")) return;
+    if (el && el.closest && (el.closest(".modal") || isFragmentPoll(el))) return;
+    if (window.self !== window.top) return;
     startNav();
   });
-  document.addEventListener("htmx:afterRequest", stopNav);
+  document.addEventListener("htmx:afterRequest", function (ev) {
+    var el = ev.detail && ev.detail.elt;
+    if (isFragmentPoll(el)) return;
+    stopNav();
+  });
   document.addEventListener("htmx:historyRestore", stopNav);
 
   // Sidebar expand/collapse (persisted per browser).
@@ -564,6 +626,8 @@
         try { s.term.dispose(); } catch (e) {}
       });
       sessions = [];
+      active = null;
+      if (ro) { try { ro.disconnect(); } catch (e) {} }
       termState = null;
     };
     window.addEventListener("wisputer:leave", onLeaveTerminal, { once: true });
@@ -572,7 +636,7 @@
     newSession();
   }
 
-  window.wisputer = { csrf: csrf, initTerminal: initTerminalIfNeeded, addActivity: addLocalActivity, removeActivity: removeLocalActivity, refreshActivities: refreshActivities };
+  window.wisputer = { csrf: csrf, initTerminal: initTerminalIfNeeded, initLogs: initLogsPage, pinLogs: pinLogBottom, addActivity: addLocalActivity, removeActivity: removeLocalActivity, refreshActivities: refreshActivities };
 
   document.addEventListener("DOMContentLoaded", initTerminalIfNeeded);
 })();

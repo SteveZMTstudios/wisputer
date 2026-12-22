@@ -6,7 +6,8 @@
   var root = document.getElementById("zd");
   if (!root) return;
   document.body.classList.add("zd-mode");
-  window.addEventListener("wisputer:leave", function () { document.body.classList.remove("zd-mode"); }, { once: true });
+  var zdAbort = window.AbortController ? new AbortController() : null;
+  var zdListenOpts = zdAbort ? { signal: zdAbort.signal } : undefined;
   var t = function (name, fallback) {
     var v = root.getAttribute("data-t-" + name);
     return v === null ? fallback : v;
@@ -16,10 +17,19 @@
   var launchpad = document.getElementById("zd-launchpad");
   var lpSearch = document.getElementById("zd-lp-search");
   var lpGrid = document.getElementById("zd-lp-grid");
+  var lpCats = document.getElementById("zd-lp-cats");
+  var activeCat = "all";
+  var lpCloseTimer = null;
+  var launchpadReturnFocus = null;
+  var APP_CATS = {
+    dashboard: "system", apps: "system", services: "system", settings: "system",
+    files: "utilities", terminal: "utilities", store: "utilities", packages: "utilities",
+    processes: "utilities", logs: "utilities", vdesk: "utilities", webcam: "media"
+  };
   var lpEmpty = document.getElementById("zd-lp-empty");
   var clockEl = document.getElementById("zd-clock");
   var MENUBAR = 28;
-  var DOCK = 74;
+  var DOCK = 80;
   var MIN_W = 360;
   var MIN_H = 240;
   var zTop = 10;
@@ -80,8 +90,9 @@
     clockEl.appendChild(ds);
     clockEl.appendChild(document.createTextNode(pad(d.getHours()) + ":" + pad(d.getMinutes())));
   }
+  var clockTimer = null;
   tickClock();
-  setInterval(tickClock, 1000);
+  clockTimer = setInterval(tickClock, 1000);
 
   fetch("/api/system", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (res) {
     var d = res && res.data; if (!d || !d.overview) return;
@@ -123,10 +134,11 @@
       if (!open) { menuPop.classList.add("open"); btn.classList.add("open"); }
     });
   });
-  document.addEventListener("click", function (ev) {
+  function onDocumentClick(ev) {
     if (ev.target.closest("#zd-menu-main")) return;
     closeMenus();
-  });
+  }
+  document.addEventListener("click", onDocumentClick, zdListenOpts);
 
   // Dock item metadata for Launchpad.
   var apps = dockItems.map(function (el) {
@@ -174,7 +186,7 @@
     var h = Math.max(MIN_H, Math.min(650, Math.round((ah - DOCK) * 0.86)));
     var step = (cascade++ % 6) - 2;
     var x = Math.max(8, Math.min(aw - w - 8, Math.round((aw - w) / 2) + step * 26));
-    var y = Math.max(6, Math.min(ah - DOCK - h - 6, Math.round((ah - DOCK - h) / 2) + step * 18));
+    var y = Math.max(MENUBAR + 6, Math.min(ah - DOCK - h - 6, MENUBAR + Math.round((ah - MENUBAR - DOCK - h) / 2) + step * 18));
     var state = { id: app.id, el: document.createElement("section"), x: x, y: y, w: w, h: h, max: false, minimized: false, iframe: null };
 
     var el = state.el;
@@ -199,9 +211,11 @@
     ifr.addEventListener("load", function () {
       try {
         var doc = ifr.contentDocument; if (!doc || !doc.head) return;
+        var t = doc.querySelector(".page-title");
+        if (t && t.textContent) title.textContent = t.textContent;
         if (doc.getElementById("zd-embed-style")) return;
         var st = doc.createElement("style"); st.id = "zd-embed-style";
-        st.textContent = ".navbar-vertical,.page-wrapper>header,.page-wrapper>footer{display:none!important}.page-wrapper{margin-left:0!important}.page-body{padding-top:1rem!important}.page-body>.container-xl{padding-top:1rem!important}";
+        st.textContent = ".navbar-vertical,.page-wrapper>header,.page-wrapper>footer{display:none!important}.page-wrapper{margin-left:0!important}.page-body{padding:0!important}.page-body>.container-xl{padding:0!important;max-width:none!important}.page-title,.page-pretitle{display:none!important}.page-body .container-xl{animation:none!important}a[href=\"/desktop\"]{display:none!important}";
         doc.head.appendChild(st);
       } catch (e) { /* same-origin iframe; ignore if not ready */ }
     });
@@ -219,6 +233,7 @@
     applyGeometry(state);
     focusWindow(app.id);
     syncDock();
+    el.focus();
     setTimeout(function () { el.classList.remove("zd-opening"); }, 380);
 
     // Traffic light actions.
@@ -249,10 +264,12 @@
 
   function toggleMax(w) {
     w.max = !w.max;
+    w.el.classList.add("zd-animating");
     w.el.classList.toggle("maximized", w.max);
     w.el.classList.remove("minimized");
     w.minimized = false;
     applyGeometry(w); focusWindow(w.id); syncDock();
+    setTimeout(function () { w.el.classList.remove("zd-animating"); }, 480);
   }
 
   function minimizeWindow(id) {
@@ -275,8 +292,14 @@
     closeMenus();
     var w = windows[app.id];
     if (w) {
-      if (w.minimized) { w.minimized = false; w.el.classList.remove("minimized"); }
+      if (w.minimized) {
+        w.el.classList.add("zd-animating");
+        w.minimized = false;
+        w.el.classList.remove("minimized");
+        setTimeout(function () { w.el.classList.remove("zd-animating"); }, 460);
+      }
       focusWindow(app.id);
+      try { w.el.focus(); } catch (e) {}
       return;
     }
     makeWindow(app);
@@ -293,7 +316,7 @@
     handle.addEventListener("pointermove", function (ev) {
       if (!drag || ev.pointerId !== drag.id) return;
       w.x = Math.max(-w.w + 100, Math.min((area.clientWidth || window.innerWidth) - 100, drag.ox + ev.clientX - drag.sx));
-      w.y = Math.max(4, Math.min((area.clientHeight || window.innerHeight - MENUBAR) - 36, drag.oy + ev.clientY - drag.sy));
+      w.y = Math.max(MENUBAR, Math.min((area.clientHeight || window.innerHeight - MENUBAR) - 36, drag.oy + ev.clientY - drag.sy));
       w.el.style.translate = w.x + "px " + w.y + "px";
     });
     var end = function (ev) {
@@ -329,7 +352,7 @@
           rh = Math.max(MIN_H, resize.h - dy);
           ry = resize.y + (resize.h - rh);
         }
-        w.x = rx; w.y = Math.max(4, ry); w.w = rw; w.h = rh;
+        w.x = rx; w.y = Math.max(MENUBAR, ry); w.w = rw; w.h = rh;
         applyGeometry(w);
       });
       var end = function (ev) {
@@ -363,26 +386,39 @@
   });
 
   function magnify(clientX) {
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    var items = dock.querySelectorAll(".zd-dock-item");
-    var base = 50, reach = 300;
-    items.forEach(function (it) {
-      var r = it.getBoundingClientRect();
-      var d = clientX - (r.left + r.width / 2);
-      var s = 1;
-      if (Math.abs(d) < reach) {
-        var f = Math.abs(d) / reach;
-        if (f < 0.2) s = 2;
-        else if (f < 0.5) s = 1.414;
-        else if (f < 0.8) s = 1.1;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      resetDockMagnify();
+      return;
+    }
+    var items = Array.prototype.slice.call(dock.querySelectorAll(".zd-dock-item"));
+    var base = window.innerWidth < 768 ? 44 : 50;
+    var reach = base * 6;
+    var rects = items.map(function (it) { return it.getBoundingClientRect(); });
+    items.forEach(function (it, i) {
+      var r = rects[i];
+      var center = r.left + r.width / 2;
+      var d = Math.abs(clientX - center);
+      var scale = 1;
+      if (d < reach) {
+        var f = 1 - d / reach;
+        scale = 1 + 0.9 * Math.sin(f * Math.PI / 2);
       }
-      it.style.transform = s === 1 ? "" : "scale(" + s + ") translateY(" + (-(s - 1) * base * 0.35) + "px)";
+      var px = (base * scale).toFixed(1) + "px";
+      it.style.width = px;
+      var icon = it.querySelector(".zd-dock-icon");
+      if (icon) { icon.style.width = px; icon.style.height = px; }
+    });
+  }
+  function resetDockMagnify() {
+    var base = window.innerWidth < 768 ? 44 : 50;
+    dock.querySelectorAll(".zd-dock-item").forEach(function (it) {
+      it.style.width = base + "px";
+      var icon = it.querySelector(".zd-dock-icon");
+      if (icon) { icon.style.width = base + "px"; icon.style.height = base + "px"; }
     });
   }
   dock.addEventListener("pointermove", function (ev) { magnify(ev.clientX); });
-  dock.addEventListener("pointerleave", function () {
-    dock.querySelectorAll(".zd-dock-item").forEach(function (it) { it.style.transform = ""; });
-  });
+  dock.addEventListener("pointerleave", resetDockMagnify);
 
   // Launchpad.
   function renderLaunchpad() {
@@ -391,6 +427,7 @@
     var shown = 0;
     apps.forEach(function (a) {
       if (q && a.title.toLowerCase().indexOf(q) < 0) return;
+      if (activeCat !== "all" && (APP_CATS[a.id] || "other") !== activeCat) return;
       var tile = document.createElement("button");
       tile.type = "button"; tile.className = "zd-lp-tile"; tile.setAttribute("data-app", a.id);
       tile.innerHTML = '<span class="zd-lp-icon">' + a.icon + '</span><span class="zd-lp-label"></span>';
@@ -401,17 +438,50 @@
     });
     lpEmpty.classList.toggle("hidden", shown > 0);
   }
+  function setLaunchpadCat(cat) {
+    activeCat = cat || "all";
+    if (lpCats) {
+      lpCats.querySelectorAll(".zd-lp-chip").forEach(function (b) {
+        b.classList.toggle("on", b.getAttribute("data-cat") === activeCat);
+      });
+    }
+    renderLaunchpad();
+  }
   function toggleLaunchpad(force) {
     closeMenus();
     var show = force === undefined ? launchpad.classList.contains("hidden") : force;
-    launchpad.classList.toggle("hidden", !show);
+    if (lpCloseTimer) { clearTimeout(lpCloseTimer); lpCloseTimer = null; }
     if (show) {
+      launchpad.classList.remove("hidden", "zd-lp-closing");
       lpSearch.value = "";
-      renderLaunchpad();
+      setLaunchpadCat("all");
+      launchpadReturnFocus = document.activeElement;
       setTimeout(function () { lpSearch.focus(); }, 30);
+    } else {
+      launchpad.classList.add("zd-lp-closing");
+      lpCloseTimer = setTimeout(function () {
+        launchpad.classList.add("hidden");
+        launchpad.classList.remove("zd-lp-closing");
+        lpCloseTimer = null;
+        if (launchpadReturnFocus && launchpadReturnFocus.focus) { try { launchpadReturnFocus.focus(); } catch (e) {} }
+      }, 170);
     }
   }
-  if (lpSearch) lpSearch.addEventListener("input", renderLaunchpad);
+  if (lpSearch) {
+    lpSearch.addEventListener("input", function () { renderLaunchpad(); });
+    lpSearch.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") {
+        var first = lpGrid.querySelector(".zd-lp-tile");
+        if (first) first.click();
+      }
+    });
+  }
+  if (lpCats) {
+    lpCats.addEventListener("click", function (ev) {
+      var b = ev.target.closest(".zd-lp-chip");
+      if (b) setLaunchpadCat(b.getAttribute("data-cat"));
+    });
+  }
   root.querySelectorAll('[data-action="launchpad"]').forEach(function (b) {
     b.addEventListener("click", function (ev) { ev.stopPropagation(); toggleLaunchpad(); });
   });
@@ -437,7 +507,7 @@
       if (!launchpad.classList.contains("hidden")) { toggleLaunchpad(false); return; }
       closeMenus();
     }
-  });
+  }, zdListenOpts);
 
   window.addEventListener("resize", function () {
     Object.keys(windows).forEach(function (id) {
@@ -445,9 +515,16 @@
       if (w.max) applyGeometry(w);
       else {
         w.x = Math.min(w.x, Math.max(0, (area.clientWidth || window.innerWidth) - 60));
-        w.y = Math.min(w.y, Math.max(0, (area.clientHeight || window.innerHeight - MENUBAR) - 36));
+        w.y = Math.min(w.y, Math.max(MENUBAR, (area.clientHeight || window.innerHeight - MENUBAR) - 36));
         applyGeometry(w);
       }
     });
-  });
+  }, zdListenOpts);
+
+  window.addEventListener("wisputer:leave", function () {
+    clearInterval(clockTimer);
+    if (darkQuery && darkQuery.removeEventListener) darkQuery.removeEventListener("change", applyScheme);
+    if (zdAbort) { try { zdAbort.abort(); } catch (e) {} }
+    document.body.classList.remove("zd-mode");
+  }, { once: true });
 })();

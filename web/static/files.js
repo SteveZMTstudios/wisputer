@@ -20,6 +20,8 @@
   var pressStart = null;
   var longPressed = false;
   var lastFocus = null;
+  var fileAbort = window.AbortController ? new AbortController() : null;
+  var fileOpts = fileAbort ? { signal: fileAbort.signal } : undefined;
 
   function label(name) {
     return root.getAttribute("data-t-" + name) || "";
@@ -383,14 +385,18 @@
   document.addEventListener("click", function (ev) {
     if (ctx && !ctx.hidden && !ctx.contains(ev.target) && !ev.target.closest("[data-file-menu]")) closeMenu();
     longPressed = false;
-  });
+  }, fileOpts);
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape") return;
     if (modal && !modal.hidden) { closeModal(); return; }
     if (ctx && !ctx.hidden) closeMenu();
-  });
-  window.addEventListener("resize", closeMenu);
-  window.addEventListener("scroll", function () { if (ctx && !ctx.hidden) closeMenu(); }, true);
+  }, fileOpts);
+  window.addEventListener("resize", closeMenu, fileOpts);
+  window.addEventListener("scroll", function () { if (ctx && !ctx.hidden) closeMenu(); },
+    fileAbort ? { signal: fileAbort.signal, capture: true } : true);
+  window.addEventListener("wisputer:leave", function () {
+    if (fileAbort) { try { fileAbort.abort(); } catch (e) {} }
+  }, { once: true });
   // A successful move redirects with &moved=1; only then clear a cut clipboard.
   try {
     var params = new URLSearchParams(window.location.search);

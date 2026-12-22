@@ -85,8 +85,7 @@ func (t TLSConfig) MinValidity() time.Duration {
 }
 
 type AuthConfig struct {
-	DeviceUser          string `json:"device_user"`
-	AllowDevicePassword bool   `json:"allow_device_password"`
+	DeviceUser string `json:"device_user"`
 }
 
 const (
@@ -139,8 +138,7 @@ func Default() *Config {
 			TailscaleMinValidityHours: 720,
 		},
 		Auth: AuthConfig{
-			DeviceUser:          "steve",
-			AllowDevicePassword: true,
+			DeviceUser: "steve",
 		},
 		Session: SessionConfig{RememberDays: DefaultRememberDays, TemporaryHours: DefaultTemporaryHours},
 		Limits: LimitsConfig{

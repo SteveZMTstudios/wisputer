@@ -14,23 +14,23 @@ wisputer 提供 Cardputer Zero 的 Web 管理面板、浏览器桌面、虚拟�
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.8.0
+.\scripts\build.ps1 -Version 0.8.1
 ```
 
 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.8.0
+bash scripts/build.sh 0.8.1
 ```
 
-产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.8.0_arm64.deb`。
+产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.8.1_arm64.deb`。
 
 ## 3 安装
 
 ```sh
-scp dist/wisputer_0.8.0_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.8.1_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.8.0_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.8.1_arm64.deb
 systemctl status wisputer
 ```
 
@@ -114,7 +114,7 @@ systemctl restart wisputer   # 或在设备上重启
                     "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10",
                     "fc00::/7", "fe80::/10"],
   "tls": { "enabled": true, "tailscale": true, "tailscale_min_validity_hours": 720 },
-  "auth": { "device_user": "steve", "allow_device_password": true },
+  "auth": { "device_user": "steve" },
   "session": { "remember_days": 60, "temporary_hours": 3 },
   "limits": { "max_upload_mb": 256, "max_terminal_sessions": 4,
               "login_failures": 3, "login_backoff_seconds": 5,
@@ -136,7 +136,7 @@ HTTP 8080 或自有证书：关闭 `tls.enabled`（或设置 `tls.tailscale=fals
 同一个 `.deb` 可以安装在普通 Ubuntu/Debian 服务器（不要求 Gh0st OS 或 Cardputer 硬件）：
 
 ```sh
-sudo dpkg -i wisputer_0.8.0_arm64.deb   # 架构与主机一致时
+sudo dpkg -i wisputer_0.8.1_arm64.deb   # 架构与主机一致时
 ```
 
 - `postinst` 选择 UID 1000 账户（不存在时选择第一个普通登录用户），为该用户创建 `~/.config/wisputer/config.json` 和 `~/.local/state/wisputer`。
@@ -155,3 +155,12 @@ sudo dpkg -i wisputer_0.8.0_arm64.deb   # 架构与主机一致时
 - **摄像头**：画面旋转 180°；右上角时间叠加可开关并写入浏览器本地 WebM 录制；可设置画幅（640×480 等）与帧率（5–24 fps），显示估算延迟，并可同时打开设备麦克风（16 kHz 单声道 PCM 经浏览器重采样后与画面一起播放/录制）；提供 `/api/webcam/stream`、`/api/webcam/snapshot` 与 `/webcam/audio`。
 - **文件、日志、进程、终端**：文件菜单新增简易 UTF-8 文本编辑器（最多 2 MB、原子保存）；日志只在滚动到底部时自动刷新并固定显示最新行；进程页轮询只刷新表格区域，不重建排序菜单；终端 `^D` 退出后服务端发送退出消息并关闭会话/标签页，布局已修正。
 - **虚拟桌面**：补充 `vdesk-host` 画布容器尺寸（`72vh`），noVNC 客户端仍连接现有 HDMI/Wayland 桌面。
+
+## 0.8.1 修复
+
+- **虚拟桌面光标**：为 noVNC 增加可见的十字光标回退，并在全屏时铺满视口；连接重入时丢弃旧连接的 disconnect 事件，避免“Connection failed”闪烁。
+- **页面过渡**：修复 HTMX 轮询（仪表盘 2 秒、进程 3 秒、服务/商店 5 秒、任务日志）误触发整页变暗/禁用的问题；软导航支持排队、超时、Back 取消在途请求，日志页在软导航后重新固定到底部并恢复自动刷新。
+- **桌面动画**：Dock 改成 ZeroDesk 风格的连续宽度放大、弹跳与提示；启动台增加分类筛选、Enter 启动、淡出和焦点返回；窗口缩放/最小化恢复有 spring 过渡，拖动与缩放的顶部边界不再压到菜单栏。
+- **软件包**：受保护的系统包不再出现在可升级列表或可安装搜索结果中，命名安装/升级也先做保护检查与 apt 依赖模拟再执行。
+- **可靠性**：查找提示音重叠启动会先等待上一次音量恢复；摄像头首帧/后续帧有 10 秒读取超时，避免永久占用摄像头；终端会话按 SIGHUP/SIGTERM→SIGKILL 顺序释放 PTY；虚拟桌面在空闲停止期间会等待完成，并在 wayvnc 崩溃后自动重建。
+- **配置**：删除从未生效的 `allow_device_password` 设置及其 UI/文档字段。

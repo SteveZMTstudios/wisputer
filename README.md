@@ -40,21 +40,21 @@ wisputer 是 M5Stack **Cardputer Zero** 及普通 Linux（Ubuntu/Debian）服务
 ## 构建与安装
 
 ```powershell
-.\scripts\build.ps1 -Version 0.8.0
+.\scripts\build.ps1 -Version 0.8.1
 ```
 
 或在 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.8.0
+bash scripts/build.sh 0.8.1
 ```
 
-产物：`dist/wisputer_0.8.0_arm64.deb`。安装：
+产物：`dist/wisputer_0.8.1_arm64.deb`。安装：
 
 ```sh
-scp dist/wisputer_0.8.0_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.8.1_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.8.0_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.8.1_arm64.deb
 systemctl status wisputer
 ```
 
@@ -102,3 +102,12 @@ go test -race ./internal/... -count=1   # Linux / WSL
 - **文件、日志、进程、终端**：文件菜单新增简易 UTF-8 文本编辑器（最多 2 MB、原子保存）；日志只在滚动到底部时自动刷新并固定显示最新行；进程页轮询只刷新表格区域，不重建排序菜单；终端 `^D` 退出后服务端发送退出消息并关闭会话/标签页，布局已修正。
 - **页面与桌面**：同源导航使用软加载（fetch 后替换页面内容），点击后旧页面保持可见并变暗、顶部进度条动画，加载完淡入新内容，无需等待浏览器白屏转圈；支持浏览器前进/后退并在离开页面时清理终端/摄像头/虚拟桌面连接。桌面按 ZeroDesk CP0 移植图标美术（Liquid Glass 图标、Dock 悬停放大/提示、启动台搜索、顶部日期时间、窗口圆角与红绿灯），壁纸使用其内置矢量图。
 - **虚拟桌面**：优先连接正在运行的 Gh0st OS HDMI Wayland 桌面（`wayland-1` / `HDMI-A-1`），内嵌修补版 wayvnc（修复输出电源管理冲突与 pixman 下空白帧）以捕获真实 HDMI 画面并转发键盘鼠标；没有现成桌面时才回退到自带 sway。
+
+## 0.8.1 修复
+
+- **虚拟桌面光标**：为 noVNC 增加可见的十字光标回退，并在全屏时铺满视口；连接重入时丢弃旧连接的 disconnect 事件，避免“Connection failed”闪烁。
+- **页面过渡**：修复 HTMX 轮询（仪表盘 2 秒、进程 3 秒、服务/商店 5 秒、任务日志）误触发整页变暗/禁用的问题；软导航支持排队、超时、Back 取消在途请求，日志页在软导航后重新固定到底部并恢复自动刷新。
+- **桌面动画**：Dock 改成 ZeroDesk 风格的连续宽度放大、弹跳与提示；启动台增加分类筛选、Enter 启动、淡出和焦点返回；窗口缩放/最小化恢复有 spring 过渡，拖动与缩放的顶部边界不再压到菜单栏。
+- **软件包**：受保护的系统包不再出现在可升级列表或可安装搜索结果中，命名安装/升级也先做保护检查与 apt 依赖模拟再执行。
+- **可靠性**：查找提示音重叠启动会先等待上一次音量恢复；摄像头首帧/后续帧有 10 秒读取超时，避免永久占用摄像头；终端会话按 SIGHUP/SIGTERM→SIGKILL 顺序释放 PTY；虚拟桌面在空闲停止期间会等待完成，并在 wayvnc 崩溃后自动重建。
+- **配置**：删除从未生效的 `allow_device_password` 设置及其 UI/文档字段。

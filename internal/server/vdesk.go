@@ -23,6 +23,8 @@ type vdeskManager struct {
 	stopFn   func()
 	clients  int
 	starting bool
+	stopping bool
+	stopCh   chan struct{}
 	closed   bool
 	waitCh   chan struct{}
 	idle     *time.Timer
@@ -43,11 +45,43 @@ func (m *vdeskManager) acquire(ctx context.Context) (int, error) {
 			m.idle.Stop()
 			m.idle = nil
 		}
-		if m.stopFn != nil {
-			m.clients++
-			port := m.port
+		if m.stopping {
+			ch := m.stopCh
 			m.mu.Unlock()
-			return port, nil
+			select {
+			case <-ch:
+				continue
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			}
+		}
+		if m.stopFn != nil {
+			port := m.port
+			m.clients++
+			m.mu.Unlock()
+			// stopFn is only a liveness hint. Probe the loopback port so a
+			// crashed wayvnc/sway does not serve repeated 502s for 90 seconds.
+			if portOpen(port) {
+				return port, nil
+			}
+			m.mu.Lock()
+			if m.clients > 0 {
+				m.clients--
+			}
+			var fn func()
+			if m.stopFn != nil && m.port == port {
+				fn = m.stopFn
+				m.stopFn = nil
+				m.port = 0
+				m.stopping = true
+				m.stopCh = make(chan struct{})
+			}
+			m.mu.Unlock()
+			if fn != nil {
+				fn()
+				m.finishStopping()
+			}
+			continue
 		}
 		if m.starting {
 			ch := m.waitCh
@@ -103,14 +137,41 @@ func (m *vdeskManager) release() {
 				fn = m.stopFn
 				m.stopFn = nil
 				m.port = 0
+				m.stopping = true
+				m.stopCh = make(chan struct{})
 			}
 			m.mu.Unlock()
 			if fn != nil {
 				fn()
+				m.finishStopping()
 			}
 		})
 	}
 	m.mu.Unlock()
+}
+
+func (m *vdeskManager) finishStopping() {
+	m.mu.Lock()
+	if m.stopping {
+		m.stopping = false
+		if m.stopCh != nil {
+			close(m.stopCh)
+			m.stopCh = nil
+		}
+	}
+	m.mu.Unlock()
+}
+
+func portOpen(port int) bool {
+	if port <= 0 {
+		return false
+	}
+	c, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port), 400*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
 }
 
 func (m *vdeskManager) Close() {

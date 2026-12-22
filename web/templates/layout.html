@@ -17,13 +17,13 @@
   <script src="/static/app.js" defer></script>
   {{if eq .Nav "desktop"}}<script src="/static/zerodesk.js" defer></script>{{end}}
   {{if eq .Nav "vdesk"}}<script src="/static/vendor/novnc/novnc.bundle.js" defer></script>{{end}}
-  <script src="/static/vdesk.js" defer></script>
+  {{if eq .Nav "vdesk"}}<script src="/static/vdesk.js" defer></script>{{end}}
   {{if eq .Nav "webcam"}}<script src="/static/webcam.js" defer></script>{{end}}
   {{if eq .Nav "settings"}}<script src="/static/passkeys.js" defer></script>{{end}}
   {{if eq .Nav "files"}}<script src="/static/files.js" defer></script>{{end}}
-  {{if eq .Nav "desktop"}}<link rel="stylesheet" href="/static/zerodesk.css">{{end}}
+  <link rel="stylesheet" href="/static/zerodesk.css">
 </head>
-<body>
+<body{{if eq .Nav "desktop"}} class="zd-mode"{{end}}>
 <div id="page-progress" class="page-progress" aria-hidden="true"></div>
 <div class="page">
   <aside class="navbar navbar-vertical navbar-expand-lg" data-bs-theme="dark">

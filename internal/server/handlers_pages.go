@@ -538,7 +538,6 @@ type settingsData struct {
 		CertPath       string
 		CertFP         string
 		DeviceUser     string
-		DeviceAuthOn   bool
 		RememberDays   int
 		TemporaryHours int
 		MaxUploadMB    int
@@ -603,7 +602,6 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		CertPath       string
 		CertFP         string
 		DeviceUser     string
-		DeviceAuthOn   bool
 		RememberDays   int
 		TemporaryHours int
 		MaxUploadMB    int
@@ -612,7 +610,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		RootMode       bool
 	}{
 		Listen: cfg.Listen, LanOnly: cfg.LanOnly, AllowedCount: len(cfg.AllowedCIDRs), TLSEnabled: cfg.TLS.Enabled,
-		CertPath: cfg.TLS.Cert, CertFP: certFP, DeviceUser: cfg.Auth.DeviceUser, DeviceAuthOn: cfg.Auth.AllowDevicePassword,
+		CertPath: cfg.TLS.Cert, CertFP: certFP, DeviceUser: cfg.Auth.DeviceUser,
 		RememberDays: cfg.Session.RememberDays, TemporaryHours: cfg.Session.TemporaryHours, MaxUploadMB: cfg.Limits.MaxUploadMB,
 		MaxTerminal: cfg.Limits.MaxTerminalSessions, SessionCount: len(d.Sessions), RootMode: gh0st.IsRoot(),
 	}

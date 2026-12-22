@@ -17,6 +17,9 @@ const findSoundDuration = 8 * time.Second
 type findSoundState struct {
 	token  *findToken
 	cancel context.CancelFunc
+	done   chan struct{}
+	volume string
+	mute   string
 }
 
 type findToken struct{}
@@ -35,8 +38,9 @@ func pulseCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 
 var volumePercentRe = regexp.MustCompile(`(\d+)%`)
 
+// readPulseState returns the current sink state. Empty strings mean "unknown";
+// setPulseState leaves unknown values alone instead of forcing a default.
 func readPulseState(ctx context.Context) (volume, mute string) {
-	volume, mute = "100%", "0"
 	if out, err := pulseCommand(ctx, "pactl", "get-sink-volume", "@DEFAULT_SINK@").Output(); err == nil {
 		if m := volumePercentRe.FindSubmatch(out); len(m) == 2 {
 			volume = string(m[1]) + "%"
@@ -45,17 +49,24 @@ func readPulseState(ctx context.Context) (volume, mute string) {
 	if out, err := pulseCommand(ctx, "pactl", "get-sink-mute", "@DEFAULT_SINK@").Output(); err == nil {
 		if regexp.MustCompile(`Mute:\s*yes`).Match(out) {
 			mute = "1"
+		} else if regexp.MustCompile(`Mute:\s*no`).Match(out) {
+			mute = "0"
 		}
 	}
 	return
 }
 
 func setPulseState(volume, mute string) {
-	// Restore best effort with a short deadline.
+	// Restore best effort with a short deadline. Unknown values are not
+	// overwritten: a failed read must not raise a muted/low sink to a guess.
 	rctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	_ = pulseCommand(rctx, "pactl", "set-sink-volume", "@DEFAULT_SINK@", volume).Run()
-	_ = pulseCommand(rctx, "pactl", "set-sink-mute", "@DEFAULT_SINK@", mute).Run()
+	if volume != "" {
+		_ = pulseCommand(rctx, "pactl", "set-sink-volume", "@DEFAULT_SINK@", volume).Run()
+	}
+	if mute != "" {
+		_ = pulseCommand(rctx, "pactl", "set-sink-mute", "@DEFAULT_SINK@", mute).Run()
+	}
 }
 
 func findPlayer() (string, bool) {
@@ -65,6 +76,24 @@ func findPlayer() (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// stopFindAndWait cancels any running locating alarm and waits for its
+// restoration goroutine, so a following alarm reads the user's real sink state
+// rather than the temporarily boosted 150% value.
+func (s *Server) stopFindAndWait(timeout time.Duration) {
+	s.findMu.Lock()
+	st := s.find
+	if st != nil && st.cancel != nil {
+		st.cancel()
+	}
+	s.findMu.Unlock()
+	if st != nil && st.done != nil {
+		select {
+		case <-st.done:
+		case <-time.After(timeout):
+		}
+	}
 }
 
 // startFindSound plays the embedded alarm at above-normal sink volume for
@@ -92,6 +121,10 @@ func (s *Server) startFindSound() (time.Duration, error) {
 		_ = os.Remove(alarmPath)
 		return 0, err
 	}
+
+	// A previous alarm must restore the sink before we read it again.
+	s.stopFindAndWait(4 * time.Second)
+
 	ctx, cancel := context.WithTimeout(context.Background(), findSoundDuration)
 	volume, mute := readPulseState(ctx)
 	// Above 100% raises the playback above the normal system slider ceiling;
@@ -100,11 +133,9 @@ func (s *Server) startFindSound() (time.Duration, error) {
 	_ = pulseCommand(ctx, "pactl", "set-sink-mute", "@DEFAULT_SINK@", "0").Run()
 
 	token := &findToken{}
+	state := &findSoundState{token: token, cancel: cancel, done: make(chan struct{}), volume: volume, mute: mute}
 	s.findMu.Lock()
-	if s.find != nil && s.find.cancel != nil {
-		s.find.cancel()
-	}
-	s.find = &findSoundState{token: token, cancel: cancel}
+	s.find = state
 	s.findMu.Unlock()
 
 	first := pulseCommand(ctx, player, alarmPath)
@@ -116,6 +147,7 @@ func (s *Server) startFindSound() (time.Duration, error) {
 		_ = os.Remove(alarmPath)
 		setPulseState(volume, mute)
 		s.clearFind(token)
+		close(state.done)
 		return 0, err
 	}
 	waitCh := make(chan error, 1)
@@ -129,6 +161,7 @@ func (s *Server) startFindSound() (time.Duration, error) {
 			_ = os.Remove(alarmPath)
 			setPulseState(volume, mute)
 			s.clearFind(token)
+			close(state.done)
 			msg := stderr.tail()
 			if msg == "" {
 				msg = err.Error()
@@ -141,13 +174,18 @@ func (s *Server) startFindSound() (time.Duration, error) {
 		_ = os.Remove(alarmPath)
 		setPulseState(volume, mute)
 		s.clearFind(token)
+		close(state.done)
 		return 0, errors.New("alarm playback could not start")
 	}
 	go func() {
-		defer cancel()
-		defer setPulseState(volume, mute)
-		defer os.Remove(alarmPath)
-		defer s.clearFind(token)
+		defer func() {
+			// Restore exactly once, then let a following alarm read a clean state.
+			setPulseState(volume, mute)
+			close(state.done)
+			cancel()
+			_ = os.Remove(alarmPath)
+			s.clearFind(token)
+		}()
 		if !firstDone {
 			select {
 			case <-waitCh:
@@ -187,7 +225,7 @@ func (s *Server) handleFindSound(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
 	back := safeNext(formField(r, "back"))
 	if _, err := s.startFindSound(); err != nil {
-		s.redirectFlash(w, r, back, "warning", tr.T("无法播放提示音：", "Cannot play the locating alarm: ")+err.Error())
+		s.redirectFlash(w, r, back, "warning", tr.T("无法播放提示音", "Cannot play the locating alarm: ")+err.Error())
 		return
 	}
 	s.redirectFlash(w, r, back, "success", tr.Tf("设备正在以最大音量播放查找提示音 %d 秒。", "The device is playing the locating alarm at maximum volume for %d seconds.", int(findSoundDuration.Seconds())))
@@ -204,7 +242,7 @@ func (s *Server) apiFindSound(w http.ResponseWriter, r *http.Request) {
 	tr := s.apiLang(r)
 	secs, err := s.startFindSound()
 	if err != nil {
-		s.failSvc(w, &svcErr{Status: http.StatusServiceUnavailable, Code: "sound_unavailable", Message: tr.T("无法播放查找提示音：", "Cannot play the locating alarm: ") + err.Error()})
+		s.failSvc(w, &svcErr{Status: http.StatusServiceUnavailable, Code: "sound_unavailable", Message: tr.T("无法播放查找提示音", "Cannot play the locating alarm: ") + err.Error()})
 		return
 	}
 	s.writeData(w, http.StatusOK, map[string]any{

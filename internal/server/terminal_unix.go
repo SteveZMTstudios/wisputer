@@ -151,24 +151,30 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cleanup := func() {
-		// Kill the whole session (shell + children) and close the pty.
+		// Kill the whole session (shell + children), close the pty, and reap the
+		// leader while its PID is still reserved. The earlier LIFO pair killed
+		// the shell before SIGHUP/SIGTERM could reach it and left a delayed
+		// SIGKILL aimed at an already-reaped PID.
 		if cmd.Process != nil {
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGHUP)
 			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-			go func(pid int) {
-				time.Sleep(2 * time.Second)
-				_ = syscall.Kill(-pid, syscall.SIGKILL)
-			}(cmd.Process.Pid)
 		}
 		_ = ptmx.Close()
+		done := make(chan struct{})
+		go func() {
+			_ = cmd.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			if cmd.Process != nil {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			}
+			<-done
+		}
 	}
 	defer cleanup()
-	defer func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Signal(syscall.SIGKILL)
-		}
-		_ = cmd.Wait()
-	}()
 	s.log.Info("terminal session open", "user", devUser, "session", sess.ID, "cols", cols, "rows", rows)
 	defer s.log.Info("terminal session closed", "user", devUser, "session", sess.ID)
 

@@ -18,8 +18,9 @@ import (
 )
 
 var (
-	errNoCamera   = errors.New("no camera was found")
-	errCameraBusy = errors.New("the camera is already in use")
+	errNoCamera           = errors.New("no camera was found")
+	errCameraBusy         = errors.New("the camera is already in use")
+	errCameraFrameTimeout = errors.New("camera frame timed out")
 )
 
 type webcamManager struct {
@@ -200,11 +201,15 @@ func (s *Server) handleWebcamStream(w http.ResponseWriter, r *http.Request) {
 		close(done)
 	}()
 	js := newJPEGStream(stdout)
-	first, err := js.Next()
+	first, err := readCameraFrame(ctx, js, 10*time.Second)
 	if err != nil {
 		cancel()
 		<-done
-		http.Error(w, "camera returned no frames: "+stderr.tail(), http.StatusServiceUnavailable)
+		status := http.StatusServiceUnavailable
+		if errors.Is(err, errCameraFrameTimeout) {
+			status = http.StatusGatewayTimeout
+		}
+		http.Error(w, "camera returned no frames: "+stderr.tail(), status)
 		return
 	}
 	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=frame")
@@ -231,7 +236,7 @@ func (s *Server) handleWebcamStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for {
-		frame, err := js.Next()
+		frame, err := readCameraFrame(ctx, js, 10*time.Second)
 		if err != nil {
 			cancel()
 			return
@@ -240,6 +245,31 @@ func (s *Server) handleWebcamStream(w http.ResponseWriter, r *http.Request) {
 			cancel()
 			return
 		}
+	}
+}
+
+// readCameraFrame waits for one JPEG frame with a deadline. A stalled sensor
+// must not hold webcamManager.busy forever; the caller cancels the process on
+// timeout, which closes the pipe and lets the reader goroutine exit.
+func readCameraFrame(ctx context.Context, js *jpegStream, timeout time.Duration) ([]byte, error) {
+	type result struct {
+		frame []byte
+		err   error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		f, err := js.Next()
+		ch <- result{frame: f, err: err}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case r := <-ch:
+		return r.frame, r.err
+	case <-timer.C:
+		return nil, errCameraFrameTimeout
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
 

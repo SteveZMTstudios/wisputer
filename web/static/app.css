@@ -1,4 +1,12 @@
 /* Structural fixes only; all visual design comes from Tabler. */
+/* ZeroDesk desktop mode must hide/chrome-lock the layout even before
+   zerodesk.css arrives on a soft navigation. */
+body.zd-mode { overflow: hidden; }
+body.zd-mode > .page > .navbar-vertical,
+body.zd-mode > .page > .page-wrapper > header,
+body.zd-mode > .page > .page-wrapper > footer { display: none !important; }
+body.zd-mode > .page > .page-wrapper { margin-left: 0 !important; }
+body.zd-mode #activity-fab, body.zd-mode #activity-panel { display: none !important; }
 html, body { height: 100%; }
 .navbar-vertical .navbar-brand-image { height: 2rem; }
 .log-pre {
@@ -65,9 +73,6 @@ html, body { height: 100%; }
 }
 #dash-body .row-cards { --tblr-gutter-y: .5rem; }
 
-@view-transition { navigation: auto; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; animation-timing-function: ease; }
-
 /* Navigation progress bar and page transition */
 .page-progress {
   position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 2000;
@@ -78,6 +83,10 @@ html, body { height: 100%; }
   opacity: 1; width: 88%;
   transition: width 4s cubic-bezier(.1,.7,.3,1), opacity .12s ease;
 }
+.page-progress.done {
+  opacity: 0; width: 100% !important;
+  transition: width .18s ease-out, opacity .22s ease .06s;
+}
 body.nav-busy .page-body { pointer-events: none; }
 body.nav-busy .page-body .container-xl { opacity: .62; transition: opacity .14s ease; }
 .page-body.nav-leaving { opacity: .5; transform: translateY(-2px); transition: opacity 120ms ease, transform 120ms ease; }
@@ -87,10 +96,12 @@ body.nav-busy .page-body .container-xl { opacity: .62; transition: opacity .14s 
 /* Virtual desktop */
 .vdesk-host {
   position: relative; width: 100%; height: min(72vh, 900px); min-height: 320px;
-  background: #111; border-radius: 8px; overflow: hidden; outline: none;
+  background: #111; border-radius: 8px; overflow: hidden; outline: none; cursor: crosshair;
 }
+.vdesk-host:fullscreen { width: 100%; height: 100%; border-radius: 0; }
 .vdesk-host:focus-visible { box-shadow: 0 0 0 2px var(--tblr-primary, #206bc4); }
 .vdesk-host > div, .vdesk-host canvas { display: block; }
+.vdesk-host canvas { cursor: crosshair !important; }
 @media (max-width: 767.98px) { .vdesk-host { height: 58vh; min-height: 240px; } }
 
 /* Webcam */
@@ -110,9 +121,19 @@ body.nav-busy .page-body .container-xl { opacity: .62; transition: opacity .14s 
 .webcam-canvas { display: none; }
 .webcam-stage:fullscreen { max-height: none; aspect-ratio: auto; border-radius: 0; }
 
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* File manager context menu and dialogs */
 .file-row { cursor: default; }
-.file-row:hover, .file-row:focus-visible { background: rgba(0, 0, 0, .025); outline: none; }
+.file-row:hover { background: rgba(0, 0, 0, .025); }
+.file-row:focus-visible { background: rgba(0, 0, 0, .04); outline: 2px solid var(--tblr-primary, #206bc4); outline-offset: -2px; }
 .file-entry-name { display: inline-flex; align-items: center; gap: .35rem; user-select: none; -webkit-user-select: none; }
 .file-more { min-width: 2rem; line-height: 1; font-size: 1.1rem; }
 .file-ctx-backdrop, .file-modal-backdrop { position: fixed; inset: 0; z-index: 1070; background: transparent; }
@@ -127,7 +148,8 @@ body.nav-busy .page-body .container-xl { opacity: .62; transition: opacity .14s 
   display: flex; align-items: center; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px;
   background: transparent; color: inherit; text-align: left; font: inherit; font-size: .875rem; cursor: pointer;
 }
-.file-ctx-item:hover, .file-ctx-item:focus-visible { background: rgba(0, 0, 0, .07); outline: none; }
+.file-ctx-item:hover, .file-ctx-item:focus-visible { background: rgba(0, 0, 0, .07); }
+.file-ctx-item:focus-visible { outline: 2px solid var(--tblr-primary, #206bc4); outline-offset: -2px; }
 .file-ctx-rule { margin: 5px 4px; border: 0; border-top: 1px solid rgba(0, 0, 0, .09); }
 .file-modal-backdrop { z-index: 1090; background: rgba(0, 0, 0, .35); }
 .file-modal {

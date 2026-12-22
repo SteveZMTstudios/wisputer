@@ -57,15 +57,15 @@
           <tbody>
           {{range .SearchResults}}
             <tr>
-              <td class="fw-semibold">{{.Name}}{{if .Installed}} <span class="badge bg-green-lt">{{$.T "已安装" "installed"}}</span>{{end}}</td>
+              <td class="fw-semibold">{{.Name}}{{if .Installed}} <span class="badge bg-green-lt">{{$.T "已安装" "installed"}}</span>{{end}}{{if .Protected}} <span class="badge bg-secondary-lt" title="{{.Reason}}">{{$.T "受保护" "protected"}}</span>{{end}}</td>
               <td class="small text-secondary">{{.Summary}}</td>
               <td class="text-end">
-                {{if not .Installed}}
+                {{if not .Installed}}{{if not .Protected}}
                 <form hx-post="/packages/install-name" hx-target="#modal-root" hx-swap="innerHTML" hx-vals='{"name":"{{.Name}}"}'>
                   <input type="hidden" name="_csrf" value="{{$.CSRF}}">
                   <button class="btn btn-sm btn-outline-primary" type="submit">{{$.T "安装" "Install"}}</button>
                 </form>
-                {{end}}
+                {{end}}{{end}}
               </td>
             </tr>
           {{end}}
@@ -189,7 +189,7 @@
             <tr>
               <td><div class="fw-semibold">{{.Name}}</div><div class="small text-secondary">{{.Summary}}</div>{{if .Protected}}<div class="small text-orange">{{$.Data.T "受保护" "Protected"}}{{if .Reason}} · {{.Reason}}{{end}}</div>{{end}}</td>
               <td class="small">{{.Version}}</td>
-              <td class="text-end small text-secondary">{{if .InstalledSize}}{{humanBytes .InstalledSize}}<span class="small"> KB</span>{{else}}-{{end}}</td>
+              <td class="text-end small text-secondary">{{if .InstalledSize}}{{humanBytes (mulKB .InstalledSize)}}{{else}}-{{end}}</td>
               <td class="text-end">
                 {{if .Removable}}
                 <form hx-post="/packages/remove" hx-target="#modal-root" hx-swap="innerHTML">
@@ -213,20 +213,25 @@
       </div>
       {{end}}
     </div>
+  </div>
+
   <div class="col-12">
     <div class="card">
       <div class="card-header"><h3 class="card-title">{{icon "settings"}} {{.T "APT / dpkg 源配置" "APT / dpkg configuration"}}</h3></div>
       <div class="card-body">
         {{if .Sources}}
-        {{range .Sources}}
+        {{range $i, $src := .Sources}}
         <details class="mb-2">
-          <summary class="fw-semibold">{{.Name}} <span class="small-mono text-secondary">{{.Path}}</span></summary>
+          <summary class="fw-semibold">{{$src.Name}} <span class="small-mono text-secondary">{{$src.Path}}</span></summary>
           <form method="post" action="/packages/source-save" class="mt-2">
             <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-            <input type="hidden" name="file" value="{{.Key}}">
-            <textarea class="form-control small-mono mb-2" name="content" rows="8" spellcheck="false" wrap="off">{{.Content}}</textarea>
+            <input type="hidden" name="file" value="{{$src.Key}}">
+            <textarea class="form-control small-mono mb-2" name="content" rows="8" spellcheck="false" wrap="off">{{$src.Content}}</textarea>
             <div class="d-flex flex-wrap gap-2 align-items-end">
-              <div><label class="form-label small">{{$.T "设备密码（sudo 校验）" "Device password (sudo)"}}</label><input class="form-control form-control-sm" type="password" name="password" autocomplete="current-password" required></div>
+              <div>
+                <label class="form-label small" for="src-pw-{{$i}}">{{$.T "设备密码（sudo 校验）" "Device password (sudo)"}}</label>
+                <input class="form-control form-control-sm" id="src-pw-{{$i}}" type="password" name="password" autocomplete="current-password" required>
+              </div>
               <button class="btn btn-sm btn-primary" type="submit">{{$.T "保存配置" "Save configuration"}}</button>
             </div>
           </form>

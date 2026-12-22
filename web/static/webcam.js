@@ -20,6 +20,7 @@
   var streaming = false;
   var recorder = null;
   var recordTimer = null;
+  var clockTimer = null;
   var chunks = [];
   var audioCtx = null, audioDest = null, audioController = null, audioNode = null;
   var audioFifo = new Float32Array(0), audioReadPos = 0;
@@ -43,7 +44,7 @@
       .then(function (r) { return r.arrayBuffer(); }).then(function () {
         var rtt = performance.now() - t0;
         var est = Math.round(rtt / 2 + (1000 / Number(selectedFps())) * 1.5);
-        latencyEl.textContent = "Latency ≈ " + est + " ms";
+        latencyEl.textContent = "Latency \u2248 " + est + " ms";
       }).catch(function () { latencyEl.textContent = "Latency n/a"; });
   }
   function appendPcm(bytes) {
@@ -115,9 +116,10 @@
     } catch (e) { stopAudio(); }
   }
   function start() {
+    if (recorder && recorder.state !== "inactive") stopRecording();
     streaming = true;
     stopAudio();
-    setStatus(t("connecting", "Opening…"), "");
+    setStatus(t("connecting", "Opening\u2026"), "");
     updateLatency();
     img.src = "/webcam/stream?size=" + encodeURIComponent(selectedSize()) + "&fps=" + encodeURIComponent(selectedFps()) + "&t=" + Date.now();
     startAudio();
@@ -128,9 +130,6 @@
     stopAudio();
     if (recorder && recorder.state !== "inactive") stopRecording();
     setStatus(t("idle", "Stopped"), "");
-  }
-  if (document.addEventListener) {
-    document.addEventListener("click", function () { if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(function () {}); });
   }
   img.addEventListener("load", function () {
     if (img.naturalWidth > 0) setStatus(t("streaming", "Live"), "ok");
@@ -172,9 +171,6 @@
     clockEl.hidden = !show;
     clockEl.textContent = clockText();
   }
-  setInterval(updateClock, 250);
-  updateClock();
-  if (tsToggle) tsToggle.addEventListener("change", updateClock);
   function startRecording() {
     if (!streaming || !canvas || !canvas.captureStream || !window.MediaRecorder) {
       setStatus("Recording requires a live stream and browser MediaRecorder support.", "err");
@@ -205,7 +201,7 @@
     recorder.start(1000);
     recordTimer = setInterval(drawOverlay, 100);
     if (recordBtn) recordBtn.querySelector("span").textContent = "Stop recording";
-    setStatus(t("recording", "Recording…"), "ok");
+    setStatus(t("recording", "Recording\u2026"), "ok");
     if (window.wisputer && window.wisputer.addActivity) window.wisputer.addActivity("webcam-recording", "Webcam recording", "/webcam", 0);
   }
   function stopRecording() {
@@ -216,11 +212,17 @@
     if (streaming) setStatus(t("streaming", "Live"), "ok");
     if (window.wisputer && window.wisputer.removeActivity) window.wisputer.removeActivity("webcam-recording");
   }
+  clockTimer = setInterval(updateClock, 250);
+  updateClock();
+  if (tsToggle) tsToggle.addEventListener("change", updateClock);
   if (recordBtn) recordBtn.addEventListener("click", function () {
     if (recorder && recorder.state !== "inactive") stopRecording(); else startRecording();
   });
   if (startBtn) startBtn.addEventListener("click", start);
   if (stopBtn) stopBtn.addEventListener("click", stop);
+  if (micToggle) micToggle.addEventListener("change", function () {
+    if (streaming) startAudio(); else stopAudio();
+  });
   if (snapshotLink) snapshotLink.addEventListener("click", function (ev) {
     if (!streaming) return;
     ev.preventDefault();
@@ -231,7 +233,13 @@
     if (!document.fullscreenElement && stage.requestFullscreen) stage.requestFullscreen().catch(function () {});
     else if (document.exitFullscreen) document.exitFullscreen().catch(function () {});
   });
+  function resumeAudioOnClick() {
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
+  }
+  document.addEventListener("click", resumeAudioOnClick);
   window.addEventListener("wisputer:leave", function () {
+    clearInterval(clockTimer);
+    document.removeEventListener("click", resumeAudioOnClick);
     try { stop(); } catch (e) {}
   }, { once: true });
   start();

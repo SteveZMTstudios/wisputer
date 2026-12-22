@@ -78,6 +78,12 @@
           </svg>
           <input id="zd-lp-search" type="search" placeholder="{{.T "搜索应用" "Search apps"}}" spellcheck="false" autocomplete="off">
         </label>
+        <nav class="zd-lp-cats" id="zd-lp-cats" aria-label="{{.T "应用分类" "App categories"}}">
+          <button type="button" class="zd-lp-chip on" data-cat="all">{{.T "全部" "All"}}</button>
+          <button type="button" class="zd-lp-chip" data-cat="system">{{.T "系统" "System"}}</button>
+          <button type="button" class="zd-lp-chip" data-cat="utilities">{{.T "工具" "Utilities"}}</button>
+          <button type="button" class="zd-lp-chip" data-cat="media">{{.T "影音" "Media"}}</button>
+        </nav>
       </div>
       <div class="zd-lp-scroll">
         <div class="zd-lp-grid" id="zd-lp-grid"></div>

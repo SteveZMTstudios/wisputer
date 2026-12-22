@@ -57,8 +57,7 @@ if [ "$DEVICE_USER" != "root" ] && [ -n "$DEVICE_HOME" ] && [ -d "$DEVICE_HOME" 
     "tailscale_min_validity_hours": 720
   },
   "auth": {
-    "device_user": "$DEVICE_USER",
-    "allow_device_password": true
+    "device_user": "$DEVICE_USER"
   }
 }
 EOF
@@ -72,8 +71,7 @@ EOF
     "tailscale": false
   },
   "auth": {
-    "device_user": "$DEVICE_USER",
-    "allow_device_password": true
+    "device_user": "$DEVICE_USER"
   }
 }
 EOF
