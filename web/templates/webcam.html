@@ -6,7 +6,8 @@
      data-s-idle="{{.T "摄像头已停止" "Camera stopped"}}"
      data-s-connecting="{{.T "正在打开摄像头…" "Opening the camera…"}}"
      data-s-error="{{.T "无法读取摄像头。如果设备上的相机应用正在使用摄像头，请先关闭它。" "Cannot read the camera. If the device Camera app is using it, close that app first."}}"
-     data-s-snapshot="{{.T "截取快照" "Take a snapshot"}}">
+     data-s-snapshot="{{.T "截取快照" "Take a snapshot"}}"
+     data-s-snapshot-first="{{.T "请先停止实时画面，再拍照或打开快照。" "Stop the live view before taking or opening a snapshot."}}">
   <div class="card-header">
     <h3 class="card-title">{{icon "camera"}} {{.T "远程摄像头" "Remote webcam"}}</h3>
     <div class="card-actions small text-secondary">
@@ -21,7 +22,7 @@
     <div class="btn-list mt-3">
       <button type="button" class="btn btn-primary" id="webcam-start">{{icon "player-play"}} {{.T "开始直播" "Start live view"}}</button>
       <button type="button" class="btn btn-outline-secondary" id="webcam-stop">{{icon "player-stop"}} {{.T "停止" "Stop"}}</button>
-      <a class="btn btn-outline-secondary" id="webcam-snapshot" href="/webcam/snapshot" target="_blank" rel="noopener">{{icon "camera"}} {{.T "拍照 / 打开快照" "Take / open snapshot"}}</a>
+      {{if .Snapshot}}<a class="btn btn-outline-secondary" id="webcam-snapshot" href="/webcam/snapshot" target="_blank" rel="noopener">{{icon "camera"}} {{.T "拍照 / 打开快照" "Take / open snapshot"}}</a>{{else}}<button type="button" class="btn btn-outline-secondary" disabled>{{icon "camera"}} {{.T "快照不可用" "Snapshot unavailable"}}</button>{{end}}
       <button type="button" class="btn btn-outline-secondary" id="webcam-fullscreen">{{icon "maximize"}} {{.T "全屏" "Fullscreen"}}</button>
     </div>
     <div class="mt-2 d-flex align-items-center gap-2">

@@ -29,6 +29,7 @@ type webcamManager struct {
 type webcamData struct {
 	i18n.Translator
 	Available bool
+	Snapshot  bool
 	Backend   string
 }
 
@@ -55,8 +56,8 @@ func cameraBackend() (snapshotPath string, snapshotArgs []string, streamPath str
 
 func (s *Server) handleWebcamPage(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	_, _, _, _, name, ok := cameraBackend()
-	d := webcamData{Translator: tr, Available: ok, Backend: name}
+	still, _, _, _, name, ok := cameraBackend()
+	d := webcamData{Translator: tr, Available: ok, Snapshot: still != "", Backend: name}
 	s.renderPage(w, r, http.StatusOK, "webcam.html", tr.T("摄像头", "Webcam"), "webcam", d)
 }
 
@@ -89,7 +90,8 @@ func (s *Server) handleWebcamSnapshot(w http.ResponseWriter, r *http.Request) {
 	defer s.cam.end()
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	var stdout, stderr limitedCapture
+	var stdout bytes.Buffer
+	var stderr limitedCapture
 	cmd := exec.CommandContext(ctx, still, stillArgs...)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -97,14 +99,14 @@ func (s *Server) handleWebcamSnapshot(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "camera capture failed: "+stderr.tail(), http.StatusServiceUnavailable)
 		return
 	}
-	if !bytes.HasPrefix(stdout.b, []byte{0xFF, 0xD8}) {
+	if !bytes.HasPrefix(stdout.Bytes(), []byte{0xFF, 0xD8}) {
 		http.Error(w, "camera returned no JPEG frame", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=\"webcam-%s.jpg\"", time.Now().Format("20060102-150405")))
-	_, _ = w.Write(stdout.b)
+	_, _ = w.Write(stdout.Bytes())
 }
 
 func (s *Server) handleWebcamStream(w http.ResponseWriter, r *http.Request) {
@@ -229,22 +231,14 @@ func (j *jpegStream) Next() ([]byte, error) {
 	}
 }
 
-// limitedCapture keeps the first 32 KiB and the last 4 KiB of command stderr
-// without growing unbounded while a long camera stream runs.
+// limitedCapture keeps the last 4 KiB of command stderr without growing
+// unbounded while a long camera stream runs.
 type limitedCapture struct {
-	b         []byte
 	tailBytes []byte
 }
 
 func (l *limitedCapture) Write(p []byte) (int, error) {
 	n := len(p)
-	if len(l.b) < 32*1024 {
-		room := 32*1024 - len(l.b)
-		if len(p) < room {
-			room = len(p)
-		}
-		l.b = append(l.b, p[:room]...)
-	}
 	l.tailBytes = append(l.tailBytes, p...)
 	if len(l.tailBytes) > 4096 {
 		l.tailBytes = l.tailBytes[len(l.tailBytes)-4096:]

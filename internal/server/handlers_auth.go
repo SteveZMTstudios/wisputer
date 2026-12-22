@@ -102,7 +102,7 @@ func (s *Server) handlePairRequest(w http.ResponseWriter, r *http.Request) {
 		ip = pip.String()
 	}
 	key := "pairreq:" + ip
-	if wait, ok := s.PairLim.Check(key, now); !ok {
+	if wait, ok := s.PairLim.Allow(key, now); !ok {
 		secs := int(math.Ceil(wait.Seconds()))
 		if secs < 1 {
 			secs = 1
@@ -113,16 +113,17 @@ func (s *Server) handlePairRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.P.IsGh0stOS() {
+		s.PairLim.Refund(key)
 		s.renderLoginFull(w, r, http.StatusConflict,
 			tr.T("此系统没有 Gh0st OS 通知；请在设备上运行 wisputer pair 生成配对码。",
 				"This system has no Gh0st OS notifications; run wisputer pair on the device to create a code."), next, false, "")
 		return
 	}
-	s.PairLim.Fail(key, now)
 	body := tr.Tf("来自 %s 的浏览器请求配对。请运行 wisputer pair，或在 Wisputer TUI 关于页按 p 生成配对码。",
 		"A browser at %s requests pairing. Run wisputer pair, or press p on the Wisputer TUI About page, to create a code.", ip)
 	if err := gh0st.PostNotice(s.P.Home, "wisputer", "pair",
 		tr.T("浏览器配对请求", "Browser pairing request"), body, "warning", "wisputer", now); err != nil {
+		s.PairLim.Refund(key)
 		s.log.Warn("post pairing notification", "err", err)
 		s.renderLoginFull(w, r, http.StatusInternalServerError,
 			tr.T("无法写入设备通知：", "Could not write the device notification: ")+err.Error(), next, false, "")

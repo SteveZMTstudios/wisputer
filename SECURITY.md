@@ -14,13 +14,13 @@ wisputer 是 Cardputer Zero 的系统管理面板，提供登录认证、系统/
 
 - 所有外部命令使用固定 argv、无 shell 拼接与超时；输入经过校验（应用 stem、包名、systemd unit 名、PID、文件路径等）。
 - Gh0st OS：`gh0st-helper`、`pkexec`、`unix_chkpwd`、`journalctl`、`dpkg-query`、`dpkg-deb`、`apt-get`（模拟）、`systemctl`、`tailscale`。
-- 系统日志：`/usr/bin/dmesg --color=never` 读取内核环缓冲（服务单元携带 `CAP_SYSLOG`）；查找设备使用 `speaker-test -D pulse`（回退 `paplay`/`pw-play`）固定参数并发声 8 秒；摄像头使用 `rpicam-vid`/`rpicam-still`（如不存在且 `/dev/video0` 可用则回退 `ffmpeg`）固定参数。
+- 系统日志：内核环缓冲由服务进程通过 `klogctl(2)`/`syslog(2)` 在有界缓冲内直接读取（服务单元启动时带 `CAP_SYSLOG`，启动后立即清除 ambient caps，web 终端、摄像头、音频等子进程不继承该能力）；查找设备使用 `speaker-test -D pulse`（回退 `paplay`/`pw-play`）固定参数发声 8 秒并验证首次播放是否成功；摄像头使用 `rpicam-vid`/`rpicam-still`（如不存在且 `/dev/video0` 可用则回退 `ffmpeg`）固定参数。
 - 虚拟桌面：优先连接到已运行的 Wayland/HDMI 桌面；否则以 `LIBSEAT_BACKEND=noop`、`WLR_DRM_DEVICES=/dev/dri/card0`、pixman 软件渲染在 HDMI 上启动 sway，无 DRM 时回退无头 sway。`wayvnc` 仅监听 `127.0.0.1` 随机端口并禁用 VNC 认证（`enable_auth=false`），由已登录 WebSocket + CSRF 查询参数保护并用 noVNC（MPL-2.0，来自 ZeroDesk CP0 集成）显示；WebSocket 断开后 90 秒回收进程组。
 
 ## 3 文件与内容
 
 - 模板使用 `html/template` 自动转义；日志与错误消息清洗控制字符并限制长度。CSP 为 `default-src 'self'`，脚本全部来自本地 `/static/`；终端页按需使用 xterm.js；WebSocket 允许 `ws:`/`wss:`。
-- **文件管理器**：下载仅允许服务账户可读的普通文件；上传、新建目录、重命名、删除、复制、移动限制在设备用户主目录内（拒绝 `..`、路径分隔符、NUL 与符号链接目标改写），上传采用同目录临时文件+原子重命名。复制/移动拒绝把目录放入自身内部，复制遇到同名文件自动使用“ copy”后缀，移动不覆盖已有目标。
+- **文件管理器**：下载仅允许服务账户可读的普通文件；上传、新建目录、重命名、删除、复制、移动限制在设备用户主目录内（拒绝 `..`、路径分隔符、NUL、路径穿越，复制/移动显式拒绝符号链接文件），上传采用同目录临时文件+原子重命名。复制/移动拒绝把目录放入自身内部，复制遇到同名文件自动使用“ copy”后缀，移动不覆盖已有目标；复制只读目录时先以可写权限创建并在填充子项后恢复权限。
 - **摄像头**：`/webcam/stream` 与 `/webcam/snapshot` 仅接受已登录会话（Cookie），MJPEG 画面通过同源 HTTP 响应返回；摄像头进程由服务用户运行，同一时间只允许一个流或快照，断开请求即取消进程。无摄像头或相机应用占用时返回明确错误。
 - **虚拟桌面/桌面**：noVNC 客户端由仓库内 `novnc.bundle.js` 提供，所有脚本均来自 `/static/`；iframe 仅允许同源页面。
 - Store 图标解析限制在 `/usr/share/APPLaunch` 根内，拒绝路径穿越、符号链接与超大文件。
@@ -39,7 +39,7 @@ wisputer 是 Cardputer Zero 的系统管理面板，提供登录认证、系统/
 
 ## 6 资源与已知限制
 
-- systemd 单元：`GOMEMLIMIT=24MiB`、`GOGC=50`、`MemoryHigh=32M`、`MemoryMax=48M`、`Nice=5`、`TasksMax=64`、`LimitNOFILE=4096`、`AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_SYSLOG`；`KillMode=process` 允许 apt/dpkg 事务跨服务重启完成。
+- systemd 单元：`GOMEMLIMIT=24MiB`、`GOGC=50`、`MemoryHigh=32M`、`MemoryMax=48M`、`Nice=5`、`TasksMax=64`、`LimitNOFILE=4096`、`AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_SYSLOG`（守护进程启动后清除 ambient caps，避免子进程继承）；`KillMode=process` 允许 apt/dpkg 事务跨服务重启完成。
 - HTTP 服务器：`ReadHeaderTimeout=10s`、`IdleTimeout=120s`，普通 JSON 请求体 64 KiB，上传 256 MB 上限。
 - 虚拟桌面在 Pi Zero 2 W 上为 CPU 软件渲染，帧率与分辨率受设备性能限制；服务于最后一个客户端断开 90 秒后自动停止。
 - Web 终端、摄像头与文件管理器以设备用户（UID 1000）权限运行；其它用户进程信号、服务与软件包操作需要系统授权。

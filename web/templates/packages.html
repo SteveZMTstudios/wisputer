@@ -1,6 +1,12 @@
 {{define "content"}}{{with .Data}}{{$d := .}}
 <div class="row row-cards">
   <div class="col-12">
+    {{if .ActiveJob}}
+    <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" role="status">
+      <span>{{icon "activity"}} {{.T "软件包操作仍在运行：" "Package operation still running:"}} <strong>{{.ActiveJob.Title}}</strong></span>
+      <button type="button" class="btn btn-sm btn-primary ms-auto" hx-get="/packages/jobs/{{.ActiveJob.ID}}/modal" hx-target="#modal-root" hx-swap="innerHTML">{{.T "查看实时进度" "View live progress"}}</button>
+    </div>
+    {{end}}
     {{if not .Gh0stOS}}
     <div class="alert alert-info" role="alert">
       {{.T "Gh0st 系统更新仅适用于 Gh0st OS。原厂 Cardputer Zero 系统使用设备上的更新功能；此处仍可管理 .deb 软件包。" "Gh0st system updates are available only on Gh0st OS. On stock Cardputer Zero use the device's update feature; on other Linux systems use apt from the terminal; .deb package management is still available here."}}
@@ -156,7 +162,7 @@
   <div class="mt-3">
     <div class="d-flex justify-content-between small mb-1"><span>{{.Progress.Phase}} · {{.Progress.Item}}</span><span>{{if .Progress.Percent}}{{derefPercent .Progress.Percent}}%{{else}}{{humanBytes .Progress.Done}} / {{humanBytes .Progress.Total}}{{end}}</span></div>
     <div class="progress"><div class="progress-bar bg-blue progress-bar-indeterminate" style="width: {{derefPercent .Progress.Percent}}%"></div></div>
-    <div class="small text-secondary mt-1">{{.T "更新引擎正在运行，此区域每秒自动刷新。" "The update engine is running; this area refreshes automatically."}}</div>
+    <div class="small text-secondary mt-1">{{.T "更新引擎正在运行，此区域每 2 秒自动刷新。" "The update engine is running; this area refreshes every 2 seconds."}}</div>
   </div>
   {{end}}
   {{if .Update.Packages}}
@@ -212,11 +218,12 @@
     <span class="fw-semibold">{{.Job.Title}}</span>
     {{if eq .Job.State "running"}}<span class="badge bg-blue-lt">{{.T "正在运行" "running"}}</span>
     {{else if eq .Job.State "done"}}<span class="badge bg-green-lt">{{.T "完成" "done"}}</span>
+    {{else if eq .Job.State "history"}}<span class="badge bg-orange-lt">{{.T "历史记录" "history"}}</span>
     {{else}}<span class="badge bg-red-lt">{{.T "失败" "failed"}}</span>{{end}}
     {{if .Job.Ended}}<span class="small text-secondary">{{.T "退出码" "exit code"}} {{.Job.ExitCode}}</span>{{end}}
   </div>
   {{if eq .Job.State "running"}}<div class="progress progress-sm mb-3"><div class="progress-bar progress-bar-indeterminate"></div></div>{{end}}
-  {{if .Job.Error}}<div class="alert alert-danger mb-2" role="alert">{{.Job.Error}}</div>{{end}}
+  {{if .Job.Error}}{{if eq .Job.State "history"}}<div class="alert alert-warning mb-2" role="alert">{{.Job.Error}}</div>{{else}}<div class="alert alert-danger mb-2" role="alert">{{.Job.Error}}</div>{{end}}{{end}}
   <pre class="log-pre mb-0" id="package-job-log">{{range .Job.Lines}}{{.}}
 {{end}}</pre>
   {{if eq .Job.State "running"}}

@@ -282,6 +282,18 @@ func (m *JobManager) Get(id string) (*Job, bool) {
 	return j.snapshot(), true
 }
 
+// Running returns the newest in-memory package job still running, if any.
+func (m *JobManager) Running() *Job {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := len(m.order) - 1; i >= 0; i-- {
+		if j, ok := m.jobs[m.order[i]]; ok && j.State == "running" {
+			return j.snapshot()
+		}
+	}
+	return nil
+}
+
 // Recent returns up to n newest jobs first.
 func (m *JobManager) Recent(n int) []*Job {
 	m.mu.Lock()

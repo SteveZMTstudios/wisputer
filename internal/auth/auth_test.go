@@ -158,6 +158,27 @@ func TestLimiterBackoff(t *testing.T) {
 	}
 }
 
+func TestWindowLimiter(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	l := NewWindowLimiter(2, 10*time.Minute)
+	if wait, ok := l.Allow("ip", now); !ok || wait != 0 {
+		t.Fatalf("first allow = %v %v", wait, ok)
+	}
+	if wait, ok := l.Allow("ip", now.Add(time.Minute)); !ok || wait != 0 {
+		t.Fatalf("second allow = %v %v", wait, ok)
+	}
+	if wait, ok := l.Allow("ip", now.Add(2*time.Minute)); ok || wait < 7*time.Minute {
+		t.Fatalf("third allow = %v %v, want blocked ~8m", wait, ok)
+	}
+	l.Refund("ip")
+	if _, ok := l.Allow("ip", now.Add(2*time.Minute)); !ok {
+		t.Error("refund did not release quota")
+	}
+	if _, ok := l.Allow("ip", now.Add(11*time.Minute)); !ok {
+		t.Error("window did not slide")
+	}
+}
+
 func TestPersistentAndTemporarySessions(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	path := filepath.Join(t.TempDir(), "sessions.json")

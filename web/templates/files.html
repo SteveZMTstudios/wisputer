@@ -78,9 +78,10 @@
             data-mode="{{.Mode}}">
           <td>
             {{if .IsDir}}
-              <span class="file-entry-name fw-semibold">{{icon "folder"}} {{.Name}}/</span>
+              <a href="/files?path={{.Path}}" class="file-entry-name fw-semibold text-decoration-none">{{icon "folder"}} {{.Name}}/</a>
             {{else}}
-              <span class="file-entry-name">{{if .IsLink}}<span class="badge bg-secondary-lt">{{$.Data.T "链接" "link"}}</span> {{end}}{{icon "file-text"}} {{.Name}}</span>
+              {{if .IsLink}}<span class="badge bg-secondary-lt">{{$.Data.T "链接" "link"}}</span> {{end}}
+              <a href="/files/download?path={{.Path}}" class="file-entry-name text-decoration-none">{{icon "file-text"}} {{.Name}}</a>
             {{end}}
           </td>
           <td class="d-none d-md-table-cell text-secondary">{{if .IsDir}}—{{else}}{{humanBytes .Size}}{{end}}</td>

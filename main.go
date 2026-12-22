@@ -104,6 +104,9 @@ func cmdServe(args []string) error {
 	paths := gh0st.DefaultPaths()
 	cfg.Auth.DeviceUser = gh0st.ResolveDeviceUser(cfg.Auth.DeviceUser)
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: levelFrom(cfg.Logging.Level)}))
+	if err := gh0st.DropAmbientCaps(); err != nil {
+		logger.Warn("drop ambient capabilities", "err", err)
+	}
 	srv, err := server.New(server.Options{
 		Config: cfg, ConfigPath: *cfgPath, Paths: paths, Version: version, Logger: logger,
 	})

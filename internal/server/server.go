@@ -42,7 +42,7 @@ type Server struct {
 	Sys      *system.Collector
 	Sessions *auth.Store
 	LoginLim *auth.Limiter
-	PairLim  *auth.Limiter
+	PairLim  *auth.WindowLimiter
 	PrivLim  *auth.Limiter
 	Pairs    *auth.Pairing
 	Jobs     *JobManager
@@ -113,7 +113,7 @@ func New(o Options) (*Server, error) {
 		Sudoer:   gh0st.Sudoer{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
 		Sessions: auth.NewStore(filepath.Join(o.Paths.StateDir, "sessions.json")),
 		LoginLim: auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
-		PairLim:  auth.NewLimiter(2, 10*time.Second, 2*time.Minute),
+		PairLim:  auth.NewWindowLimiter(2, 10*time.Minute),
 		PrivLim:  auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
 		Pairs:    auth.NewPairing(),
 		Version:  o.Version, allowed: allowed, now: nowf, log: logger,
@@ -230,6 +230,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /files/copy", s.requireAuth(s.requireCSRF(s.handleFilesCopy)))
 	mux.HandleFunc("POST /files/move", s.requireAuth(s.requireCSRF(s.handleFilesMove)))
 	mux.HandleFunc("POST /find/sound", s.requireAuth(s.requireCSRF(s.handleFindSound)))
+	mux.HandleFunc("POST /find/stop", s.requireAuth(s.requireCSRF(s.handleFindStop)))
+	mux.HandleFunc("GET /packages/jobs/{id}/modal", s.requireAuth(s.handlePackageJobModal))
 	mux.HandleFunc("GET /packages/jobs/{id}/fragment", s.requireAuth(s.handlePackageJobFragment))
 
 	mux.HandleFunc("GET /settings", s.requireAuth(s.handleSettings))

@@ -144,6 +144,9 @@ func ReadLogs(ctx context.Context, r runner.Runner, p Paths, source, unit string
 	return LogBatch{Source: source, Unit: unit, Text: strings.Join(out, "\n"), Lines: out}
 }
 
+// kernelLogRead is replaceable in tests; production uses the platform reader.
+var kernelLogRead = readKernelLogBuffer
+
 // ReadDmesg reads the kernel ring buffer and returns the last lines. No shell
 // is involved; args are fixed.
 func ReadDmesg(ctx context.Context, r runner.Runner, lines int) LogBatch {
@@ -156,22 +159,13 @@ func ReadDmesg(ctx context.Context, r runner.Runner, lines int) LogBatch {
 	if lines > 2000 {
 		lines = 2000
 	}
-	res := r.Run(ctx, runner.Request{Path: "/usr/bin/dmesg", Args: []string{"--color=never"}, Timeout: 5 * time.Second})
-	if res.Err != nil || (res.ExitCode != 0 && len(res.Stdout) == 0) {
-		msg := runner.Line(res.Stderr)
-		if msg == "" {
-			msg = runner.Line(res.Stdout)
-		}
-		if msg == "" && res.Err != nil {
-			msg = res.Err.Error()
-		}
-		if msg == "" {
-			msg = fmt.Sprintf("dmesg exited %d", res.ExitCode)
-		}
+	raw, err := kernelLogRead(ctx, r)
+	if err != nil {
+		msg := runner.Sanitize(err.Error(), 120)
 		return LogBatch{Source: "dmesg", Denied: true,
-			Message: "kernel log is not readable (needs CAP_SYSLOG or dmesg_restrict=0): " + runner.Sanitize(msg, 120)}
+			Message: "kernel log is not readable (needs CAP_SYSLOG or dmesg_restrict=0): " + msg}
 	}
-	text := string(res.Stdout)
+	text := string(raw)
 	if len(text) > 512*1024 {
 		text = text[len(text)-512*1024:]
 	}

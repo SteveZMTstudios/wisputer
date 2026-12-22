@@ -311,6 +311,7 @@ type packagesData struct {
 	MaxUploadMB    int
 	DeviceUser     string
 	Upload         *uploadView
+	ActiveJob      *Job
 }
 
 func (s *Server) handlePackages(w http.ResponseWriter, r *http.Request) {
@@ -338,7 +339,7 @@ func (s *Server) buildPackagesData(r *http.Request, tr i18n.Translator, up *uplo
 	d := packagesData{
 		Translator: tr, Gh0stOS: s.P.IsGh0stOS(), Update: gh0st.LoadUpdateState(s.P), Progress: gh0st.UpdateProgress(s.P),
 		Query: strings.TrimSpace(r.URL.Query().Get("q")), MaxUploadMB: cfg.Limits.MaxUploadMB,
-		DeviceUser: cfg.Auth.DeviceUser, Upload: up,
+		DeviceUser: cfg.Auth.DeviceUser, Upload: up, ActiveJob: s.Jobs.Running(),
 	}
 	if sess := sessionFrom(r); sess != nil {
 		d.CSRF = sess.CSRF
@@ -384,6 +385,43 @@ type packageJobView struct {
 	JobURL string
 }
 
+func (s *Server) packageJobViewFor(r *http.Request, tr i18n.Translator, id string) packageJobView {
+	v := packageJobView{Translator: tr, JobURL: "/packages/jobs/" + id + "/fragment"}
+	if j, ok := s.Jobs.Get(id); ok {
+		v.Job = j
+		return v
+	}
+	// The daemon may have restarted while apt/dpkg survived (KillMode=process).
+	// Return the retained on-disk log as a terminal history record instead of
+	// leaving the HTMX poll stuck on a 404.
+	lines := []string{}
+	if data, err := os.ReadFile(filepath.Join(s.P.StateDir, "jobs", id+".log")); err == nil {
+		raw := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+		if len(raw) > 300 {
+			raw = raw[len(raw)-300:]
+		}
+		lines = raw
+	}
+	v.Job = &Job{
+		ID: id, Kind: "history", State: "history",
+		Title: tr.T("服务重启前的软件包任务记录", "Package job record from before the service restart"),
+		Lines: lines,
+		Error: tr.T("服务重启后无法继续实时跟踪此任务；apt/dpkg 事务可能已完成或仍在后台运行，请刷新软件包列表确认。",
+			"This job can no longer be followed live after the service restart; the apt/dpkg transaction may have finished or still be running. Refresh the package list to confirm."),
+	}
+	return v
+}
+
+func (s *Server) handlePackageJobModal(w http.ResponseWriter, r *http.Request) {
+	tr := s.langForReq(r)
+	id := r.PathValue("id")
+	if !safeJobID(id) {
+		http.NotFound(w, r)
+		return
+	}
+	s.renderPartial(w, "packages.html", "package_job_modal", s.packageJobViewFor(r, tr, id))
+}
+
 func (s *Server) handlePackageJobFragment(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
 	id := r.PathValue("id")
@@ -391,15 +429,10 @@ func (s *Server) handlePackageJobFragment(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
-	j, ok := s.Jobs.Get(id)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	if j.State == "done" {
+	v := s.packageJobViewFor(r, tr, id)
+	if v.Job.State == "done" {
 		w.Header().Set("HX-Refresh", "true")
 	}
-	v := packageJobView{Translator: tr, Job: j, JobURL: "/packages/jobs/" + id + "/fragment"}
 	s.renderPartial(w, "packages.html", "package_job_live", v)
 }
 

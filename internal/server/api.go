@@ -54,6 +54,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux, protected bool) {
 	mux.HandleFunc("GET /api/jobs/{id}", wrapGet(s.apiJob))
 	mux.HandleFunc("GET /api/logs", wrapGet(s.apiLogs))
 	mux.HandleFunc("POST /api/find/sound", wrapPost(s.apiFindSound))
+	mux.HandleFunc("POST /api/find/stop", wrapPost(s.apiFindStop))
 	mux.HandleFunc("POST /api/system/update/action", wrapPost(s.apiUpdateAction))
 }
 

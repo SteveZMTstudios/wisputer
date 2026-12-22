@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -98,6 +99,52 @@ func TestFilesCopyMoveAndContextUI(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(sub, "docs")); !os.IsNotExist(err) {
 		t.Errorf("folder copied into itself")
 	}
+	// Copying a read-only source directory still succeeds (temporary writable
+	// mode while populating, source permissions restored afterwards).
+	if runtime.GOOS != "windows" {
+		ro := filepath.Join(docs, "readonly")
+		if err := os.MkdirAll(ro, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ro, "inside.txt"), []byte("inside"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(ro, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		rec = post("/files/copy", url.Values{"path": {ro}, "dest": {dest}})
+		if rec.Code != http.StatusSeeOther || strings.Contains(rec.Header().Get("Location"), "tone=danger") {
+			t.Errorf("read-only dir copy = %d loc=%q", rec.Code, rec.Header().Get("Location"))
+		}
+		if b, err := os.ReadFile(filepath.Join(dest, "readonly", "inside.txt")); err != nil || string(b) != "inside" {
+			t.Errorf("read-only dir copy missing child: %q err=%v", b, err)
+		}
+		if fi, err := os.Stat(filepath.Join(dest, "readonly")); err != nil || fi.Mode().Perm() != 0o555 {
+			t.Errorf("copied dir mode = %v err=%v", fi, err)
+		}
+		_ = os.Chmod(ro, 0o755)
+		_ = os.Chmod(filepath.Join(dest, "readonly"), 0o755)
+	}
+	// Symlinks cannot be copied or moved (the final component is not dereferenced).
+	if runtime.GOOS != "windows" {
+		link := filepath.Join(docs, "link.txt")
+		if err := os.Symlink(filepath.Join(dest, "a.txt"), link); err != nil {
+			t.Logf("symlink unsupported: %v", err)
+		} else {
+			for _, action := range []string{"/files/copy", "/files/move"} {
+				rec = post(action, url.Values{"path": {link}, "dest": {moved}})
+				if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "tone=danger") {
+					t.Errorf("%s symlink = %d loc=%q", action, rec.Code, rec.Header().Get("Location"))
+				}
+			}
+			if _, err := os.Lstat(link); err != nil {
+				t.Errorf("symlink removed or moved: %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(dest, "a.txt")); err != nil {
+				t.Errorf("symlink target moved: %v", err)
+			}
+		}
+	}
 	// Destination outside home is refused.
 	outside := t.TempDir()
 	rec = post("/files/copy", url.Values{"path": {src}, "dest": {outside}})
@@ -147,6 +194,14 @@ func TestDashboardPollsAndKernelLogs(t *testing.T) {
 	}, cookies...)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `card-body`) {
 		t.Errorf("packages status fragment = %d", rec.Code)
+	}
+	// After a daemon restart an old job id returns a terminal history modal
+	// (200, no polling) instead of leaving an HTMX request stuck on 404.
+	rec = env.do("GET", "/packages/jobs/0123456789abcdef/fragment", nil, func(r *http.Request) {
+		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	}, cookies...)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "history") || strings.Contains(rec.Body.String(), "hx-get=") {
+		t.Errorf("history job fragment = %d body=%.300s", rec.Code, rec.Body.String())
 	}
 }
 

@@ -90,6 +90,35 @@ func (s *Server) resolveFile(raw string) (string, error) {
 	return realPath, nil
 }
 
+// resolveFileEntry resolves a file's parent (including intermediate symlinks)
+// without following a symlink in the final component. Copy/move use this so a
+// symlink path can be detected and refused instead of acting on its target.
+func (s *Server) resolveFileEntry(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.ContainsRune(raw, 0) {
+		return "", errors.New("invalid file path")
+	}
+	home := filepath.Clean(s.P.Home)
+	if !filepath.IsAbs(raw) {
+		raw = filepath.Join(home, raw)
+	}
+	raw = filepath.Clean(raw)
+	realHome := home
+	if r, err := filepath.EvalSymlinks(home); err == nil {
+		realHome = r
+	}
+	parent := filepath.Dir(raw)
+	realParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return "", err
+	}
+	entry := filepath.Join(realParent, filepath.Base(raw))
+	if !withinHome(realHome, entry) {
+		return "", errors.New("path is outside the home directory")
+	}
+	return entry, nil
+}
+
 func (s *Server) filesRedirect(path string) string {
 	return "/files?path=" + url.QueryEscape(path)
 }
@@ -305,7 +334,10 @@ func copyTree(src, dst string) error {
 		return errors.New("symbolic links cannot be copied")
 	}
 	if fi.IsDir() {
-		if err := os.Mkdir(dst, fi.Mode().Perm()); err != nil {
+		// Create with owner-writable mode while populating, then apply the
+		// source mode (a copied read-only directory would otherwise reject
+		// creating its own children).
+		if err := os.Mkdir(dst, 0o700); err != nil {
 			return err
 		}
 		ents, err := os.ReadDir(src)
@@ -316,6 +348,9 @@ func copyTree(src, dst string) error {
 			if err := copyTree(filepath.Join(src, ent.Name()), filepath.Join(dst, ent.Name())); err != nil {
 				return err
 			}
+		}
+		if err := os.Chmod(dst, fi.Mode().Perm()); err != nil {
+			return err
 		}
 		return nil
 	}
@@ -363,7 +398,7 @@ func uniqueCopyTarget(dir, name string) string {
 
 func (s *Server) handleFilesCopy(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	src, err := s.resolveFile(formField(r, "path"))
+	src, err := s.resolveFileEntry(formField(r, "path"))
 	if err != nil || src == filepath.Clean(s.P.Home) {
 		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("不能在主目录外操作", "Cannot operate outside the home directory"))
 		return
@@ -401,7 +436,7 @@ func (s *Server) handleFilesCopy(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFilesMove(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	src, err := s.resolveFile(formField(r, "path"))
+	src, err := s.resolveFileEntry(formField(r, "path"))
 	if err != nil || src == filepath.Clean(s.P.Home) {
 		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("不能在主目录外操作", "Cannot operate outside the home directory"))
 		return
@@ -441,5 +476,5 @@ func (s *Server) handleFilesMove(w http.ResponseWriter, r *http.Request) {
 		s.redirectFlash(w, r, s.filesRedirect(filepath.Dir(src)), "danger", tr.T("移动失败：", "Move failed: ")+err.Error())
 		return
 	}
-	s.redirectFlash(w, r, s.filesRedirect(dir), "success", tr.Tf("已移动为 %s", "Moved as %s", filepath.Base(target)))
+	s.redirectFlash(w, r, s.filesRedirect(dir)+"&moved=1", "success", tr.Tf("已移动为 %s", "Moved as %s", filepath.Base(target)))
 }

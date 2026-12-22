@@ -301,7 +301,6 @@
     var f = form(clip.mode === "cut" ? "/files/move" : "/files/copy");
     field(f, "path", clip.path);
     field(f, "dest", currentDir);
-    if (clip.mode === "cut") setClipboard(null);
     document.body.appendChild(f);
     f.submit();
   }
@@ -316,7 +315,7 @@
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
     var row = ev.target.closest("[data-file-row]");
     if (!row) return;
-    if (ev.target.closest("button, a, input, textarea, select")) return;
+    if (ev.target.closest("button, input, textarea, select")) return;
     pressStart = { x: ev.clientX, y: ev.clientY, row: row };
     clearTimeout(pressTimer);
     pressTimer = setTimeout(function () {
@@ -355,6 +354,8 @@
     openMenu(rect.left, rect.bottom + 4, row);
   }, true);
   root.addEventListener("contextmenu", function (ev) {
+    if ((modal && !modal.hidden) || (ctx && !ctx.hidden)) return;
+    if (ev.target.closest("input, textarea, select, button")) return;
     ev.preventDefault();
     var row = ev.target.closest("[data-file-row]");
     openMenu(ev.clientX, ev.clientY, row);
@@ -389,5 +390,16 @@
   });
   window.addEventListener("resize", closeMenu);
   window.addEventListener("scroll", function () { if (ctx && !ctx.hidden) closeMenu(); }, true);
+  // A successful move redirects with &moved=1; only then clear a cut clipboard.
+  try {
+    var params = new URLSearchParams(window.location.search);
+    if (params.get("moved") === "1") {
+      var clip = getClipboard();
+      if (clip && clip.mode === "cut") setClipboard(null);
+      params.delete("moved");
+      var qs = params.toString();
+      window.history.replaceState(null, "", window.location.pathname + (qs ? "?" + qs : "") + window.location.hash);
+    }
+  } catch (e) {}
   updatePasteButton();
 })();

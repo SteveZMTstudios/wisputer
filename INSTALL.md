@@ -14,23 +14,23 @@ wisputer 提供 Cardputer Zero 的 Web 管理面板、浏览器桌面、虚拟�
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.6.0
+.\scripts\build.ps1 -Version 0.6.1
 ```
 
 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.6.0
+bash scripts/build.sh 0.6.1
 ```
 
-产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.6.0_arm64.deb`。
+产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.6.1_arm64.deb`。
 
 ## 3 安装
 
 ```sh
-scp dist/wisputer_0.6.0_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.6.1_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.6.0_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.6.1_arm64.deb
 systemctl status wisputer
 ```
 
@@ -58,7 +58,7 @@ systemctl status wisputer
 
    将输出的一次性 `XXXX-XXXX` 配对码输入登录页（10 分钟内有效，仅可使用一次）。默认会话在此浏览器保持登录 60 天（30–90 天可配）直到主动退出；如使用公共设备，勾选“临时会话”可让登录在 3 小时后自动失效。未登录时也可点登录页的“向设备发送配对请求”，Gh0st OS 会在设备屏幕显示通知。
 
-3. 登录后进入仪表盘；打开 **桌面** 进入窗口化 Web 桌面，Dock 中包括仪表盘、文件、终端、应用、M5 Store、软件包与更新、服务、进程、日志、虚拟桌面和设置。
+3. 登录后进入仪表盘；打开 **桌面** 进入窗口化 Web 桌面，Dock 中包括仪表盘、文件、终端、应用、M5 Store、软件包与更新、服务、进程、日志、虚拟桌面、摄像头和设置。
 4. 设备端可打开 **Wisputer** 应用进入 TUI，或 `ssh cardputer.lan` 后运行 `wisputer tui`。
 
 ### Web 桌面与虚拟桌面
@@ -67,11 +67,10 @@ systemctl status wisputer
 - **仪表盘** `/`：系统、CPU、内存、存储、电池、网络、服务与更新状态每 2 秒自动刷新。
 - **文件** `/files`：右键文件/文件夹或触屏长按弹出管理器式操作菜单：打开、下载、复制、剪切、粘贴、重命名、删除、属性；工具栏提供新建文件夹、上传与粘贴。复制/移动限制在设备用户主目录内，复制同名文件自动加 “ copy” 后缀，移动不覆盖目标。
 - **软件包与更新** `/packages`：`.deb` 上传并预演后，安装/卸载在当前页面弹出实时日志与进度窗口，完成后自动刷新软件包列表；Gh0st 系统更新卡片每 2 秒自动刷新状态，不再跳转到独立后台任务页。
-- **日志** `/logs`：支持用户 journal、系统 journal 与内核 `dmesg`；内核日志需要服务单元携带 `CAP_SYSLOG`（安装包已配置）。
-- **文件** `/files`：浏览设备文件；上传、新建文件夹、重命名、删除限制在设备用户主目录内，下载可读取服务账户有权限的文件。
+- **日志** `/logs`：支持用户 journal、系统 journal 与内核 `dmesg`；内核日志由服务进程通过 `syslog(2)` 读取（安装包已配置 `CAP_SYSLOG`，服务启动后清除 ambient caps，子进程不继承）。
 - **终端** `/terminal`：浏览器中的登录 shell；注销或会话过期终止 PTY。
 - **摄像头** `/webcam`：实时查看设备摄像头（640×480 MJPEG，约 10 帧/秒），支持停止、全屏与拍照/快照。设备内置摄像头使用 `rpicam-vid`/`rpicam-still`；普通 USB 摄像头可回退 `ffmpeg` + `/dev/video0`。相机应用正在使用摄像头或没有摄像头时会显示明确提示。
-- **查找设备**：任意已登录页面顶栏点“查找设备”，设备播放约 8 秒提示音便于定位（使用 PulseAudio/PipeWire 的 `speaker-test`，回退 `paplay`/`pw-play`）；API 为 `POST /api/find/sound`。
+- **查找设备**：任意已登录页面顶栏点“查找设备”，设备播放约 8 秒提示音便于定位（使用 PulseAudio/PipeWire 的 `speaker-test`，回退 `paplay`/`pw-play`；无法播放时会报告错误）；API 为 `POST /api/find/sound`，停止为 `POST /api/find/stop`。
 - **虚拟桌面** `/virtual-desktop`：优先接入已运行的 Wayland 桌面（例如 Gh0st OS 在 HDMI 上运行的 sway 桌面）；否则使用 `/dev/dri/card0` 启动 HDMI/DRM 输出的 sway，HDMI 没有可用输出时回退无头 sway。`wayvnc` 仅监听 `127.0.0.1` 的随机端口，Go 服务通过已登录 WebSocket 转发 RFB，浏览器使用打包后的 noVNC 客户端显示画面与键盘鼠标。最后一个查看者断开后自动回收。noVNC 已编译为浏览器 bundle（`/static/vendor/novnc/novnc.bundle.js`），不再依赖浏览器支持 CommonJS 动态导入。
 - 若设备没有安装 `sway` / `wayvnc` / `foot`，虚拟桌面页面会返回启动失败信息；可执行 `sudo apt-get install sway wayvnc foot`。
 
@@ -137,7 +136,7 @@ HTTP 8080 或自有证书：关闭 `tls.enabled`（或设置 `tls.tailscale=fals
 同一个 `.deb` 可以安装在普通 Ubuntu/Debian 服务器（不要求 Gh0st OS 或 Cardputer 硬件）：
 
 ```sh
-sudo dpkg -i wisputer_0.6.0_arm64.deb   # 架构与主机一致时
+sudo dpkg -i wisputer_0.6.1_arm64.deb   # 架构与主机一致时
 ```
 
 - `postinst` 选择 UID 1000 账户（不存在时选择第一个普通登录用户），为该用户创建 `~/.config/wisputer/config.json` 和 `~/.local/state/wisputer`。

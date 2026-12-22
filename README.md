@@ -28,7 +28,7 @@ wisputer 是 M5Stack **Cardputer Zero** 及普通 Linux（Ubuntu/Debian）服务
 
 - Web 登录：仅使用一次性浏览器配对码（`wisputer pair` / TUI 关于页按 `p`），不接受账户密码；默认创建 60 天长期会话，也可勾选 3 小时临时会话；特权操作确认仍由系统 helper/sudo 校验设备用户密码。
 - 特权操作：使用系统自带的认证入口。Gh0st OS 上通过 `pkexec /usr/libexec/gh0st-helper` 执行隔离、Store、更新等操作，由 helper 校验设备密码并限制尝试次数；任意 root 命令通过 `sudo`（密码经 stdin 传递）执行 `apt-get`、`systemctl`、`dpkg` 等固定命令。密码只在请求内短暂存在，不写入日志、配置或命令行。
-- 服务进程本身以设备用户（UID 1000）运行，仅通过 `AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_SYSLOG` 绑定 443 端口并读取内核 `dmesg` 环缓冲；特权子进程由系统工具按需启动。
+- 服务进程本身以设备用户（UID 1000）运行，仅通过 `AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_SYSLOG` 绑定 443 端口并读取内核日志；启动后清除 ambient caps，特权子进程由系统工具按需启动。
 
 ## 配置与状态
 
@@ -40,21 +40,21 @@ wisputer 是 M5Stack **Cardputer Zero** 及普通 Linux（Ubuntu/Debian）服务
 ## 构建与安装
 
 ```powershell
-.\scripts\build.ps1 -Version 0.6.0
+.\scripts\build.ps1 -Version 0.6.1
 ```
 
 或在 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.6.0
+bash scripts/build.sh 0.6.1
 ```
 
-产物：`dist/wisputer_0.6.0_arm64.deb`。安装：
+产物：`dist/wisputer_0.6.1_arm64.deb`。安装：
 
 ```sh
-scp dist/wisputer_0.6.0_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.6.1_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.6.0_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.6.1_arm64.deb
 systemctl status wisputer
 ```
 

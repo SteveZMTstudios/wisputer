@@ -38,7 +38,7 @@ $root = Split-Path -Parent $PSScriptRoot
 
 if (-not $Version) {
     $vf = Join-Path $root 'VERSION'
-    if (Test-Path $vf) { $Version = (Get-Content $vf -Raw).Trim() } else { $Version = '0.6.0' }
+    if (Test-Path $vf) { $Version = (Get-Content $vf -Raw).Trim() } else { $Version = '0.6.1' }
 }
 $Version = $Version.TrimStart('v')
 $debName = "wisputer_${Version}_arm64.deb"

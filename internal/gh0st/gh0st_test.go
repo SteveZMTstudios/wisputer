@@ -697,15 +697,12 @@ func TestReadLogsSanitizesAndLimits(t *testing.T) {
 }
 
 func TestReadDmesgSanitizesAndLimits(t *testing.T) {
-	var got runner.Request
-	r := fakeRunnerFn(func(req runner.Request) runner.Result {
-		got = req
-		return runner.Result{Stdout: []byte("line1\nline2\x1b[31mred\nline3\nline4\n"), ExitCode: 0}
-	})
-	b := ReadLogs(context.Background(), r, Paths{}, "dmesg", "", 2)
-	if got.Path != "/usr/bin/dmesg" || len(got.Args) != 1 || got.Args[0] != "--color=never" {
-		t.Errorf("dmesg argv = %+v", got)
+	old := kernelLogRead
+	defer func() { kernelLogRead = old }()
+	kernelLogRead = func(ctx context.Context, r runner.Runner) ([]byte, error) {
+		return []byte("line1\nline2\x1b[31mred\nline3\nline4\n"), nil
 	}
+	b := ReadLogs(context.Background(), nil, Paths{}, "dmesg", "", 2)
 	if b.Source != "dmesg" || b.Denied || len(b.Lines) != 2 || b.Lines[0] != "line3" || b.Lines[1] != "line4" {
 		t.Errorf("dmesg batch = %+v", b)
 	}
