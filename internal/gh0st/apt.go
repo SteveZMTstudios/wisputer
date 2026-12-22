@@ -11,14 +11,16 @@ import (
 )
 
 // Sudoer centralises the password-gated sudo discipline used only for
-// arbitrary .deb installs and package removals (Gh0st-native operations go
-// through gh0st-helper instead):
+// arbitrary .deb installs, package removals, process signals and system
+// service actions (Gh0st-native operations go through gh0st-helper instead):
 //
-//	sudo -k -S -v -p ""   verify the password with sudo itself (PAM)
-//	sudo -n <argv>        run the fixed command without another prompt
-//	sudo -K               always clear the cached timestamp afterwards
+//	sudo -k -S -v -p ""        verify the password with sudo itself (PAM)
+//	sudo -k -S -p "" <argv>    run the fixed command with the password on stdin
+//	sudo -K                    clear any cached timestamp afterwards
 //
-// No password is ever stored or passed on a command line.
+// The password is supplied again through stdin for each privileged command so
+// the action never depends on a reusable sudo timestamp, and it is never
+// stored or passed on a command line.
 type Sudoer struct {
 	Runner  runner.Runner
 	P       Paths
@@ -104,9 +106,22 @@ func (s Sudoer) Clear(ctx context.Context) {
 	_ = s.r().Run(ctx, runner.Request{Path: s.sudo(), Args: []string{"-K"}, Timeout: 5 * time.Second})
 }
 
-// RunPrivileged verifies the password, runs sudo -n <argv> and always clears
-// the timestamp. Use only for short, fixed commands; long apt jobs are
-// streamed by the job manager with the same Verify/Clear bracket.
+// PasswordStdin returns the password line supplied to `sudo -k -S -p ""`.
+// Root deployments run commands directly after unix_chkpwd verification and
+// need no stdin. Callers clear the slice after use.
+func (s Sudoer) PasswordStdin(password []byte) []byte {
+	if IsRoot() || len(password) == 0 {
+		return nil
+	}
+	out := make([]byte, len(password)+1)
+	copy(out, password)
+	out[len(password)] = '\n'
+	return out
+}
+
+// RunPrivileged verifies the password, runs the fixed command with the
+// password on stdin, clears the buffer and clears the sudo timestamp. Use only
+// for short commands; long apt jobs are streamed by the job manager.
 func (s Sudoer) RunPrivileged(ctx context.Context, password []byte, argv []string, timeout time.Duration) (runner.Result, error) {
 	ok, msg := s.VerifyPassword(ctx, password)
 	if !ok {
@@ -116,27 +131,33 @@ func (s Sudoer) RunPrivileged(ctx context.Context, password []byte, argv []strin
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	args := append([]string{"-n"}, argv...)
+	path, args := s.SudoArgv(argv)
+	stdin := s.PasswordStdin(password)
+	defer func() {
+		for i := range stdin {
+			stdin[i] = 0
+		}
+	}()
 	return s.r().Run(ctx, runner.Request{
-		Path:    s.sudo(),
+		Path:    path,
 		Args:    args,
+		Stdin:   stdin,
 		Timeout: timeout,
 		Env:     runner.CleanEnv(""),
 	}), nil
 }
 
-// SudoArgv returns the complete argv for `sudo -n <argv>` (first element is
-// the sudo path). Exposed so the streaming job runner uses one definition.
+// SudoArgv returns the complete argv for a password-gated sudo command. The
+// caller supplies Sudoer.PasswordStdin(password) on stdin. Root deployments
+// run the command directly after unix_chkpwd verification; no stdin is used.
 func (s Sudoer) SudoArgv(argv []string) (string, []string) {
 	if IsRoot() {
-		// Root deployment runs apt-get directly; the password was verified by
-		// VerifyPassword (unix_chkpwd) immediately before the job starts.
 		if len(argv) == 0 {
 			return "/usr/bin/apt-get", nil
 		}
 		return argv[0], append([]string(nil), argv[1:]...)
 	}
-	return s.sudo(), append([]string{"-n"}, argv...)
+	return s.sudo(), append([]string{"-k", "-S", "-p", ""}, argv...)
 }
 
 func (s Sudoer) aptGet() string {

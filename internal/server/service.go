@@ -468,9 +468,13 @@ func (s *Server) removePackage(r *http.Request, tr i18n.Translator, name, passwo
 	}
 	s.PrivLim.Success(limKey)
 	sudoPath, args := s.Sudoer.SudoArgv(s.Sudoer.AptRemoveArgv(name))
-	job, err := s.Jobs.StartPackageJob("remove", tr.Tf("移除软件包 %s", "Remove package %s", name), "/", append([]string{sudoPath}, args...), func() {
+	stdin := s.Sudoer.PasswordStdin([]byte(password))
+	job, err := s.Jobs.StartPackageJob("remove", tr.Tf("移除软件包 %s", "Remove package %s", name), "/", append([]string{sudoPath}, args...), stdin, func() {
 		s.Sudoer.Clear(context.Background())
 	})
+	for i := range stdin {
+		stdin[i] = 0
+	}
 	if err != nil {
 		s.Sudoer.Clear(context.Background())
 		if errors.Is(err, ErrBusy) {
@@ -511,12 +515,16 @@ func (s *Server) installUpload(r *http.Request, tr i18n.Translator, uploadID, ex
 	}
 	s.PrivLim.Success(limKey)
 	sudoPath, args := s.Sudoer.SudoArgv(s.Sudoer.AptInstallArgv(up.Path))
+	stdin := s.Sudoer.PasswordStdin([]byte(password))
 	job, err := s.Jobs.StartPackageJob("install",
 		tr.Tf("安装 %s %s", "Install %s %s", up.Control.Package, up.Control.Version), "/",
-		append([]string{sudoPath}, args...), func() {
+		append([]string{sudoPath}, args...), stdin, func() {
 			s.Sudoer.Clear(context.Background())
 			s.Uploads.Discard(uploadID)
 		})
+	for i := range stdin {
+		stdin[i] = 0
+	}
 	if err != nil {
 		s.Sudoer.Clear(context.Background())
 		if errors.Is(err, ErrBusy) {

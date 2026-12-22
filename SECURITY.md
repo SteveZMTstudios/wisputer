@@ -35,11 +35,11 @@ wisputer 为 M5Stack Cardputer Zero 提供浏览器与终端管理界面，并�
 | Isolation、Network tools、Root access | `pkexec /usr/libexec/gh0st-helper <verb> <stem> ...`。root 模式下直接执行并设置 `PKEXEC_UID=<设备 uid>`，helper 继续校验。 | helper 校验设备密码。3 次免费失败后按 5 秒起指数退避至 300 秒。成功后建立 300 秒 grace，Web 与 TUI 共享。 |
 | Store refresh、install、remove、upgrade | `gh0st-helper store-*` | refresh 免密。install、remove 与 upgrade 需要设备密码或有效 grace。 |
 | Gh0st 系统更新 check、install、stop | `gh0st-helper update-*` | check 与 stop 免密。install 需要设备密码或有效 grace。 |
-| `.deb` 安装 | `sudo -k -S -v -p ""` 验证，随后 `sudo -n apt-get ...`，结束时 `sudo -K` | sudo 通过 PAM 校验设备密码，操作结束后清除时间戳。 |
-| 软件包移除 | `apt-get -s remove` 预演确认只移除目标包，随后 `sudo -n apt-get ... remove` 与 `sudo -K` | 同上。受保护包、Essential 包与 Protected 包被拒绝。 |
-| 进程信号 | 同一设备用户的进程直接调用 `kill(2)`；其它进程与 root 模式下的全部信号经 `sudo -k -S -v -p ""` 验证后执行 `sudo -n /usr/bin/kill -s SIG PID`，结束后 `sudo -K`。 | 设备密码；仅允许 TERM、KILL、HUP、INT、STOP、CONT；PID 1 与 wisputer 守护进程被拒绝。 |
+| `.deb` 安装 | `sudo -k -S -v -p ""` 验证设备密码，随后以 `sudo -k -S -p "" apt-get ...` 执行，密码再次经 stdin 传入，结束时 `sudo -K` | sudo 通过 PAM 校验设备密码，操作结束后清除时间戳。 |
+| 软件包移除 | `apt-get -s remove` 预演确认只移除目标包，随后以 `sudo -k -S -p "" apt-get ... remove` 执行（密码经 stdin 传入）与 `sudo -K` | 同上。受保护包、Essential 包与 Protected 包被拒绝。 |
+| 进程信号 | 同一设备用户的进程直接调用 `kill(2)`；其它进程与 root 模式下的全部信号经 `sudo -k -S -v -p ""` 验证后执行 `sudo -k -S -p "" /usr/bin/kill -s SIG PID`（密码经 stdin 传入），结束后 `sudo -K`。root 模式下验证后直接执行固定命令。 | 设备密码；仅允许 TERM、KILL、HUP、INT、STOP、CONT；PID 1 与 wisputer 守护进程被拒绝。 |
 | systemd 用户单元 | `systemctl --user <action> <unit>` 以设备用户直接执行。 | 仅操作设备用户的 systemd 用户实例；范围、单元名与动作先经白名单校验。 |
-| systemd 系统单元 | `sudo -k -S -v -p ""` 验证后执行 `sudo -n systemctl <action> <unit>`，结束后 `sudo -K`。 | 设备密码；仅允许 start、stop、restart、reload、enable、disable；单元名限定 service、socket 与 timer。 |
+| systemd 系统单元 | `sudo -k -S -v -p ""` 验证后执行 `sudo -k -S -p "" systemctl <action> <unit>`（密码经 stdin 传入），结束后 `sudo -K`。root 模式下验证后直接执行固定命令。 | 设备密码；仅允许 start、stop、restart、reload、enable、disable；单元名限定 service、socket 与 timer。 |
 
 - 外部命令使用固定 argv，不经过 shell。`stem`、包名、单元名与路径先经过白名单或字符集校验。
 - helper 退出码映射如下：`0` 成功，`10` 需要密码并返回 401 `reauth_required`，`11` 密码错误并返回 401 `wrong_password`，`12` 锁定并返回 429 与 `retry_in` 秒数，其它值返回清洗并截断后的 stderr。请求未带密码时先以空 stdin 调用 helper，有效 grace 可直接成功。

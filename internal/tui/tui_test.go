@@ -635,7 +635,7 @@ func TestRootNavigationAndLanguageToggle(t *testing.T) {
 		t.Fatalf("stack depth after back = %d", len(m.stack))
 	}
 	// Language toggle L switches to Chinese immediately.
-	press(t, m, "L")
+	press(t, m, "l")
 	zh := plain(m.View())
 	if !strings.Contains(zh, "仪表盘") || !strings.Contains(zh, "主菜单") {
 		t.Errorf("L did not switch to Chinese:\n%s", zh)
@@ -643,7 +643,7 @@ func TestRootNavigationAndLanguageToggle(t *testing.T) {
 	if m.lang != i18n.ZH {
 		t.Errorf("lang = %q", m.lang)
 	}
-	press(t, m, "L")
+	press(t, m, "l")
 	if m.lang != i18n.EN {
 		t.Errorf("lang after second L = %q", m.lang)
 	}
@@ -1529,7 +1529,7 @@ func TestDetectLangEnv(t *testing.T) {
 func TestLanguagePreferencePersistedAndRestored(t *testing.T) {
 	f := &fakeDaemon{}
 	m := newTestModel(t, i18n.EN, true, f)
-	press(t, m, "L")
+	press(t, m, "l")
 	if m.lang != i18n.ZH {
 		t.Fatalf("lang after L = %q, want zh", m.lang)
 	}
@@ -1612,9 +1612,9 @@ func TestLogsHorizontalScrolling(t *testing.T) {
 	if lv.hscroll != 37 {
 		t.Errorf("c hscroll = %d, want 37", lv.hscroll)
 	}
-	press(t, m, "0")
+	press(t, m, "b")
 	if lv.hscroll != 0 {
-		t.Errorf("0 hscroll = %d, want 0", lv.hscroll)
+		t.Errorf("b hscroll = %d, want 0", lv.hscroll)
 	}
 	if text = plain(m.View()); !strings.Contains(text, "HEADSTART") {
 		t.Errorf("resetting hscroll did not restore line start:\n%s", text)

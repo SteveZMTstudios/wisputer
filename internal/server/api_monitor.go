@@ -99,9 +99,13 @@ func (s *Server) processSignal(ctx context.Context, r *http.Request, tr i18n.Tra
 		killPath = "/usr/bin/kill"
 	}
 	sudoPath, args := s.Sudoer.SudoArgv([]string{killPath, "-s", spec.name, strconv.Itoa(pid)})
+	stdin := s.Sudoer.PasswordStdin([]byte(password))
 	res := s.Runner.Run(ctx, runner.Request{
-		Path: sudoPath, Args: args, Timeout: 10 * time.Second, Env: runner.CleanEnv(""),
+		Path: sudoPath, Args: args, Stdin: stdin, Timeout: 10 * time.Second, Env: runner.CleanEnv(""),
 	})
+	for i := range stdin {
+		stdin[i] = 0
+	}
 	s.Sudoer.Clear(context.Background())
 	if res.TimedOut {
 		return "", errFail(tr.T("发送信号超时", "Sending the signal timed out"))
@@ -180,9 +184,13 @@ func (s *Server) serviceAction(ctx context.Context, r *http.Request, tr i18n.Tra
 		}
 		s.PrivLim.Success(limKey)
 		sudoPath, args := s.Sudoer.SudoArgv(argv)
+		stdin := s.Sudoer.PasswordStdin([]byte(password))
 		res = s.Runner.Run(ctx, runner.Request{
-			Path: sudoPath, Args: args, Timeout: 25 * time.Second, Env: runner.CleanEnv(""),
+			Path: sudoPath, Args: args, Stdin: stdin, Timeout: 25 * time.Second, Env: runner.CleanEnv(""),
 		})
+		for i := range stdin {
+			stdin[i] = 0
+		}
 		s.Sudoer.Clear(context.Background())
 	}
 	if res.TimedOut {

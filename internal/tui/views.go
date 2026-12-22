@@ -2267,14 +2267,14 @@ func (v *logsView) Chips(m *Model) []chip {
 	return []chip{
 		{slot: 1, label: m.T("刷新", "Refresh|Ref"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }},
 		{slot: 2, label: m.T("来源|源", "Source|Src"), act: func(m *Model) tea.Cmd { return v.switchSource(m) }},
-		{slot: 3, label: m.T("右移|→", "→|→"), act: func(m *Model) tea.Cmd { v.PanX(12); return nil }},
+		{slot: 3, label: m.T("右移|右", "Right|R"), act: func(m *Model) tea.Cmd { v.PanX(12); return nil }},
 		{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd {
 			return m.push(newMenuView(m, v.Title(m), []menuItem{
 				{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
 				{Label: m.T("切换 用户 / 系统 日志", "Switch user / system journal"), Hint: "s", Action: func(m *Model) tea.Cmd { return v.switchSource(m) }},
 				{Label: m.T("向左滚动 (z / ←)", "Pan left (z / ←)"), Action: func(m *Model) tea.Cmd { v.PanX(-12); return nil }},
 				{Label: m.T("向右滚动 (c / →)", "Pan right (c / →)"), Action: func(m *Model) tea.Cmd { v.PanX(12); return nil }},
-				{Label: m.T("回到行首 (0)", "Back to line start (0)"), Hint: "0", Action: func(m *Model) tea.Cmd { v.hscroll = 0; return nil }},
+				{Label: m.T("回到行首 (b)", "Back to line start (b)"), Hint: "b", Action: func(m *Model) tea.Cmd { v.hscroll = 0; return nil }},
 				{Label: m.T("回到顶部 (g)", "Back to top (g)"), Hint: "g", Action: func(m *Model) tea.Cmd { v.scroll = 0; return nil }},
 				{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
 			}))
@@ -2312,7 +2312,7 @@ func (v *logsView) Keys(m *Model, k string) (bool, tea.Cmd) {
 	case k == "c" || k == "C":
 		v.PanX(4)
 		return true, nil
-	case k == "0":
+	case k == "b":
 		v.hscroll = 0
 		return true, nil
 	case k == "g":
@@ -2571,7 +2571,7 @@ func (v *aboutView) menu(m *Model) []menuItem {
 	}
 	items = append(items,
 		menuItem{Label: m.T("管理浏览器会话", "Manage browser sessions"), Hint: "m", Action: func(m *Model) tea.Cmd { return m.push(newSessionsView()) }},
-		menuItem{Label: m.T("切换语言 (中文/English)", "Switch language (中文/English)"), Hint: "L", Action: func(m *Model) tea.Cmd { return m.toggleLang() }},
+		menuItem{Label: m.T("切换语言 (中文/English)", "Switch language (中文/English)"), Hint: "l", Action: func(m *Model) tea.Cmd { return m.toggleLang() }},
 		menuItem{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
 	)
 	return items
@@ -2618,7 +2618,7 @@ func (v *aboutView) Keys(m *Model, k string) (bool, tea.Cmd) {
 		return true, v.clearAdmin(m)
 	case "m":
 		return true, m.push(newSessionsView())
-	case "L":
+	case "l", "L":
 		return true, m.toggleLang()
 	}
 	return false, nil

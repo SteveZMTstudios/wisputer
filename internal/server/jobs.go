@@ -52,12 +52,30 @@ func NewJobManager(dir, home string, log *slog.Logger) *JobManager {
 // ErrBusy is returned when another package transaction is already running.
 var ErrBusy = errors.New("another package operation is running")
 
-// StartPackageJob runs argv (already including sudo -n ...) as a package
-// transaction. Only one may run at a time. onDone is called after the process
-// exits, before the lock is released (used to clear sudo).
-func (m *JobManager) StartPackageJob(kind, title, dir string, argv []string, onDone func()) (*Job, error) {
+// StartPackageJob runs argv (already including sudo ...) as a package
+// transaction. stdin, when non-empty, is copied into a pipe before the call
+// returns so the caller can clear its password buffer immediately. Only one
+// job may run at a time. onDone is called after the process exits, before the
+// lock is released (used to clear sudo and discard uploads).
+func (m *JobManager) StartPackageJob(kind, title, dir string, argv []string, stdin []byte, onDone func()) (*Job, error) {
 	m.pkgMu.Lock()
 	// Lock is released by the goroutine when the process ends.
+	var stdinR *os.File
+	if len(stdin) > 0 {
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			m.pkgMu.Unlock()
+			return nil, err
+		}
+		if _, err := pw.Write(stdin); err != nil {
+			pw.Close()
+			pr.Close()
+			m.pkgMu.Unlock()
+			return nil, err
+		}
+		pw.Close()
+		stdinR = pr
+	}
 	id := newID(8)
 	now := time.Now()
 	j := &Job{ID: id, Kind: kind, Title: title, State: "running", Lines: []string{}, Started: now}
@@ -74,7 +92,7 @@ func (m *JobManager) StartPackageJob(kind, title, dir string, argv []string, onD
 		if onDone != nil {
 			defer onDone()
 		}
-		code, err := m.runJob(j, dir, argv)
+		code, err := m.runJob(j, dir, argv, stdinR)
 		m.mu.Lock()
 		end := time.Now()
 		j.Ended = &end
@@ -92,7 +110,7 @@ func (m *JobManager) StartPackageJob(kind, title, dir string, argv []string, onD
 	return j.snapshot(), nil
 }
 
-func (m *JobManager) runJob(j *Job, dir string, argv []string) (int, error) {
+func (m *JobManager) runJob(j *Job, dir string, argv []string, stdinR *os.File) (int, error) {
 	var cmd *exec.Cmd
 	if len(argv) == 0 {
 		return -1, errors.New("empty command")
@@ -100,6 +118,10 @@ func (m *JobManager) runJob(j *Job, dir string, argv []string) (int, error) {
 	cmd = exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C", "HOME=" + m.home}
+	if stdinR != nil {
+		defer stdinR.Close()
+		cmd.Stdin = stdinR
+	}
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return -1, err

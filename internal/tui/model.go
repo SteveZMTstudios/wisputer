@@ -286,8 +286,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_ = handled
 			return m, cmd
 		}
-		// Logs and similar views can claim left/right (and the device's Z/C
-		// keys) for horizontal panning; Z still backs out at column zero.
+		// Logs and similar views can claim left/right (and the device's z/c
+		// keys) for horizontal panning; z still backs out at column zero.
 		if k == "left" || k == "z" || k == "Z" {
 			if p, ok := top.(horizontalPanner); ok && p.PanX(-4) {
 				return m, nil

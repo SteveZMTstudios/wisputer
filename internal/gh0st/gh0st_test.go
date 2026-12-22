@@ -827,6 +827,17 @@ func TestSudoerSimulateAndVerify(t *testing.T) {
 	if !strings.HasPrefix(s.AptRemoveArgv("htop")[len(s.AptRemoveArgv("htop"))-1], "htop") {
 		t.Errorf("remove argv = %v", s.AptRemoveArgv("htop"))
 	}
+	path, args := s.SudoArgv([]string{"/usr/bin/systemctl", "restart", "ssh.service"})
+	if path != "/usr/bin/sudo" || strings.Join(args, " ") != "-k -S -p  /usr/bin/systemctl restart ssh.service" {
+		t.Errorf("SudoArgv = %q %v", path, args)
+	}
+	sin := s.PasswordStdin([]byte(testPw()))
+	if string(sin) != testPw()+"\n" {
+		t.Errorf("PasswordStdin = %q", sin)
+	}
+	for i := range sin {
+		sin[i] = 0
+	}
 	s.Clear(context.Background())
 	last = calls[len(calls)-1]
 	if last.Path != "/usr/bin/sudo" || strings.Join(last.Args, " ") != "-K" {
