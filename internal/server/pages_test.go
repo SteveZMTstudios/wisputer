@@ -99,3 +99,21 @@ func TestLanguageCookieSwitch(t *testing.T) {
 		t.Fatalf("unsafe next accepted: %q", rec.Header().Get("Location"))
 	}
 }
+
+func TestStoreDetailGrantBackPath(t *testing.T) {
+	env := newTestEnv(t)
+	cookies, _ := env.login(testPassword)
+	rec := env.do("GET", "/store/acidzero", nil, func(r *http.Request) {
+		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	}, cookies...)
+	if rec.Code != 200 {
+		t.Fatalf("GET /store/acidzero = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `name="back" value="/store/acidzero"`) {
+		t.Errorf("grant back path not rendered for acidzero")
+	}
+	if strings.Contains(body, "\u007b\u007b.App.Package") || strings.Contains(body, "(printf") {
+		t.Errorf("template expression leaked into a grant back path")
+	}
+}

@@ -228,7 +228,8 @@
     clearTimeout(navTimer);
   }
   window.addEventListener("pageshow", stopNav);
-  window.addEventListener("pagehide", function () {
+  window.addEventListener("pagehide", function (ev) {
+    if (ev && ev.persisted) return;
     try { window.dispatchEvent(new Event("wisputer:leave")); } catch (e) {}
   });
   window.addEventListener("beforeunload", function () {

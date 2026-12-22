@@ -66,8 +66,8 @@
 
 /* --- top bar (adapted from TopBar) ----------------------------------------- */
 .zd-topbar {
-	position: absolute; top: 0; left: 0; right: 0; height: calc(28px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); z-index: 90;
-	display: flex; align-items: center; width: 100%; padding: 0 4px 0 0;
+	position: absolute; top: 0; left: 0; right: 0; height: calc(28px + env(safe-area-inset-top, 0px)); z-index: 90;
+	display: flex; align-items: center; width: 100%; padding: env(safe-area-inset-top, 0px) 4px 0 0;
 	color: var(--system-color-light-contrast); font-size: 13px; font-weight: 500;
 }
 .zd-topbar::before { content: ''; position: absolute; inset: 0; z-index: -1; background: hsla(var(--system-color-light-hsl), 0.42); backdrop-filter: blur(30px) saturate(1.8); }

@@ -48,18 +48,18 @@
         {{else}}
           {{if not .Installed}}
           <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="mirror" value="{{.Mirror}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
+            <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="mirror" value="{{.Mirror}}"><input type="hidden" name="back" value="{{printf "/store/%s" .App.Package}}">
             <button class="btn btn-primary w-100" type="submit">{{icon "download"}} {{.T "安装" "Install"}}</button>
           </form>
           {{else}}
             {{if .HasUpdate}}
             <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML">
-              <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="mirror" value="{{.Mirror}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
+              <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="mirror" value="{{.Mirror}}"><input type="hidden" name="back" value="{{printf "/store/%s" .App.Package}}">
               <button class="btn btn-orange w-100" type="submit">{{icon "refresh"}} {{.T "更新到" "Update to"}} {{.App.Version}}</button>
             </form>
             {{end}}
             <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML">
-              <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="remove"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
+              <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="remove"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="back" value="{{printf "/store/%s" .App.Package}}">
               <button class="btn btn-outline-danger w-100" type="submit">{{icon "trash"}} {{.T "卸载" "Remove"}}</button>
             </form>
           {{end}}
@@ -96,29 +96,29 @@
                 {{if .Gh0stApp.BuiltIn}}<span class="badge bg-blue-lt">{{.T "内置" "built-in"}}</span>
                 {{else if eq .Gh0stState.Isolation "unsandboxed"}}
                 <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="isolation"><input type="hidden" name="value" value="on"><input type="hidden" name="back" value="/store/{{.App.Package}}">
+                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="isolation"><input type="hidden" name="value" value="on"><input type="hidden" name="back" value="{{printf "/store/%s" .App.Package}}">
                   <button class="btn btn-sm btn-success" type="submit">{{.T "重新开启沙箱" "Re-enable sandbox"}}</button>
                 </form>
                 {{else}}
                 <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="isolation"><input type="hidden" name="value" value="off"><input type="hidden" name="back" value="/store/{{.App.Package}}">
+                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="isolation"><input type="hidden" name="value" value="off"><input type="hidden" name="back" value="{{printf "/store/%s" .App.Package}}">
                   <button class="btn btn-sm btn-outline-danger" type="submit">{{.T "关闭隔离" "Turn isolation off"}}</button>
                 </form>
                 {{end}}
               </div>
 
-              {{template "grant_row" (grantRowFor "network" .Gh0stState.Grants.Network .Gh0stApp.Stem $.CSRF "/store/{{.App.Package}}" .Translator)}}
+              {{template "grant_row" (grantRowFor "network" .Gh0stState.Grants.Network .Gh0stApp.Stem $.CSRF (printf "/store/%s" .App.Package) .Translator)}}
 
-              {{template "grant_row" (grantRowFor "camera" .Gh0stState.Grants.Camera .Gh0stApp.Stem $.CSRF "/store/{{.App.Package}}" .Translator)}}
+              {{template "grant_row" (grantRowFor "camera" .Gh0stState.Grants.Camera .Gh0stApp.Stem $.CSRF (printf "/store/%s" .App.Package) .Translator)}}
 
-              {{template "grant_row" (grantRowFor "mic" .Gh0stState.Grants.Mic .Gh0stApp.Stem $.CSRF "/store/{{.App.Package}}" .Translator)}}
+              {{template "grant_row" (grantRowFor "mic" .Gh0stState.Grants.Mic .Gh0stApp.Stem $.CSRF (printf "/store/%s" .App.Package) .Translator)}}
 
               {{if and (not .Gh0stApp.Ours) .InputMethods}}
-              {{template "grant_row" (grantRowFor "input" .Gh0stState.Grants.Input .Gh0stApp.Stem $.CSRF "/store/{{.App.Package}}" .Translator)}}
+              {{template "grant_row" (grantRowFor "input" .Gh0stState.Grants.Input .Gh0stApp.Stem $.CSRF (printf "/store/%s" .App.Package) .Translator)}}
               {{end}}
 
               {{if not .Gh0stApp.Ours}}
-              {{template "grant_row" (grantRowFor "keyboard" .Gh0stState.Grants.Keyboard .Gh0stApp.Stem $.CSRF "/store/{{.App.Package}}" .Translator)}}
+              {{template "grant_row" (grantRowFor "keyboard" .Gh0stState.Grants.Keyboard .Gh0stApp.Stem $.CSRF (printf "/store/%s" .App.Package) .Translator)}}
               {{end}}
             </div>
           </div>
@@ -129,7 +129,7 @@
               <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
                 <div><div class="fw-semibold">{{.T "网络工具" "Network tools"}}</div><div class="small text-secondary">{{.T "允许应用在 Kali rootfs 中运行网络工具；每次使用仍需设备密码。" "Lets the app run Network tools in the Kali rootfs; each use still asks for the device password."}}</div></div>
                 <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="nettools"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Nettools}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
+                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="nettools"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Nettools}}off{{else}}on{{end}}"><input type="hidden" name="back" value="{{printf "/store/%s" .App.Package}}">
                   {{if .Gh0stState.Grants.Nettools}}<span class="badge bg-red-lt me-2">{{.T "已授权" "granted"}}</span><button class="btn btn-sm btn-outline-danger" type="submit">{{.T "撤销" "Revoke"}}</button>
                   {{else}}<button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "授权" "Grant"}}</button>{{end}}
                 </form>
@@ -140,7 +140,7 @@
               <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
                 <div><div class="fw-semibold">{{.T "Root 权限" "Root access"}}</div><div class="small text-secondary">{{.T "该应用执行 sudo 时的策略：never 拒绝；ask 每次运行询问一次；always 免密 root（仅该应用）。修改需要设备密码。" "Policy for this app's sudo: never blocks it; ask asks once per run; always grants passwordless root to this app only. Changing it requires the device password."}}</div></div>
                 <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-flex gap-1 align-items-center">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="root"><input type="hidden" name="back" value="/store/{{.App.Package}}">
+                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="root"><input type="hidden" name="back" value="{{printf "/store/%s" .App.Package}}">
                   <select name="value" class="form-select form-select-sm" aria-label="{{.T "Root 权限" "Root access"}}">
                     <option value="ask" {{if eq .Gh0stState.RootAccess "ask"}}selected{{end}}>{{.T "询问" "ask"}}</option>
                     <option value="never" {{if eq .Gh0stState.RootAccess "never"}}selected{{end}}>{{.T "禁止" "never"}}</option>
@@ -154,7 +154,7 @@
               <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
                 <div><div class="fw-semibold">{{.T "后台运行" "Run in background"}}</div><div class="small text-secondary">{{.T "离开前台后继续运行；默认值来自 .desktop 的 X-Gh0st-Background。" "Keep running behind other apps; the default comes from X-Gh0st-Background in the .desktop file."}}</div></div>
                 <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="background"><input type="hidden" name="value" value="{{if .Gh0stState.Background}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
+                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="background"><input type="hidden" name="value" value="{{if .Gh0stState.Background}}off{{else}}on{{end}}"><input type="hidden" name="back" value="{{printf "/store/%s" .App.Package}}">
                   {{if .Gh0stState.Background}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
                   {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
                 </form>
@@ -163,7 +163,7 @@
               <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
                 <div><div class="fw-semibold">{{.T "置顶" "Pin"}}</div><div class="small text-secondary">{{.T "固定到主屏最前。" "Keep at the front of the home screen."}}</div></div>
                 <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="{{if .Gh0stState.Pinned}}unpin{{else}}pin{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
+                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="{{if .Gh0stState.Pinned}}unpin{{else}}pin{{end}}"><input type="hidden" name="back" value="{{printf "/store/%s" .App.Package}}">
                   <button class="btn btn-sm {{if .Gh0stState.Pinned}}btn-outline-secondary{{else}}btn-outline-primary{{end}}" type="submit">{{if .Gh0stState.Pinned}}{{.T "取消置顶" "Unpin"}}{{else}}{{.T "置顶" "Pin"}}{{end}}</button>
                 </form>
               </div>
@@ -171,7 +171,7 @@
               <div class="list-group-item">
                 <div class="fw-semibold mb-1">{{.T "主屏文件夹" "Home folder"}}</div>
                 <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-flex gap-2">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="folder"><input type="hidden" name="back" value="/store/{{.App.Package}}">
+                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="folder"><input type="hidden" name="back" value="{{printf "/store/%s" .App.Package}}">
                   <input type="text" class="form-control form-control-sm" name="value" value="{{.Gh0stState.Folder}}" maxlength="32" placeholder="{{.T "留空表示不在文件夹" "empty = no folder"}}">
                   <button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "保存" "Save"}}</button>
                 </form>

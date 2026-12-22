@@ -239,7 +239,8 @@
     if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
   }
   document.addEventListener("click", resumeAudioOnClick);
-  window.addEventListener("pagehide", function () {
+  window.addEventListener("pagehide", function (ev) {
+    if (ev && ev.persisted) return;
     clearInterval(clockTimer);
     document.removeEventListener("click", resumeAudioOnClick);
     try { stopAudio(); img.removeAttribute("src"); } catch (e) {}
