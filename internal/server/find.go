@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"time"
 )
 
@@ -19,42 +21,84 @@ type findSoundState struct {
 
 type findToken struct{}
 
-var errNoSoundCommand = errors.New("no sound player is installed")
+var errNoSoundPlayer = errors.New("neither paplay nor pw-play is installed")
 
-func findSoundCommand() (path string, args []string, err error) {
-	if p, err := exec.LookPath("speaker-test"); err == nil {
-		return p, []string{"-D", "pulse", "-t", "sine", "-f", "880", "-l", "1"}, nil
-	}
-	if p, err := exec.LookPath("paplay"); err == nil {
-		if _, serr := os.Stat("/usr/share/sounds/alsa/Front_Center.wav"); serr == nil {
-			return p, []string{"/usr/share/sounds/alsa/Front_Center.wav"}, nil
-		}
-	}
-	if p, err := exec.LookPath("pw-play"); err == nil {
-		if _, serr := os.Stat("/usr/share/sounds/alsa/Front_Center.wav"); serr == nil {
-			return p, []string{"/usr/share/sounds/alsa/Front_Center.wav"}, nil
-		}
-	}
-	return "", nil, errNoSoundCommand
+func pulseEnv() []string {
+	return os.Environ()
 }
 
-func (s *Server) clearFind(token *findToken) {
-	s.findMu.Lock()
-	if s.find != nil && s.find.token == token {
-		s.find = nil
-	}
-	s.findMu.Unlock()
+func pulseCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = pulseEnv()
+	return cmd
 }
 
-// startFindSound plays a repeating tone for findSoundDuration to help locate
-// the device. It starts the first playback and reports an immediate audio
-// failure instead of claiming success; a new request replaces any previous tone.
+var volumePercentRe = regexp.MustCompile(`(\d+)%`)
+
+func readPulseState(ctx context.Context) (volume, mute string) {
+	volume, mute = "100%", "0"
+	if out, err := pulseCommand(ctx, "pactl", "get-sink-volume", "@DEFAULT_SINK@").Output(); err == nil {
+		if m := volumePercentRe.FindSubmatch(out); len(m) == 2 {
+			volume = string(m[1]) + "%"
+		}
+	}
+	if out, err := pulseCommand(ctx, "pactl", "get-sink-mute", "@DEFAULT_SINK@").Output(); err == nil {
+		if regexp.MustCompile(`Mute:\s*yes`).Match(out) {
+			mute = "1"
+		}
+	}
+	return
+}
+
+func setPulseState(volume, mute string) {
+	// Restore best effort with a short deadline.
+	rctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = pulseCommand(rctx, "pactl", "set-sink-volume", "@DEFAULT_SINK@", volume).Run()
+	_ = pulseCommand(rctx, "pactl", "set-sink-mute", "@DEFAULT_SINK@", mute).Run()
+}
+
+func findPlayer() (string, bool) {
+	for _, name := range []string{"paplay", "pw-play"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// startFindSound plays the embedded alarm at above-normal sink volume for
+// findSoundDuration, restoring the previous sink volume/mute when done or
+// stopped. It verifies the first playback process instead of reporting success
+// for a player that fails immediately.
 func (s *Server) startFindSound() (time.Duration, error) {
-	path, args, err := findSoundCommand()
+	player, ok := findPlayer()
+	if !ok {
+		return 0, errNoSoundPlayer
+	}
+	dir := filepath.Join(s.P.StateDir, "run")
+	_ = os.MkdirAll(dir, 0o700)
+	tmp, err := os.CreateTemp(dir, "find-alarm-*.aiff")
 	if err != nil {
 		return 0, err
 	}
+	alarmPath := tmp.Name()
+	if _, err := tmp.Write(findAlarmAIFF); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(alarmPath)
+		return 0, err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(alarmPath)
+		return 0, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), findSoundDuration)
+	volume, mute := readPulseState(ctx)
+	// Above 100% raises the playback above the normal system slider ceiling;
+	// the original sink state is restored afterwards.
+	_ = pulseCommand(ctx, "pactl", "set-sink-volume", "@DEFAULT_SINK@", "150%").Run()
+	_ = pulseCommand(ctx, "pactl", "set-sink-mute", "@DEFAULT_SINK@", "0").Run()
+
 	token := &findToken{}
 	s.findMu.Lock()
 	if s.find != nil && s.find.cancel != nil {
@@ -63,12 +107,14 @@ func (s *Server) startFindSound() (time.Duration, error) {
 	s.find = &findSoundState{token: token, cancel: cancel}
 	s.findMu.Unlock()
 
-	first := exec.CommandContext(ctx, path, args...)
+	first := pulseCommand(ctx, player, alarmPath)
 	var stderr limitedCapture
 	first.Stdout = io.Discard
 	first.Stderr = &stderr
 	if err := first.Start(); err != nil {
 		cancel()
+		_ = os.Remove(alarmPath)
+		setPulseState(volume, mute)
 		s.clearFind(token)
 		return 0, err
 	}
@@ -80,6 +126,8 @@ func (s *Server) startFindSound() (time.Duration, error) {
 		firstDone = true
 		if err != nil && ctx.Err() == nil {
 			cancel()
+			_ = os.Remove(alarmPath)
+			setPulseState(volume, mute)
 			s.clearFind(token)
 			msg := stderr.tail()
 			if msg == "" {
@@ -90,11 +138,15 @@ func (s *Server) startFindSound() (time.Duration, error) {
 	case <-time.After(400 * time.Millisecond):
 	case <-ctx.Done():
 		cancel()
+		_ = os.Remove(alarmPath)
+		setPulseState(volume, mute)
 		s.clearFind(token)
-		return 0, errors.New("sound playback could not start")
+		return 0, errors.New("alarm playback could not start")
 	}
 	go func() {
 		defer cancel()
+		defer setPulseState(volume, mute)
+		defer os.Remove(alarmPath)
 		defer s.clearFind(token)
 		if !firstDone {
 			select {
@@ -104,7 +156,7 @@ func (s *Server) startFindSound() (time.Duration, error) {
 			}
 		}
 		for ctx.Err() == nil {
-			cmd := exec.CommandContext(ctx, path, args...)
+			cmd := pulseCommand(ctx, player, alarmPath)
 			cmd.Stdout = io.Discard
 			cmd.Stderr = io.Discard
 			if err := cmd.Run(); err != nil && ctx.Err() == nil {
@@ -115,12 +167,19 @@ func (s *Server) startFindSound() (time.Duration, error) {
 	return findSoundDuration, nil
 }
 
+func (s *Server) clearFind(token *findToken) {
+	s.findMu.Lock()
+	if s.find != nil && s.find.token == token {
+		s.find = nil
+	}
+	s.findMu.Unlock()
+}
+
 func (s *Server) stopFindSound() {
 	s.findMu.Lock()
 	if s.find != nil && s.find.cancel != nil {
 		s.find.cancel()
 	}
-	s.find = nil
 	s.findMu.Unlock()
 }
 
@@ -128,34 +187,34 @@ func (s *Server) handleFindSound(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
 	back := safeNext(formField(r, "back"))
 	if _, err := s.startFindSound(); err != nil {
-		s.redirectFlash(w, r, back, "warning", tr.T("无法播放提示音：", "Cannot play the locating sound: ")+err.Error())
+		s.redirectFlash(w, r, back, "warning", tr.T("无法播放提示音：", "Cannot play the locating alarm: ")+err.Error())
 		return
 	}
-	s.redirectFlash(w, r, back, "success", tr.Tf("设备正在发声 %d 秒，用于查找设备。", "The device is sounding a locating tone for %d seconds.", int(findSoundDuration.Seconds())))
+	s.redirectFlash(w, r, back, "success", tr.Tf("设备正在以最大音量播放查找提示音 %d 秒。", "The device is playing the locating alarm at maximum volume for %d seconds.", int(findSoundDuration.Seconds())))
 }
 
 func (s *Server) handleFindStop(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
 	back := safeNext(formField(r, "back"))
 	s.stopFindSound()
-	s.redirectFlash(w, r, back, "success", tr.T("已停止查找提示音。", "Stopped the locating sound."))
-}
-
-func (s *Server) apiFindStop(w http.ResponseWriter, r *http.Request) {
-	tr := s.apiLang(r)
-	s.stopFindSound()
-	s.writeData(w, http.StatusOK, map[string]any{"message": tr.T("已停止查找提示音。", "Stopped the locating sound.")})
+	s.redirectFlash(w, r, back, "success", tr.T("已停止查找提示音。", "Stopped the locating alarm."))
 }
 
 func (s *Server) apiFindSound(w http.ResponseWriter, r *http.Request) {
 	tr := s.apiLang(r)
 	secs, err := s.startFindSound()
 	if err != nil {
-		s.failSvc(w, &svcErr{Status: http.StatusServiceUnavailable, Code: "sound_unavailable", Message: tr.T("无法播放提示音：", "Cannot play the locating sound: ") + err.Error()})
+		s.failSvc(w, &svcErr{Status: http.StatusServiceUnavailable, Code: "sound_unavailable", Message: tr.T("无法播放查找提示音：", "Cannot play the locating alarm: ") + err.Error()})
 		return
 	}
 	s.writeData(w, http.StatusOK, map[string]any{
-		"message":  tr.Tf("设备正在发声 %d 秒。", "The device is sounding a locating tone for %d seconds.", int(secs.Seconds())),
+		"message":  tr.Tf("设备正在以最大音量播放查找提示音 %d 秒。", "The device is playing the locating alarm at maximum volume for %d seconds.", int(secs.Seconds())),
 		"duration": int(secs.Seconds()),
 	})
+}
+
+func (s *Server) apiFindStop(w http.ResponseWriter, r *http.Request) {
+	tr := s.apiLang(r)
+	s.stopFindSound()
+	s.writeData(w, http.StatusOK, map[string]any{"message": tr.T("已停止查找提示音。", "Stopped the locating alarm.")})
 }

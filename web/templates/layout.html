@@ -19,6 +19,7 @@
   {{if eq .Nav "vdesk"}}<script src="/static/vendor/novnc/novnc.bundle.js" defer></script>{{end}}
   <script src="/static/vdesk.js" defer></script>
   {{if eq .Nav "webcam"}}<script src="/static/webcam.js" defer></script>{{end}}
+  {{if eq .Nav "settings"}}<script src="/static/passkeys.js" defer></script>{{end}}
   {{if eq .Nav "files"}}<script src="/static/files.js" defer></script>{{end}}
   {{if eq .Nav "desktop"}}<link rel="stylesheet" href="/static/zerodesk.css">{{end}}
 </head>
@@ -69,15 +70,13 @@
     <header class="navbar navbar-expand-md d-print-none">
       <div class="container-xl">
         <div class="navbar-nav flex-row order-md-last align-items-center gap-2">
-          <form method="post" action="/find/sound" class="m-0">
-            <input type="hidden" name="_csrf" value="{{.CSRF}}">
-            <input type="hidden" name="back" value="{{if .Path}}{{.Path}}{{else}}/{{end}}">
-            <button class="btn btn-sm btn-outline-warning" type="submit" title="{{.T "让设备发声 8 秒，便于查找设备" "Play a locating tone on the device for 8 seconds"}}">{{icon "bell"}} <span class="d-none d-sm-inline">{{.T "查找设备" "Find device"}}</span></button>
-          </form>
           {{if .HTTPS}}<span class="badge bg-green-lt">HTTPS</span>{{else}}<span class="badge bg-orange-lt" title="{{.T "密码与 Cookie 在局域网内以明文传输" "Password and cookies travel unencrypted on the LAN"}}">{{.T "HTTP 明文" "plain HTTP"}}</span>{{end}}
           <span class="badge bg-azure-lt">{{icon "lock"}} {{if eq .Session.Kind "pair"}}{{.T "配对会话" "paired"}}{{else}}{{.Session.Kind}}{{end}}</span>
         </div>
-        <div class="page-pretitle">{{.Hostname}}</div>
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <button type="button" id="sidebar-toggle" class="btn btn-sm btn-outline-secondary d-none d-lg-inline-flex" aria-controls="sidebar-menu" aria-expanded="true" title="{{.T "展开/收起侧边栏" "Show/hide sidebar"}}">{{icon "menu-2"}}</button>
+          <div class="page-pretitle mb-0">{{.Hostname}}</div>
+        </div>
         <h2 class="page-title">{{.Title}}</h2>
       </div>
     </header>
@@ -92,7 +91,7 @@
       <div class="container-xl">
         <div class="row text-secondary">
           <div class="col-12 col-md">
-            wisputer {{.Version}} · {{.T "Cardputer Zero / Linux 管理面板" "Cardputer Zero / Linux admin panel"}}
+            wisputer {{.Version}} · {{.Hostname}} · {{.T "Linux 管理面板" "Linux admin panel"}}
           </div>
         </div>
       </div>
@@ -100,6 +99,13 @@
   </div>
 </div>
 <div id="modal-root"></div>
+<button type="button" id="activity-fab" class="activity-fab" hidden aria-label="{{.T "运行中的操作" "Running operations"}}" title="{{.T "运行中的操作" "Running operations"}}">
+  {{icon "activity"}}<span id="activity-count" class="badge bg-red-lt">0</span>
+</button>
+<div id="activity-panel" class="activity-panel" hidden>
+  <div class="activity-head"><strong>{{.T "运行中的操作" "Running operations"}}</strong><button type="button" class="btn btn-sm btn-ghost-secondary" id="activity-close" aria-label="{{.T "关闭" "Close"}}">×</button></div>
+  <div id="activity-list" class="activity-list"></div>
+</div>
 <script src="/static/vendor/tabler/tabler.min.js" defer></script>
 </body>
 </html>{{end}}

@@ -1,21 +1,10 @@
 {{define "content"}}{{with .Data}}
-<div id="proc-body" hx-get="/processes/fragment?sort={{.Sort}}&q={{.Query}}" hx-trigger="every 3s" hx-target="#proc-body" hx-swap="innerHTML">
-{{template "processes_body" .}}
-</div>
-{{end}}{{end}}
-
-{{define "processes_body"}}{{$csrf := .CSRF}}{{$sort := .Sort}}{{with .}}
 <div class="card">
   <div class="card-header">
-    <h3 class="card-title">{{icon "activity"}} {{.T "任务管理器" "Task manager"}}</h3>
-    <div class="card-actions d-flex flex-wrap gap-1">
-      <span class="badge bg-blue-lt">{{.Tf "%d 进程 · %d 线程" "%d processes · %d threads" .Snapshot.Total .Snapshot.Threads}}</span>
-      <span class="badge bg-green-lt">{{.Tf "运行 %d" "running %d" .Snapshot.Running}}</span>
-      {{if .Snapshot.Zombies}}<span class="badge bg-red-lt">{{.Tf "僵尸 %d" "zombies %d" .Snapshot.Zombies}}</span>{{end}}
-    </div>
+    <h3 class="card-title">{{icon "activity"}} {{.T "进程与任务管理器" "Processes & Task Manager"}}</h3>
   </div>
   <div class="card-body border-bottom">
-    <form method="get" action="/processes" class="row g-2 align-items-end">
+    <form method="get" action="/processes" class="row g-2 align-items-end" id="proc-form">
       <div class="col-12 col-md-4">
         <label class="form-label" for="proc-q">{{.T "搜索 PID、命令或用户" "Search PID, command or user"}}</label>
         <input id="proc-q" class="form-control" type="search" name="q" value="{{.Query}}" placeholder="{{.T "例如 ssh、steve、123" "for example ssh, steve, 123"}}">
@@ -26,7 +15,7 @@
           <option value="cpu" {{if eq .Sort "cpu"}}selected{{end}}>{{.T "CPU 占用" "CPU usage"}}</option>
           <option value="mem" {{if eq .Sort "mem"}}selected{{end}}>{{.T "内存占用" "Memory usage"}}</option>
           <option value="pid" {{if eq .Sort "pid"}}selected{{end}}>PID</option>
-          <option value="name" {{if eq .Sort "name"}}selected{{end}}>{{.T "进程名" "Name"}}</option>
+          <option value="name" {{if eq .Sort "name"}}selected{{end}}>{{.T "名称" "Name"}}</option>
           <option value="user" {{if eq .Sort "user"}}selected{{end}}>{{.T "用户" "User"}}</option>
           <option value="state" {{if eq .Sort "state"}}selected{{end}}>{{.T "状态" "State"}}</option>
         </select>
@@ -35,63 +24,72 @@
         <button class="btn btn-primary w-100" type="submit">{{icon "refresh"}} {{.T "刷新" "Refresh"}}</button>
       </div>
     </form>
-    <div class="small text-secondary mt-2">
-      {{.Tf "负载 %.2f %.2f %.2f" "Load %.2f %.2f %.2f" .Snapshot.Load1 .Snapshot.Load5 .Snapshot.Load15}}
-      · {{.Tf "内存 %s / %s (%.1f%%)" "Memory %s / %s (%.1f%%)" (humanBytes (mulKB .Snapshot.MemUsedKB)) (humanBytes (mulKB .Snapshot.MemTotalKB)) .Snapshot.MemPercent}}
-      · {{.T "每 3 秒自动刷新" "auto-refreshes every 3 s"}}
-    </div>
   </div>
-  <div class="table-responsive">
-    <table class="table table-sm table-vcenter card-table">
-      <thead>
-        <tr>
-          <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=pid&amp;q={{.Query}}">PID</a></th>
-          <th><a class="text-body text-decoration-none" href="/processes?sort=user&amp;q={{.Query}}">{{.T "用户" "User"}}</a></th>
-          <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=cpu&amp;q={{.Query}}">CPU%</a></th>
-          <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=mem&amp;q={{.Query}}">MEM%</a></th>
-          <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=mem&amp;q={{.Query}}">RSS</a></th>
-          <th><a class="text-body text-decoration-none" href="/processes?sort=state&amp;q={{.Query}}">{{.T "状态" "State"}}</a></th>
-          <th><a class="text-body text-decoration-none" href="/processes?sort=name&amp;q={{.Query}}">{{.T "命令" "Command"}}</a></th>
-          <th class="text-end">{{.T "操作" "Actions"}}</th>
-        </tr>
-      </thead>
-      <tbody>
-      {{range .Rows}}
-        <tr>
-          <td class="text-end small-mono">{{.PID}}</td>
-          <td class="small">{{.User}}</td>
-          <td class="text-end small">{{printf "%.1f" .CPUPercent}}%</td>
-          <td class="text-end small">{{printf "%.1f" .MemPercent}}%</td>
-          <td class="text-end small text-secondary">{{humanBytes (mulKB .RSSKB)}}</td>
-          <td>
-            {{if eq .State "R"}}<span class="badge bg-green-lt">{{.State}}</span>
-            {{else if eq .State "Z"}}<span class="badge bg-red-lt">{{.State}}</span>
-            {{else if or (eq .State "D") (eq .State "T")}}<span class="badge bg-orange-lt">{{.State}}</span>
-            {{else}}<span class="badge bg-secondary-lt">{{.State}}</span>{{end}}
-          </td>
-          <td class="small-mono" title="{{.Command}}">{{short .Command 100}}</td>
-          <td class="text-end">
-            <form hx-post="/processes/signal" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
-              <input type="hidden" name="_csrf" value="{{$csrf}}">
-              <input type="hidden" name="pid" value="{{.PID}}">
-              <input type="hidden" name="signal" value="term">
-              <input type="hidden" name="back" value="/processes?sort={{$sort}}">
-              <button class="btn btn-sm btn-outline-warning" type="submit" title="{{$.T "发送 SIGTERM 结束进程" "Send SIGTERM to end the process"}}">{{$.T "结束" "Term"}}</button>
-            </form>
-            <form hx-post="/processes/signal" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
-              <input type="hidden" name="_csrf" value="{{$csrf}}">
-              <input type="hidden" name="pid" value="{{.PID}}">
-              <input type="hidden" name="signal" value="kill">
-              <input type="hidden" name="back" value="/processes?sort={{$sort}}">
-              <button class="btn btn-sm btn-outline-danger" type="submit" title="{{$.T "发送 SIGKILL 强制结束进程" "Send SIGKILL to force-end the process"}}">{{$.T "强制" "Kill"}}</button>
-            </form>
-          </td>
-        </tr>
-      {{else}}
-        <tr><td colspan="8" class="text-secondary">{{.T "没有匹配的进程" "No matching processes"}}</td></tr>
-      {{end}}
-      </tbody>
-    </table>
+  <div id="proc-body" hx-get="/processes/fragment?sort={{.Sort}}&q={{.Query}}" hx-trigger="every 3s" hx-target="#proc-body" hx-swap="innerHTML">
+    {{template "processes_body" .}}
   </div>
 </div>
 {{end}}{{end}}
+
+{{define "processes_body"}}
+<div class="card-body border-bottom py-2">
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <span class="badge bg-blue-lt">{{.Tf "%d 个进程 · %d 线程" "%d processes · %d threads" .Snapshot.Total .Snapshot.Threads}}</span>
+    <span class="badge bg-green-lt">{{.Tf "运行 %d" "running %d" .Snapshot.Running}}</span>
+    {{if .Snapshot.Zombies}}<span class="badge bg-red-lt">{{.Tf "僵尸 %d" "zombies %d" .Snapshot.Zombies}}</span>{{end}}
+    <span class="small text-secondary">{{.Tf "Load %.2f %.2f %.2f" "Load %.2f %.2f %.2f" .Snapshot.Load1 .Snapshot.Load5 .Snapshot.Load15}} · {{.Tf "内存 %s / %s (%.1f%%)" "Memory %s / %s (%.1f%%)" (humanBytes (mulKB .Snapshot.MemUsedKB)) (humanBytes (mulKB .Snapshot.MemTotalKB)) .Snapshot.MemPercent}} · {{.T "每 3 秒仅刷新此区域" "only this area refreshes every 3 s"}}</span>
+  </div>
+</div>
+<div class="table-responsive">
+  <table class="table table-sm table-vcenter card-table">
+    <thead>
+      <tr>
+        <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=pid&amp;q={{.Query}}">PID</a></th>
+        <th><a class="text-body text-decoration-none" href="/processes?sort=user&amp;q={{.Query}}">{{.T "用户" "User"}}</a></th>
+        <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=cpu&amp;q={{.Query}}">CPU%</a></th>
+        <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=mem&amp;q={{.Query}}">MEM%</a></th>
+        <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=mem&amp;q={{.Query}}">RSS</a></th>
+        <th><a class="text-body text-decoration-none" href="/processes?sort=state&amp;q={{.Query}}">{{.T "状态" "State"}}</a></th>
+        <th><a class="text-body text-decoration-none" href="/processes?sort=name&amp;q={{.Query}}">{{.T "命令" "Command"}}</a></th>
+        <th class="text-end">{{.T "操作" "Actions"}}</th>
+      </tr>
+    </thead>
+    <tbody>
+    {{range .Rows}}
+      <tr>
+        <td class="text-end small-mono">{{.PID}}</td>
+        <td class="small">{{.User}}</td>
+        <td class="text-end small">{{printf "%.1f" .CPUPercent}}%</td>
+        <td class="text-end small">{{printf "%.1f" .MemPercent}}%</td>
+        <td class="text-end small text-secondary">{{humanBytes (mulKB .RSSKB)}}</td>
+        <td>
+          {{if eq .State "R"}}<span class="badge bg-green-lt">{{.State}}</span>
+          {{else if eq .State "Z"}}<span class="badge bg-red-lt">{{.State}}</span>
+          {{else if or (eq .State "D") (eq .State "T")}}<span class="badge bg-orange-lt">{{.State}}</span>
+          {{else}}<span class="badge bg-secondary-lt">{{.State}}</span>{{end}}
+        </td>
+        <td class="small-mono" title="{{.Command}}">{{short .Command 100}}</td>
+        <td class="text-end">
+          <form hx-post="/processes/signal" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+            <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="pid" value="{{.PID}}">
+            <input type="hidden" name="signal" value="term">
+            <input type="hidden" name="back" value="/processes?sort={{$.Sort}}">
+            <button class="btn btn-sm btn-outline-warning" type="submit" title="{{$.T "发送 SIGTERM 正常结束进程" "Send SIGTERM to end the process"}}">{{$.T "结束" "Term"}}</button>
+          </form>
+          <form hx-post="/processes/signal" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
+            <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="pid" value="{{.PID}}">
+            <input type="hidden" name="signal" value="kill">
+            <input type="hidden" name="back" value="/processes?sort={{$.Sort}}">
+            <button class="btn btn-sm btn-outline-danger" type="submit" title="{{$.T "发送 SIGKILL 强制结束进程" "Send SIGKILL to force-end the process"}}">{{$.T "强制" "Kill"}}</button>
+          </form>
+        </td>
+      </tr>
+    {{else}}
+      <tr><td colspan="8" class="text-secondary">{{.T "没有匹配的进程" "No matching processes"}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

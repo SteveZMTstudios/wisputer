@@ -16,8 +16,17 @@
   </div>
   <div class="card-body">
     {{if .Available}}
-    <div class="webcam-stage">
+    <div class="webcam-stage" id="webcam-stage">
       <img id="webcam-img" alt="{{.T "摄像头实时画面" "Live camera view"}}" referrerpolicy="no-referrer">
+      <div id="webcam-clock" class="webcam-clock" hidden></div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-3 mt-2">
+      <div class="form-check m-0">
+        <input class="form-check-input" type="checkbox" id="webcam-timestamp" checked>
+        <label class="form-check-label small" for="webcam-timestamp">{{.T "右上角显示当前时间（录制也包含）" "Show current time at top-right (also recorded)"}}</label>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-secondary" id="webcam-record">{{icon "activity"}} <span>{{.T "开始录制" "Start recording"}}</span></button>
+      <span class="small text-secondary">{{.T "推流接口：/webcam/stream（或 /api/webcam/stream）；快照：/webcam/snapshot（或 /api/webcam/snapshot）" "Stream endpoints: /webcam/stream (or /api/webcam/stream); snapshot: /webcam/snapshot (or /api/webcam/snapshot)"}}</span>
     </div>
     <div class="btn-list mt-3">
       <button type="button" class="btn btn-primary" id="webcam-start">{{icon "player-play"}} {{.T "开始直播" "Start live view"}}</button>
@@ -27,8 +36,9 @@
     </div>
     <div class="mt-2 d-flex align-items-center gap-2">
       <span id="webcam-status" class="badge bg-secondary-lt">{{.T "未开始" "Stopped"}}</span>
-      <span class="small text-secondary">{{.T "画面只在本机内嵌播放，需保持登录状态；同一时间只有一个摄像头查看者。" "The stream is served locally to this signed-in panel; only one viewer can use the camera at a time."}}</span>
+      <span class="small text-secondary">{{.T "画面只在本机内嵌播放，需保持登录状态；同一时间只有一个摄像头查看者。录制在浏览器本地保存为 WebM。" "The stream is served locally to this signed-in panel; only one viewer can use the camera at a time. Recording is saved locally in the browser as WebM."}}</span>
     </div>
+    <canvas id="webcam-canvas" class="webcam-canvas" hidden></canvas>
     {{else}}
     <div class="alert alert-warning mb-0" role="alert">
       {{.T "没有检测到可用的摄像头（需要 rpicam-vid / rpicam-still 或 ffmpeg + /dev/video0）。" "No usable camera was detected (needs rpicam-vid / rpicam-still, or ffmpeg + /dev/video0)."}}

@@ -86,8 +86,8 @@ func TestStockCardputerZeroMode(t *testing.T) {
 	if b := get("/store"); !strings.Contains(b, "available only on Gh0st OS") {
 		t.Errorf("stock /store page missing notice")
 	}
-	if b := get("/packages"); !strings.Contains(b, "Gh0st system updates are available only on Gh0st OS") {
-		t.Errorf("stock /packages page missing notice")
+	if b := get("/packages"); !strings.Contains(b, "All packages") || strings.Contains(b, "Gh0st system updates") {
+		t.Errorf("stock /packages page should be generic package manager")
 	}
 	if b := get("/store/zerodesk"); !strings.Contains(b, "available only on Gh0st OS") || strings.Contains(b, `id="app-settings"`) {
 		t.Errorf("stock /store/zerodesk page wrong")

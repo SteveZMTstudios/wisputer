@@ -45,6 +45,6 @@
   <div class="small mt-1">{{.Batch.Message}}</div>
 </div>
 {{else if .Batch.Message}}<div class="alert alert-warning" role="alert">{{.Batch.Message}}</div>{{end}}
-<div class="card"><div class="card-body p-2"><pre class="log-pre mb-0">{{.Batch.Text}}</pre></div></div>
-<div class="small text-secondary mt-1">{{.Tf "每 4 秒自动刷新 · 来源 %s · 最后 %d 行" "auto-refreshes every 4 s · source %s · last %d lines" .Batch.Source .Lines}}</div>
+<div class="card"><div class="card-body p-2"><pre class="log-pre mb-0" id="log-pre">{{.Batch.Text}}</pre></div></div>
+<div class="small text-secondary mt-1">{{.Tf "滚动到底部时每 4 秒自动刷新 · 来源 %s · 最多 %d 行" "auto-refreshes every 4 s only while scrolled to the bottom · source %s · up to %d lines" .Batch.Source .Lines}}</div>
 {{end}}

@@ -38,16 +38,16 @@ func cameraBackend() (snapshotPath string, snapshotArgs []string, streamPath str
 		still, serr := exec.LookPath("rpicam-still")
 		if serr == nil {
 			snapshotPath = still
-			snapshotArgs = []string{"-n", "-t", "1", "--width", "640", "--height", "480", "--quality", "80", "-o", "-"}
+			snapshotArgs = []string{"-n", "-t", "1", "--rotation", "180", "--width", "640", "--height", "480", "--quality", "80", "-o", "-"}
 		}
 		return snapshotPath, snapshotArgs, p,
-			[]string{"-n", "-t", "0", "--codec", "mjpeg", "--inline", "--width", "640", "--height", "480", "--framerate", "10", "-o", "-"},
+			[]string{"-n", "-t", "0", "--rotation", "180", "--codec", "mjpeg", "--inline", "--width", "640", "--height", "480", "--framerate", "10", "-o", "-"},
 			"rpicam-vid", true
 	}
 	if p, err := exec.LookPath("ffmpeg"); err == nil {
 		if fi, serr := os.Stat("/dev/video0"); serr == nil && !fi.IsDir() {
-			return p, []string{"-hide_banner", "-loglevel", "error", "-f", "v4l2", "-video_size", "640x480", "-framerate", "10", "-i", "/dev/video0", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-"},
-				p, []string{"-hide_banner", "-loglevel", "error", "-f", "v4l2", "-video_size", "640x480", "-framerate", "10", "-i", "/dev/video0", "-c:v", "mjpeg", "-q:v", "5", "-f", "mjpeg", "-"},
+			return p, []string{"-hide_banner", "-loglevel", "error", "-f", "v4l2", "-video_size", "640x480", "-framerate", "10", "-i", "/dev/video0", "-vf", "hflip,vflip", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2", "-"},
+				p, []string{"-hide_banner", "-loglevel", "error", "-f", "v4l2", "-video_size", "640x480", "-framerate", "10", "-i", "/dev/video0", "-vf", "hflip,vflip", "-c:v", "mjpeg", "-q:v", "5", "-f", "mjpeg", "-"},
 				"ffmpeg", true
 		}
 	}

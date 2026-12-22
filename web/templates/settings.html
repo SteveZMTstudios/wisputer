@@ -61,6 +61,52 @@
     </div>
   </div>
 
+  <div class="col-12 col-lg-6" id="passkeys">
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">{{icon "key"}} {{.T "安全密钥 / Passkey（FIDO2）" "Security keys / Passkeys (FIDO2)"}}</h3>
+        <div class="card-actions"><span class="badge bg-azure-lt">WebAuthn</span></div>
+      </div>
+      <div class="card-body">
+        <p class="text-secondary small">{{.T "登录后可为当前 HTTPS 域名创建 Passkey（FIDO2/WebAuthn，非 U2F），之后可在登录页免密码登录。域名根据访问地址动态确定。" "After signing in you can create a Passkey (FIDO2/WebAuthn, not U2F) for the current HTTPS domain, then sign in without a code. The RP domain is derived from the address you used."}}</p>
+        <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
+          <div class="flex-fill" style="min-width:180px">
+            <label class="form-label" for="passkey-name">{{.T "凭证名称（可选）" "Credential name (optional)"}}</label>
+            <input class="form-control" id="passkey-name" maxlength="60" placeholder="{{.T "例如：此电脑 / 手机" "e.g. this laptop / phone"}}" autocomplete="off">
+          </div>
+          <button class="btn btn-primary" type="button" id="passkey-register">{{icon "plus"}} {{.T "创建 Passkey" "Create Passkey"}}</button>
+        </div>
+        <div id="passkey-register-status" class="small mb-2" role="status"></div>
+        {{if .Passkeys}}
+        <div class="table-responsive">
+          <table class="table table-sm table-vcenter mb-0">
+            <thead><tr><th>{{.T "名称" "Name"}}</th><th>{{.T "创建时间" "Created"}}</th><th>{{.T "最近使用" "Last used"}}</th><th></th></tr></thead>
+            <tbody>
+            {{range .Passkeys}}
+              <tr>
+                <td><div class="fw-semibold">{{.Name}}</div><div class="small-mono text-secondary">{{short .ID 20}}</div></td>
+                <td class="small text-secondary">{{.Created.Format "2006-01-02 15:04"}}</td>
+                <td class="small text-secondary">{{if .LastUsed.IsZero}}-{{else}}{{.LastUsed.Format "2006-01-02 15:04"}}{{end}}</td>
+                <td class="text-end">
+                  <form method="post" action="/passkeys/delete" class="d-inline">
+                    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+                    <input type="hidden" name="id" value="{{.ID}}">
+                    <input type="hidden" name="back" value="/settings">
+                    <button class="btn btn-sm btn-outline-danger" type="submit">{{$.T "删除" "Remove"}}</button>
+                  </form>
+                </td>
+              </tr>
+            {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <div class="text-secondary small">{{.T "尚未创建 Passkey。" "No Passkey registered yet."}}</div>
+        {{end}}
+      </div>
+    </div>
+  </div>
+
   <div class="col-12">
     <div class="card">
       <div class="card-header">

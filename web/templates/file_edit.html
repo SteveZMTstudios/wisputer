@@ -1,0 +1,27 @@
+{{define "content"}}{{with .Data}}
+<div class="card">
+  <div class="card-header">
+    <h3 class="card-title">{{icon "edit"}} {{.T "文本编辑器" "Text editor"}} · {{default .Name "-"}}</h3>
+    <div class="card-actions btn-list">
+      {{if .Parent}}<a class="btn btn-sm btn-outline-secondary" href="/files?path={{.Parent}}">{{icon "arrow-left"}} {{.T "返回文件夹" "Back to folder"}}</a>{{end}}
+    </div>
+  </div>
+  <div class="card-body">
+    {{if .Error}}<div class="alert alert-danger" role="alert">{{.Error}}</div>{{end}}
+    {{if .Path}}
+    <div class="small-mono text-secondary mb-2">{{.Path}} · {{humanBytes .Size}}</div>
+    <form method="post" action="/files/save">
+      <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="path" value="{{.Path}}">
+      <textarea class="form-control small-mono file-editor" name="content" id="file-editor" spellcheck="false" wrap="off" rows="24">{{.Content}}</textarea>
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+        <button class="btn btn-primary" type="submit">{{icon "circle-check"}} {{.T "保存" "Save"}}</button>
+        <span class="small text-secondary">{{.T "简单 UTF-8 文本编辑（最大 2 MB）；保存使用同目录临时文件原子替换。" "Simple UTF-8 text editing (max 2 MB); saves atomically via a temporary file in the same folder."}}</span>
+      </div>
+    </form>
+    {{else if not .Error}}
+    <div class="text-secondary">{{.T "选择一个普通文本文件进行编辑。" "Choose a regular text file to edit."}}</div>
+    {{end}}
+  </div>
+</div>
+{{end}}{{end}}

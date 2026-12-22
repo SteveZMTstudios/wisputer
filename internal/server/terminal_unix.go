@@ -86,6 +86,8 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	s.termActive.Add(1)
+	defer s.termActive.Add(-1)
 	defer ws.Close(websocket.StatusNormalClosure, "bye")
 	ws.SetReadLimit(64 * 1024)
 
@@ -236,6 +238,17 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
+	// When the shell exits (for example ^D at an empty prompt), notify the
+	// browser and close the WebSocket so the PTY reader is released and the
+	// client can close the terminal tab on its own.
+	go func() {
+		select {
+		case <-ptyDone:
+			_ = s.sendWSJSON(context.Background(), ws, wsServerMsg{Type: "exit", Code: 0})
+			_ = ws.Close(websocket.StatusNormalClosure, "shell exited")
+		case <-watchCtx.Done():
+		}
+	}()
 
 	// WebSocket -> PTY
 	for {
@@ -267,20 +280,10 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = ws.Close(websocket.StatusNormalClosure, "bye")
-	// Wait briefly for the output pump to flush the exit notice.
 	select {
 	case <-ptyDone:
 	case <-time.After(300 * time.Millisecond):
 	}
-	code := 0
-	if cmd.ProcessState != nil {
-		code = cmd.ProcessState.ExitCode()
-		select {
-		case <-ptyDone:
-		default:
-		}
-	}
-	_ = s.sendWSJSON(context.Background(), ws, wsServerMsg{Type: "exit", Code: code})
 }
 
 func passwdShell(name string) string {

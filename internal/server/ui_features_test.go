@@ -177,23 +177,25 @@ func TestDashboardPollsAndKernelLogs(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"source":"dmesg"`) {
 		t.Errorf("api dmesg logs = %d body=%s", rec.Code, rec.Body.String())
 	}
-	// Packages page keeps operations in a live modal/polled update area, not
-	// a separate background job page.
+	// Packages page is a generic paginated/filterable package manager; it does
+	// not expose the Gh0st OS system-update channel or background job pages.
 	rec = env.do("GET", "/packages", nil, func(r *http.Request) {
 		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
 	}, cookies...)
 	page := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(page, `id="updates-live"`) || !strings.Contains(page, "/packages/status/fragment") {
-		t.Errorf("packages page missing live update area: %d", rec.Code)
+	for _, want := range []string{"All packages", "Filter", "per page", `action="/packages"`} {
+		if rec.Code != http.StatusOK || !strings.Contains(page, want) {
+			t.Errorf("packages page missing %q: %d", want, rec.Code)
+		}
 	}
-	if strings.Contains(page, "Recent jobs") || strings.Contains(page, `/jobs/`) {
-		t.Errorf("packages page still links to background jobs")
+	if strings.Contains(page, "Gh0st system updates") || strings.Contains(page, "Recent jobs") || strings.Contains(page, `/jobs/`) {
+		t.Errorf("packages page still shows Gh0st update or background jobs UI")
 	}
-	rec = env.do("GET", "/packages/status/fragment", nil, func(r *http.Request) {
+	rec = env.do("GET", "/packages?q=zerodesk&filter=removable", nil, func(r *http.Request) {
 		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
 	}, cookies...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `card-body`) {
-		t.Errorf("packages status fragment = %d", rec.Code)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "zerodesk") || !strings.Contains(rec.Body.String(), "page 1 of 1") {
+		t.Errorf("packages filtering failed: %d", rec.Code)
 	}
 	// After a daemon restart an old job id returns a terminal history modal
 	// (200, no polling) instead of leaving an HTMX request stuck on 404.

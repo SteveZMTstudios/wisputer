@@ -8,7 +8,16 @@
 <div class="row row-cards">
   <div class="col-12 col-lg-6">
     <div class="card">
-      <div class="card-header"><h3 class="card-title">{{icon "device-desktop"}} {{.T "系统" "System"}}</h3></div>
+      <div class="card-header">
+        <h3 class="card-title">{{icon "device-desktop"}} {{.T "系统" "System"}}</h3>
+        <div class="card-actions">
+          <form method="post" action="/find/sound" class="m-0">
+            <input type="hidden" name="_csrf" value="{{.CSRF}}">
+            <input type="hidden" name="back" value="/">
+            <button class="btn btn-sm btn-outline-warning" type="submit" title="{{.T "最大音量播放 8 秒查找提示音" "Play the locating alarm at maximum volume for 8 seconds"}}">{{icon "bell"}} {{.T "查找设备" "Find device"}}</button>
+          </form>
+        </div>
+      </div>
       <div class="card-body">
         <div class="datagrid">
           <div class="datagrid-item"><div class="datagrid-title">{{.T "主机名" "Hostname"}}</div><div class="datagrid-content">{{.O.System.Hostname}}</div></div>

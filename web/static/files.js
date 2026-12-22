@@ -89,6 +89,7 @@
       if (isDir) addItem(parent, label("open"), function () { openFolder(path); });
       else if (!isLink) addItem(parent, label("download"), function () { downloadFile(path); });
       if (!isLink) {
+        if (!isDir) addItem(parent, label("edit"), function () { window.location.href = "/files/edit?path=" + encodeURIComponent(path); });
         addItem(parent, label("copy"), function () { setClipboard({ mode: "copy", path: path, name: name }); toast(label("copied") + ": " + name); });
         addItem(parent, label("cut"), function () { setClipboard({ mode: "cut", path: path, name: name }); toast(label("cutdone") + ": " + name); });
         addItem(parent, label("rename"), function () { showRename(path, name); });

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"wisputer/internal/i18n"
 )
@@ -476,5 +478,117 @@ func (s *Server) handleFilesMove(w http.ResponseWriter, r *http.Request) {
 		s.redirectFlash(w, r, s.filesRedirect(filepath.Dir(src)), "danger", tr.T("移动失败：", "Move failed: ")+err.Error())
 		return
 	}
-	s.redirectFlash(w, r, s.filesRedirect(dir)+"&moved=1", "success", tr.Tf("已移动为 %s", "Moved as %s", filepath.Base(target)))
+	s.redirectFlash(w, r, s.filesRedirect(dir), "success", tr.Tf("已移动为 %s", "Moved as %s", filepath.Base(target)))
+}
+
+type fileEditData struct {
+	i18n.Translator
+	Path    string
+	Name    string
+	Parent  string
+	Content string
+	Error   string
+	Size    int64
+}
+
+const maxEditBytes = 2 << 20
+
+func (s *Server) readEditableFile(r *http.Request) (string, string, []byte, os.FileInfo, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("path"))
+	if raw == "" {
+		raw = formField(r, "path")
+	}
+	path, err := s.resolveFileEntry(raw)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return "", "", nil, nil, errors.New("only regular non-symlink files can be edited")
+	}
+	if fi.Size() > maxEditBytes {
+		return "", "", nil, nil, errors.New("file is too large for the text editor (max 2 MB)")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", nil, nil, err
+	}
+	if bytes.ContainsAny(data, "\x00") || !utf8.Valid(data) {
+		return "", "", nil, nil, errors.New("file is not valid UTF-8 text")
+	}
+	return path, filepath.Base(path), data, fi, nil
+}
+
+func (s *Server) handleFileEdit(w http.ResponseWriter, r *http.Request) {
+	tr := s.langForReq(r)
+	path, name, data, _, err := s.readEditableFile(r)
+	d := fileEditData{Translator: tr, Path: path, Name: name, Content: string(data)}
+	if path != "" {
+		d.Parent = filepath.Dir(path)
+		d.Size = int64(len(data))
+	}
+	if err != nil {
+		d.Error = err.Error()
+	}
+	status := http.StatusOK
+	if err != nil && path == "" {
+		status = http.StatusBadRequest
+	}
+	s.renderPage(w, r, status, "file_edit.html", tr.T("编辑文件", "Edit file"), "files", d)
+}
+
+func (s *Server) handleFileSave(w http.ResponseWriter, r *http.Request) {
+	tr := s.langForReq(r)
+	raw := formField(r, "path")
+	path, err := s.resolveFileEntry(raw)
+	if err != nil {
+		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("无法编辑该文件", "Cannot edit that file"))
+		return
+	}
+	fi, err := os.Lstat(path)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("只能保存已存在的普通文本文件", "Only existing regular files can be saved"))
+		return
+	}
+	content := formField(r, "content")
+	if len(content) > maxEditBytes {
+		s.redirectFlash(w, r, "/files/edit?path="+url.QueryEscape(path), "danger", tr.T("内容超过 2 MB 上限", "Content exceeds the 2 MB limit"))
+		return
+	}
+	if strings.ContainsRune(content, 0) || !utf8.ValidString(content) {
+		s.redirectFlash(w, r, "/files/edit?path="+url.QueryEscape(path), "danger", tr.T("内容不是有效的 UTF-8 文本", "Content is not valid UTF-8 text"))
+		return
+	}
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".wisputer-edit-*")
+	if err != nil {
+		s.redirectFlash(w, r, "/files/edit?path="+url.QueryEscape(path), "danger", tr.T("无法写入文件", "Could not write the file"))
+		return
+	}
+	tmpName := tmp.Name()
+	ok := false
+	defer func() {
+		if !ok {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.WriteString(content); err != nil {
+		_ = tmp.Close()
+		s.redirectFlash(w, r, "/files/edit?path="+url.QueryEscape(path), "danger", tr.T("保存失败", "Save failed"))
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		s.redirectFlash(w, r, "/files/edit?path="+url.QueryEscape(path), "danger", tr.T("保存失败", "Save failed"))
+		return
+	}
+	_ = os.Chmod(tmpName, fi.Mode().Perm())
+	if err := os.Rename(tmpName, path); err != nil {
+		s.redirectFlash(w, r, "/files/edit?path="+url.QueryEscape(path), "danger", tr.T("保存失败", "Save failed"))
+		return
+	}
+	ok = true
+	s.redirectFlash(w, r, "/files/edit?path="+url.QueryEscape(path), "success", tr.Tf("已保存 %s", "Saved %s", filepath.Base(path)))
 }

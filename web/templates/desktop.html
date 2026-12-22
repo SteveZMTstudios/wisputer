@@ -18,11 +18,6 @@
       <button type="button" class="zd-menu-button zd-emphasis" data-menu="main">wisputer</button>
       <button type="button" class="zd-menu-button" data-action="launchpad">{{.T "应用" "Apps"}}</button>
       <a class="zd-menu-button" href="/settings" data-app="settings">{{.T "设置" "Settings"}}</a>
-      <form method="post" action="/find/sound" class="m-0">
-        <input type="hidden" name="_csrf" value="{{.CSRF}}">
-        <input type="hidden" name="back" value="/desktop">
-        <button type="submit" class="zd-menu-button" title="{{.T "让设备发声 8 秒以查找设备" "Play a locating tone for 8 seconds"}}">{{icon "bell"}} {{.T "查找" "Find"}}</button>
-      </form>
       <div class="zd-menu-pop" id="zd-menu-main" role="menu">
         <a href="/settings" role="menuitem" data-app="settings">{{.T "系统设置…" "System Settings…"}}</a>
         <a href="/settings#pairing" role="menuitem" data-app="settings">{{.T "浏览器配对…" "Browser pairing…"}}</a>

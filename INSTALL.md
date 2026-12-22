@@ -14,23 +14,23 @@ wisputer 提供 Cardputer Zero 的 Web 管理面板、浏览器桌面、虚拟�
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.6.1
+.\scripts\build.ps1 -Version 0.7.0
 ```
 
 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.6.1
+bash scripts/build.sh 0.7.0
 ```
 
-产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.6.1_arm64.deb`。
+产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.7.0_arm64.deb`。
 
 ## 3 安装
 
 ```sh
-scp dist/wisputer_0.6.1_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.7.0_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.6.1_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.7.0_arm64.deb
 systemctl status wisputer
 ```
 
@@ -136,7 +136,7 @@ HTTP 8080 或自有证书：关闭 `tls.enabled`（或设置 `tls.tailscale=fals
 同一个 `.deb` 可以安装在普通 Ubuntu/Debian 服务器（不要求 Gh0st OS 或 Cardputer 硬件）：
 
 ```sh
-sudo dpkg -i wisputer_0.6.1_arm64.deb   # 架构与主机一致时
+sudo dpkg -i wisputer_0.7.0_arm64.deb   # 架构与主机一致时
 ```
 
 - `postinst` 选择 UID 1000 账户（不存在时选择第一个普通登录用户），为该用户创建 `~/.config/wisputer/config.json` 和 `~/.local/state/wisputer`。
@@ -144,3 +144,14 @@ sudo dpkg -i wisputer_0.6.1_arm64.deb   # 架构与主机一致时
 - 登录使用一次性配对码：在该服务器上运行 `wisputer pair` 生成配对码，在浏览器登录页输入；不需要账户密码。默认长期会话 60 天，可勾选 3 小时临时会话。
 - 特权操作（进程信号、服务、`.deb` 安装/移除）通过该账户的 `sudo` 执行；请确保该用户在 `sudo` 组。Gh0st 专用功能（M5 Store、应用隔离、Gh0st 更新引擎）在普通 Ubuntu 上不可用，其它仪表盘、进程、服务、日志、终端、文件、软件包、桌面和虚拟桌面功能均可用。
 - 虚拟桌面需要安装 `sway wayvnc foot`（Debian/Ubuntu 软件源提供）；不安装不影响其余功能。
+
+
+## 0.7.0 新增
+
+- **Passkey（FIDO2/WebAuthn，非 U2F）**：登录后在“设置与关于”按当前 HTTPS 域名创建/删除 Passkey；登录页可用 Passkey 登录。RP ID 与 origin 根据请求域名动态生成，不使用账户密码或设备密码。
+- **界面框架**：侧边栏可展开/收起并记住状态；底部右侧悬浮通知中心汇总运行中的软件包任务、终端、虚拟桌面、摄像头推流、查找提示音和录制等操作。
+- **仪表盘**：卡片间距收紧；“查找设备”只在仪表盘提供，使用内嵌 `findme_alarm_4.aiff` 以 150% 输出音量播放 8 秒并恢复原音量/静音状态（`/api/find/stop` 可停止）。
+- **软件包**：移除 Gh0st 系统更新卡片，改为通用软件包管理：列出全部已安装包，支持名称/描述/版本筛选、全部/可移除/受保护过滤，每页 100 条分页。
+- **摄像头**：画面旋转 180°；右上角时间叠加可开关并写入浏览器本地 WebM 录制；提供 `/api/webcam/stream` 与 `/api/webcam/snapshot` 别名。
+- **文件、日志、进程、终端**：文件菜单新增简易 UTF-8 文本编辑器（最多 2 MB、原子保存）；日志只在滚动到底部时自动刷新并固定显示最新行；进程页轮询只刷新表格区域，不重建排序菜单；终端 `^D` 退出后服务端发送退出消息并关闭会话/标签页，布局已修正。
+- **虚拟桌面**：补充 `vdesk-host` 画布容器尺寸（`72vh`），noVNC 客户端仍连接现有 HDMI/Wayland 桌面。

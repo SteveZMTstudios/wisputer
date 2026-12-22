@@ -8,6 +8,7 @@
   <title>{{.T "浏览器配对" "Browser pairing"}} · wisputer</title>
   <link rel="stylesheet" href="/static/vendor/tabler/tabler.min.css">
   <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/passkeys.js" defer></script>
 </head>
 <body class="d-flex flex-column login-page">
 <div class="page page-center">
@@ -20,7 +21,7 @@
       <span class="d-inline-flex align-items-center gap-2 fs-1 fw-semibold text-body">
         {{icon "device-desktop"}} wisputer
       </span>
-      <div class="text-secondary mt-1">{{.Hostname}} · {{.T "Cardputer Zero / Linux 管理面板" "Cardputer Zero / Linux admin panel"}}</div>
+      <div class="text-secondary mt-1">{{.Hostname}} · {{.T "Linux 管理面板" "Linux admin panel"}}</div>
     </div>
     <div class="card card-md">
       <div class="card-body">
@@ -54,6 +55,10 @@
           <button type="submit" class="btn btn-outline-warning w-100">{{icon "bell"}} {{.T "向设备发送配对请求" "Send pairing request to device"}}</button>
           <div class="form-hint mt-2">{{.T "Gh0st OS 会在设备上显示通知。设备端可点通知打开 Wisputer 并生成配对码。" "On Gh0st OS this posts a notification on the device; open Wisputer from the notice to generate a code."}}</div>
         </form>
+        <hr class="my-3">
+        <button type="button" class="btn btn-outline-primary w-100" id="passkey-login">{{icon "key"}} {{.T "使用 Passkey 登录" "Sign in with Passkey"}}</button>
+        <div id="passkey-login-status" class="small mt-2" role="status"></div>
+        <div class="form-hint mt-2">{{.T "Passkey 使用 FIDO2/WebAuthn，需要 HTTPS 域名；在设备设置页登录后可创建凭证。" "Passkeys use FIDO2/WebAuthn and require an HTTPS domain; create one in Settings after signing in."}}</div>
       </div>
     </div>
     <div class="text-center text-secondary mt-3 small">

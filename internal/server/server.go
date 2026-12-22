@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"wisputer/internal/auth"
@@ -30,31 +31,34 @@ const cookieName = "wisputer_session"
 
 // Server owns all HTTP handlers and the shared services behind them.
 type Server struct {
-	cfgMu    sync.RWMutex
-	cfg      *config.Config
-	cfgPath  string
-	prefsMu  sync.RWMutex
-	prefLang string
-	P        gh0st.Paths
-	Runner   runner.Runner
-	Helper   gh0st.Helper
-	Sudoer   gh0st.Sudoer
-	Sys      *system.Collector
-	Sessions *auth.Store
-	LoginLim *auth.Limiter
-	PairLim  *auth.WindowLimiter
-	PrivLim  *auth.Limiter
-	Pairs    *auth.Pairing
-	Jobs     *JobManager
-	Uploads  *UploadStore
-	Pages    map[string]*template.Template
-	Icons    map[string]template.HTML
-	Version  string
-	web      *webRuntime
-	vdesk    *vdeskManager
-	cam      webcamManager
-	findMu   sync.Mutex
-	find     *findSoundState
+	cfgMu      sync.RWMutex
+	cfg        *config.Config
+	cfgPath    string
+	prefsMu    sync.RWMutex
+	prefLang   string
+	P          gh0st.Paths
+	Runner     runner.Runner
+	Helper     gh0st.Helper
+	Sudoer     gh0st.Sudoer
+	Sys        *system.Collector
+	Sessions   *auth.Store
+	LoginLim   *auth.Limiter
+	PairLim    *auth.WindowLimiter
+	PrivLim    *auth.Limiter
+	Pairs      *auth.Pairing
+	Passkeys   *auth.PasskeyStore
+	webauthn   *webauthnManager
+	Jobs       *JobManager
+	Uploads    *UploadStore
+	Pages      map[string]*template.Template
+	Icons      map[string]template.HTML
+	Version    string
+	web        *webRuntime
+	vdesk      *vdeskManager
+	cam        webcamManager
+	findMu     sync.Mutex
+	find       *findSoundState
+	termActive atomic.Int32
 
 	allowed []*net.IPNet
 	now     func() time.Time
@@ -116,6 +120,8 @@ func New(o Options) (*Server, error) {
 		PairLim:  auth.NewWindowLimiter(2, 10*time.Minute),
 		PrivLim:  auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
 		Pairs:    auth.NewPairing(),
+		Passkeys: auth.NewPasskeyStore(filepath.Join(o.Paths.StateDir, "passkeys.json")),
+		webauthn: newWebauthnManager(),
 		Version:  o.Version, allowed: allowed, now: nowf, log: logger,
 		termSem: make(chan struct{}, cfg.Limits.MaxTerminalSessions),
 	}
@@ -177,6 +183,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLoginPost)
 	mux.HandleFunc("POST /login/pair-request", s.handlePairRequest)
+	mux.HandleFunc("POST /passkeys/login/options", s.handlePasskeyLoginOptions)
+	mux.HandleFunc("POST /passkeys/login/verify", s.handlePasskeyLoginVerify)
+	mux.HandleFunc("POST /passkeys/register/options", s.requireAuth(s.requireCSRF(s.handlePasskeyRegisterOptions)))
+	mux.HandleFunc("POST /passkeys/register/verify", s.requireAuth(s.requireCSRF(s.handlePasskeyRegisterVerify)))
+	mux.HandleFunc("POST /passkeys/delete", s.requireAuth(s.requireCSRF(s.handlePasskeyDelete)))
 	mux.HandleFunc("POST /logout", s.requireAuth(s.requireCSRF(s.handleLogout)))
 
 	mux.HandleFunc("GET /{$}", s.requireAuth(s.handleDashboard))
@@ -195,7 +206,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /store/status/fragment", s.requireAuth(s.handleStoreStatusFragment))
 
 	mux.HandleFunc("GET /packages", s.requireAuth(s.handlePackages))
-	mux.HandleFunc("GET /packages/status/fragment", s.requireAuth(s.handlePackagesStatusFragment))
 	mux.HandleFunc("POST /packages/upload", s.requireAuth(s.requireCSRF(s.handleUpload)))
 	mux.HandleFunc("POST /packages/install", s.requireAuth(s.requireCSRF(s.handleInstallUpload)))
 	mux.HandleFunc("POST /packages/remove", s.requireAuth(s.requireCSRF(s.handleRemovePackage)))
@@ -221,6 +231,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /webcam", s.requireAuth(s.handleWebcamPage))
 	mux.HandleFunc("GET /webcam/stream", s.requireAuth(s.handleWebcamStream))
 	mux.HandleFunc("GET /webcam/snapshot", s.requireAuth(s.handleWebcamSnapshot))
+	mux.HandleFunc("GET /api/webcam/stream", s.requireAuth(s.handleWebcamStream))
+	mux.HandleFunc("GET /api/webcam/snapshot", s.requireAuth(s.handleWebcamSnapshot))
 	mux.HandleFunc("GET /files", s.requireAuth(s.handleFiles))
 	mux.HandleFunc("GET /files/download", s.requireAuth(s.handleFileDownload))
 	mux.HandleFunc("POST /files/mkdir", s.requireAuth(s.requireCSRF(s.handleFilesMkdir)))
@@ -229,6 +241,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /files/delete", s.requireAuth(s.requireCSRF(s.handleFilesDelete)))
 	mux.HandleFunc("POST /files/copy", s.requireAuth(s.requireCSRF(s.handleFilesCopy)))
 	mux.HandleFunc("POST /files/move", s.requireAuth(s.requireCSRF(s.handleFilesMove)))
+	mux.HandleFunc("GET /files/edit", s.requireAuth(s.handleFileEdit))
+	mux.HandleFunc("POST /files/save", s.requireAuth(s.requireCSRF(s.handleFileSave)))
 	mux.HandleFunc("POST /find/sound", s.requireAuth(s.requireCSRF(s.handleFindSound)))
 	mux.HandleFunc("POST /find/stop", s.requireAuth(s.requireCSRF(s.handleFindStop)))
 	mux.HandleFunc("GET /packages/jobs/{id}/modal", s.requireAuth(s.handlePackageJobModal))

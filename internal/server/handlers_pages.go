@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"wisputer/internal/auth"
 	"wisputer/internal/config"
 	"wisputer/internal/gh0st"
 	"wisputer/internal/i18n"
@@ -23,6 +24,7 @@ type dashboardData struct {
 	UpdateText string
 	UpdateTone string
 	Progress   *gh0st.Progress
+	CSRF       string
 }
 
 func (s *Server) buildDashboard(ctx http.Request) dashboardData {
@@ -32,6 +34,9 @@ func (s *Server) buildDashboard(ctx http.Request) dashboardData {
 		O:          s.Sys.Collect(ctx.Context()),
 		Update:     gh0st.LoadUpdateState(s.P),
 		Progress:   gh0st.UpdateProgress(s.P),
+	}
+	if sess := sessionFrom(&ctx); sess != nil {
+		d.CSRF = sess.CSRF
 	}
 	d.UpdateText = gh0st.UpdateOutcomeText(d.Update.Outcome, d.Update.Why)
 	switch d.Update.Outcome {
@@ -299,14 +304,14 @@ type uploadView struct {
 
 type packagesData struct {
 	i18n.Translator
-	Gh0stOS        bool
-	Update         gh0st.UpdateState
-	UpdateText     string
-	UpdateTone     string
-	Progress       *gh0st.Progress
 	Pkgs           []pkgRow
 	TotalInstalled int
+	Filtered       int
 	Query          string
+	Filter         string
+	Page           int
+	Pages          int
+	PerPage        int
 	CSRF           string
 	MaxUploadMB    int
 	DeviceUser     string
@@ -317,66 +322,63 @@ type packagesData struct {
 func (s *Server) handlePackages(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
 	d := s.buildPackagesData(r, tr, nil)
-	s.renderPage(w, r, http.StatusOK, "packages.html", tr.T("软件包与更新", "Packages & Updates"), "packages", d)
-}
-
-func fillUpdateMeta(d *packagesData) {
-	d.UpdateText = gh0st.UpdateOutcomeText(d.Update.Outcome, d.Update.Why)
-	switch d.Update.Outcome {
-	case "ok":
-		d.UpdateTone = "green"
-	case "", "none":
-		d.UpdateTone = "secondary"
-	case "offline", "clock", "space", "battery", "battery-kernel", "locked":
-		d.UpdateTone = "orange"
-	default:
-		d.UpdateTone = "red"
-	}
+	s.renderPage(w, r, http.StatusOK, "packages.html", tr.T("软件包", "Packages"), "packages", d)
 }
 
 func (s *Server) buildPackagesData(r *http.Request, tr i18n.Translator, up *uploadView) packagesData {
 	cfg := s.Config()
+	q := r.URL.Query()
+	filter := strings.ToLower(strings.TrimSpace(q.Get("filter")))
+	if filter != "removable" && filter != "protected" {
+		filter = "all"
+	}
+	page := parseIntDefault(q.Get("page"), 1, 1, 1_000_000)
 	d := packagesData{
-		Translator: tr, Gh0stOS: s.P.IsGh0stOS(), Update: gh0st.LoadUpdateState(s.P), Progress: gh0st.UpdateProgress(s.P),
-		Query: strings.TrimSpace(r.URL.Query().Get("q")), MaxUploadMB: cfg.Limits.MaxUploadMB,
+		Translator: tr, Query: strings.TrimSpace(q.Get("q")), Filter: filter,
+		Page: page, PerPage: 100, MaxUploadMB: cfg.Limits.MaxUploadMB,
 		DeviceUser: cfg.Auth.DeviceUser, Upload: up, ActiveJob: s.Jobs.Running(),
 	}
 	if sess := sessionFrom(r); sess != nil {
 		d.CSRF = sess.CSRF
 	}
-	fillUpdateMeta(&d)
 	rows, err := s.listPackages()
 	if err != nil {
 		d.Pkgs = nil
-	} else {
-		d.TotalInstalled = len(rows)
-		q := strings.ToLower(d.Query)
-		for _, p := range rows {
-			if q != "" && !strings.Contains(strings.ToLower(p.Name+" "+p.Version+" "+p.Summary), q) {
-				continue
-			}
-			d.Pkgs = append(d.Pkgs, p)
-			if len(d.Pkgs) >= 500 && q == "" {
-				break
-			}
+		return d
+	}
+	d.TotalInstalled = len(rows)
+	needle := strings.ToLower(d.Query)
+	filtered := make([]pkgRow, 0, len(rows))
+	for _, p := range rows {
+		if d.Filter == "removable" && !p.Removable {
+			continue
 		}
+		if d.Filter == "protected" && !p.Protected {
+			continue
+		}
+		if needle != "" && !strings.Contains(strings.ToLower(p.Name+" "+p.Version+" "+p.Summary), needle) {
+			continue
+		}
+		filtered = append(filtered, p)
 	}
+	d.Filtered = len(filtered)
+	d.Pages = (len(filtered) + d.PerPage - 1) / d.PerPage
+	if d.Pages < 1 {
+		d.Pages = 1
+	}
+	if d.Page > d.Pages {
+		d.Page = d.Pages
+	}
+	start := (d.Page - 1) * d.PerPage
+	end := start + d.PerPage
+	if start > len(filtered) {
+		start = len(filtered)
+	}
+	if end > len(filtered) {
+		end = len(filtered)
+	}
+	d.Pkgs = filtered[start:end]
 	return d
-}
-
-func (s *Server) handlePackagesStatusFragment(w http.ResponseWriter, r *http.Request) {
-	tr := s.langForReq(r)
-	// Only the update engine state is polled here (every 2 s); avoid invoking
-	// dpkg-query for the installed package list on every refresh.
-	d := packagesData{
-		Translator: tr, Gh0stOS: s.P.IsGh0stOS(),
-		Update: gh0st.LoadUpdateState(s.P), Progress: gh0st.UpdateProgress(s.P),
-	}
-	if sess := sessionFrom(r); sess != nil {
-		d.CSRF = sess.CSRF
-	}
-	fillUpdateMeta(&d)
-	s.renderPartial(w, "packages.html", "packages_updates", d)
 }
 
 type packageJobView struct {
@@ -530,6 +532,7 @@ type settingsData struct {
 		RootMode       bool
 	}
 	Sessions   []sessionView
+	Passkeys   []auth.PasskeyCredential
 	CurrentID  string
 	StateDir   string
 	ConfigFile string
@@ -554,7 +557,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
 	d := settingsData{Translator: tr, CurrentID: sess.ID,
 		StateDir: s.P.StateDir, ConfigFile: s.cfgPath, ConfigPath: s.P.ConfigFile,
-		Web: s.WebStatus()}
+		Passkeys: s.Passkeys.List(), Web: s.WebStatus()}
 	certFP := ""
 	if cfg.TLS.Enabled {
 		if fp, err := certFingerprint(cfg.TLS.Cert); err == nil {
