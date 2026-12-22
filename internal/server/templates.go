@@ -40,13 +40,16 @@ type Page struct {
 	IsLogin  bool
 }
 
-// langFor picks the language from the wisputer_lang cookie, falling back to
-// Accept-Language.
+// langFor picks the language from the wisputer_lang cookie, then the
+// daemon-persisted UI preference, then Accept-Language.
 func (s *Server) langFor(r *http.Request) i18n.Lang {
 	if c, err := r.Cookie("wisputer_lang"); err == nil {
 		if l := i18n.Normalize(c.Value); l != "" {
 			return l
 		}
+	}
+	if l := s.preferredLang(); l != "" {
+		return l
 	}
 	return i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
 }
@@ -74,14 +77,32 @@ func (s *Server) handleLang(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if err := s.setPreferredLang(l); err != nil {
+		s.log.Warn("save language preference", "err", err)
+	}
 	http.SetCookie(w, &http.Cookie{Name: "wisputer_lang", Value: string(l), Path: "/", MaxAge: 365 * 24 * 3600, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther)
 }
 
 func (s *Server) loadTemplates() error {
 	funcs := template.FuncMap{
-		"icon":        iconFunc,
-		"humanBytes":  humanBytes,
+		"icon":       iconFunc,
+		"humanBytes": humanBytes,
+		"mulKB": func(v any) uint64 {
+			switch x := v.(type) {
+			case uint64:
+				return x * 1024
+			case int64:
+				if x > 0 {
+					return uint64(x) * 1024
+				}
+			case int:
+				if x > 0 {
+					return uint64(x) * 1024
+				}
+			}
+			return 0
+		},
 		"humanUptime": humanUptime,
 		"fmtTime":     func(sec int64) string { return unixTime(sec).Format("2006-01-02 15:04:05") },
 		"since":       func(sec int64) string { return humanAgo(time.Since(unixTime(sec))) },

@@ -137,6 +137,14 @@ type apiWebStatus struct {
 	Error   string `json:"error,omitempty"`
 }
 
+type apiCertStatus struct {
+	Fingerprint string   `json:"fingerprint"`
+	NotAfter    int64    `json:"not_after"`
+	DNSNames    []string `json:"dns_names"`
+	Subject     string   `json:"subject"`
+	Error       string   `json:"error"`
+}
+
 type apiSystem struct {
 	Hostname     string            `json:"hostname"`
 	Version      string            `json:"version"`
@@ -144,6 +152,11 @@ type apiSystem struct {
 	Gh0stOS      bool              `json:"gh0st_os"`
 	DeviceUser   string            `json:"device_user"`
 	Web          apiWebStatus      `json:"web"`
+	AdminEnabled bool              `json:"admin_enabled"`
+	AdminSource  string            `json:"admin_source"`
+	Sessions     int               `json:"sessions"`
+	TLSTailscale bool              `json:"tls_tailscale"`
+	TLSCert      *apiCertStatus    `json:"tls_cert"`
 	Overview     system.Overview   `json:"overview"`
 	Update       gh0st.UpdateState `json:"update"`
 	UpdateText   string            `json:"update_text"`
@@ -151,7 +164,6 @@ type apiSystem struct {
 	Progress     *gh0st.Progress   `json:"progress"`
 	CtlAvailable bool              `json:"ctl_available"`
 	CtlPath      string            `json:"ctl_path"`
-	AdminEnabled bool              `json:"admin_enabled"`
 	Listen       string            `json:"listen"`
 	TLS          bool              `json:"tls"`
 	Lang         string            `json:"lang"`
@@ -192,6 +204,15 @@ type apiJob struct {
 	Lines    []string   `json:"lines"`
 	Started  time.Time  `json:"started"`
 	Ended    *time.Time `json:"ended"`
+}
+
+type apiSession struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	IP        string    `json:"ip"`
+	UserAgent string    `json:"user_agent"`
+	Created   time.Time `json:"created"`
+	LastSeen  time.Time `json:"last_seen"`
 }
 
 type apiPackages struct {

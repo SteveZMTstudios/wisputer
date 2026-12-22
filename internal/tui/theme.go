@@ -118,6 +118,37 @@ func clip(s string, width int) string {
 	return b.String()
 }
 
+// sliceWidth returns the part of s starting at display-cell column start
+// and at most width cells wide. Wide runes are never split.
+func sliceWidth(s string, start, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if start < 0 {
+		start = 0
+	}
+	var b strings.Builder
+	col, used := 0, 0
+	for _, r := range s {
+		w := runewidth.RuneWidth(r)
+		if col+w <= start {
+			col += w
+			continue
+		}
+		if col < start {
+			col += w
+			continue
+		}
+		if used+w > width {
+			break
+		}
+		b.WriteRune(r)
+		used += w
+		col += w
+	}
+	return b.String()
+}
+
 // pad pads (or clips) s to exactly width cells.
 func pad(s string, width int, right bool) string {
 	s = clip(s, width)

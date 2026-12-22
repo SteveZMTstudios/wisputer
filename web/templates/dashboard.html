@@ -94,7 +94,10 @@
   </div>
   <div class="col-12 col-lg-6">
     <div class="card">
-      <div class="card-header"><h3 class="card-title">{{icon "server"}} {{.T "服务状态" "Services"}}</h3></div>
+      <div class="card-header">
+        <h3 class="card-title">{{icon "server"}} {{.T "服务状态" "Services"}}</h3>
+        <div class="card-actions"><a href="/services" class="btn btn-sm btn-outline-primary">{{.T "管理服务" "Manage services"}}</a></div>
+      </div>
       <div class="table-responsive">
         <table class="table table-sm table-vcenter card-table">
           <thead><tr><th>{{.T "单元" "Unit"}}</th><th>{{.T "状态" "State"}}</th><th class="text-end">{{.T "内存" "Memory"}}</th></tr></thead>

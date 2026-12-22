@@ -187,6 +187,18 @@ func newTestEnv(t *testing.T) *testEnv {
 			}
 			return runner.Result{ExitCode: 0}
 		case base == "systemctl":
+			if strings.Contains(joined, "list-units") {
+				if strings.Contains(joined, "--user") {
+					return runner.Result{Stdout: []byte("gh0st.service loaded active running Gh0st OS shell\n")}
+				}
+				return runner.Result{Stdout: []byte("bad.service loaded failed failed Broken unit\nssh.service loaded active running OpenSSH server\n")}
+			}
+			if strings.Contains(joined, "list-unit-files") {
+				if strings.Contains(joined, "--user") {
+					return runner.Result{Stdout: []byte("gh0st.service enabled enabled\n")}
+				}
+				return runner.Result{Stdout: []byte("bad.service static enabled\nssh.service enabled enabled\ntailscaled.service disabled enabled\n")}
+			}
 			if strings.Contains(joined, "MainPID") {
 				return runner.Result{Stdout: []byte("999999\n")}
 			}

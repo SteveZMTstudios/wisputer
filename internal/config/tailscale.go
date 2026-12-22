@@ -2,8 +2,10 @@ package config
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -231,4 +233,27 @@ func readCertLeaf(certPath string) ([]byte, *x509.Certificate, error) {
 		return nil, nil, err
 	}
 	return data, leaf, nil
+}
+
+// CertSummary describes a PEM certificate for status pages.
+type CertSummary struct {
+	Fingerprint string
+	NotAfter    time.Time
+	DNSNames    []string
+	Subject     string
+}
+
+// CertDetails reads certPath and returns its fingerprint, expiry and names.
+func CertDetails(certPath string) (CertSummary, error) {
+	_, leaf, err := readCertLeaf(certPath)
+	if err != nil {
+		return CertSummary{}, err
+	}
+	sum := sha256.Sum256(leaf.Raw)
+	return CertSummary{
+		Fingerprint: hex.EncodeToString(sum[:]),
+		NotAfter:    leaf.NotAfter,
+		DNSNames:    append([]string(nil), leaf.DNSNames...),
+		Subject:     leaf.Subject.CommonName,
+	}, nil
 }

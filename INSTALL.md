@@ -18,25 +18,25 @@
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.1.2
+.\scripts\build.ps1 -Version 0.1.3
 ```
 
-产物为 `bin/wisputer-linux-arm64` 与 `dist/wisputer_0.1.2_arm64.deb`。只构建二进制时加 `-SkipDeb`。WSL 发行版名称不同时使用 `-WslDistro <名称>`。
+产物为 `bin/wisputer-linux-arm64` 与 `dist/wisputer_0.1.3_arm64.deb`。只构建二进制时加 `-SkipDeb`。WSL 发行版名称不同时使用 `-WslDistro <名称>`。
 
 Linux 或 WSL：
 
 ```bash
-bash scripts/build.sh 0.1.2
+bash scripts/build.sh 0.1.3
 ```
 
-构建命令为 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w -X main.version=0.1.2"`。
+构建命令为 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=vendor -trimpath -ldflags="-s -w -X main.version=0.1.3"`。
 
 ## 3 部署
 
 ### 3.1 使用部署脚本
 
 ```powershell
-.\scripts\deploy.ps1 -Version 0.1.2
+.\scripts\deploy.ps1 -Version 0.1.3
 ```
 
 脚本依次完成以下操作：用 `scp` 把 `.deb` 上传到 `/tmp/`。隐藏输入设备密码，经 stdin 传给远端 `sudo -S -p '' dpkg -i`。`dpkg` 的 `postinst` 创建配置、状态目录、证书目录与 systemd drop-in，启用并重启 `wisputer.service`，并在配置启用 Tailscale 时启用 `wisputer-cert-refresh.timer`。脚本随后检查服务状态、`wisputer doctor` 与登录页响应。
@@ -50,9 +50,9 @@ bash scripts/build.sh 0.1.2
 ### 3.2 手动部署
 
 ```bash
-scp dist/wisputer_0.1.2_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.1.3_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.1.2_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.1.3_arm64.deb
 systemctl status wisputer --no-pager
 wisputer doctor --config /etc/wisputer/config.json
 ```
@@ -85,23 +85,31 @@ wisputer doctor --config /etc/wisputer/config.json
 - Web：打开 `https://cardputer.tail02c4c8.ts.net`（或设备的 MagicDNS 名称）。用设备用户密码登录。
 - TUI：在设备应用列表中打开 **Wisputer**，或运行 `ssh cardputer.lan` 后执行 `wisputer tui`。
 - 独立管理员密码：在 Web **设置** 页设置，或运行 `sudo wisputer passwd`。Web 设置要求输入设备密码，只保存 Argon2id 哈希到 `/var/lib/wisputer/admin.json`，并吊销其他会话。设备密码继续用于所有特权操作。
-- 界面语言：Web 按 `Accept-Language` 与 `wisputer_lang` cookie 选择中文或 English，`/lang/zh` 与 `/lang/en` 可切换。TUI 使用 `--lang zh|en`、`WISPUTER_LANG` 或 `LANG`；在根页面与关于页按 `L` 切换。
+- 界面语言：Web 按 `Accept-Language`、`wisputer_lang` cookie 与持久化偏好选择中文或 English，`/lang/zh` 与 `/lang/en` 可切换。TUI 使用 `--lang zh|en`、`WISPUTER_LANG` 或 `LANG` 作为初始语言；在根页面与关于页按 `L` 切换后，选择写入 `/var/lib/wisputer/ui.json`（`0600`，属主为设备用户），下次启动 Web 与 TUI 自动沿用。`--lang` 固定本次 TUI 语言。
 
 ### TUI 按键
 
 | 按键 | 动作 |
 |---|---|
 | `4` | 返回。过滤或输入状态下清空过滤或退出输入；根页面退出程序。 |
-| `5`、`6`、`7` | 执行底部动作条对应动作。在 **关于** 页按 `7` 开启或关闭 Web 面板。 |
+| `5`、`6`、`7` | 执行底部动作条对应动作。在 **关于** 页按 `7` 开启或关闭 Web 面板；在 **进程** 页按 `7` 打开信号菜单；在 **日志** 页按 `7` 右移。 |
 | `8`（≡） | 打开该页面的动作菜单。Store 详情页的菜单包含已安装应用的应用设置。 |
 | `F`/`↑`、`X`/`↓` | 上下移动或滚动列表。`PgUp`/`PgDn` 翻页。 |
 | `Enter`、`→`、`c` | 打开或确认。 |
 | `/` | 过滤列表。 |
 | `?` | 打开帮助。 |
-| `q`、`Esc`、`←`、`z` | 返回。根页面按 `q` 退出。 |
+| `q`、`Esc`、`←`、`z` | 返回。根页面按 `q` 退出。**日志** 页已有横向偏移时 `←` 先向左滚动，到行首后再返回。 |
+| `←`/`→`、`h`/`l` | 在 **日志** 页左右滚动长行；`0` 回到行首，`g` 回到顶部。 |
 | `5`、`7`（确认对话框） | 选择 No 或 Yes。`y` 与 `n` 同样有效。 |
 
 过滤、输入与密码状态会隐藏动作条，数字按键作为字符写入输入内容。密码输入显示为 `*`。
+
+主菜单顺序为仪表盘、进程、系统服务、应用、M5 Store、软件包与更新、日志、关于。
+
+- **进程 / 任务管理器**：`F`/`X` 或方向键移动，`s` 切换排序（CPU、内存、PID、名称、用户、状态），`/` 过滤，`k` 打开信号菜单（结束、强制结束、挂起、中断、暂停、继续），`Enter` 查看详情，`r` 刷新，`5` 刷新。
+- **系统服务**：`F`/`X` 移动，`s` 切换范围（全部、系统、用户），`/` 过滤，`a` 打开服务操作菜单（启动、停止、重启、重载、启用开机、禁用开机），`Enter` 查看详情，`r` 刷新。
+- **日志**：`6` 切换用户与系统日志，`F`/`X` 与 `PgUp`/`PgDn` 上下滚动，`←`/`→` 与 `h`/`l` 左右滚动，`0` 回到行首，`7` 右移，`g` 回到顶部。
+- **关于**：`c` 续期 Tailscale 证书，`a` 设置或更换管理员密码，`d` 清除管理员密码，`m` 管理并吊销浏览器会话，`w` 或 `7` 切换 Web 面板。
 
 ## 5 配置详解
 
@@ -159,7 +167,7 @@ sudo wisputer gen-cert --host cardputer.lan,192.168.1.148 --days 825
 
 ### 6.3 从 HTTP 8080 切换到 HTTPS 443
 
-设备已有 HTTP 配置时，部署 0.1.2 包不会覆盖现有 `/etc/wisputer/config.json`。执行以下步骤切换：
+升级安装不会覆盖现有 `/etc/wisputer/config.json`。设备已有 HTTP 配置时，执行以下步骤切换：
 
 ```sh
 wisputer cert --config /etc/wisputer/config.json --tailscale
@@ -193,6 +201,7 @@ wisputer web on
 Stock 系统（APPLaunch）使用 `/usr/share/APPLaunch/applications`，日志单元为 `APPLaunch.service`。`wisputer` 在该系统上提供：
 
 - 仪表盘、系统与服务状态。
+- 进程 / 任务管理器、systemd 系统与用户服务控制（依赖设备上的 `systemctl`、`sudo` 与可用的 systemd 用户实例）。
 - 应用列表、图标、启动命令与详情。
 - `.deb` 上传预演、安装与移除。
 - 用户日志与 Web 终端。
@@ -210,7 +219,7 @@ Stock 系统（APPLaunch）使用 `/usr/share/APPLaunch/applications`，日志�
 
 ## 8 系统日志
 
-用户日志默认读取所在平台的启动器单元：Gh0st OS 上为 `gh0st.service`，Stock 系统上为 `APPLaunch.service`。
+用户日志默认读取所在平台的启动器单元：Gh0st OS 上为 `gh0st.service`，Stock 系统上为 `APPLaunch.service`。TUI 的 **日志** 页提供横向滚动，长 journal 行可在 53 列面板内查看。
 
 查看系统 journal 需要把设备用户加入 `systemd-journal` 组：
 
@@ -274,6 +283,10 @@ sudo apt-get purge wisputer
 | 跨站登录请求 | 从其他 Origin 或带 `Sec-Fetch-Site: cross-site` 的登录请求返回 403，不设置会话 cookie。 |
 | 特权操作要求密码或失败 | helper 退出码 10 表示需要密码，11 表示密码错误，12 表示锁定并附带等待秒数。确认 `pkexec`、`/usr/libexec/gh0st-helper` 与 polkit 规则存在。 |
 | TUI 启动后退出 | 在 SSH 中运行 `wisputer tui` 查看错误。确认 `wisputer.service` 活跃，且 `/run/user/1000/wisputer/ctl.sock` 存在。 |
+| TUI 日志长行显示不全 | 在日志页按 `←`/`→` 或 `h`/`l` 左右滚动，按 `0` 回到行首，按 `7` 右移。 |
+| 语言选择未沿用 | 确认 `/var/lib/wisputer/ui.json` 可写、权限 `0600`、属主为设备用户。使用 `--lang` 时本次启动固定为该语言。 |
+| 进程信号或系统服务操作要求密码或失败 | 系统范围操作使用设备密码与 `sudo`；确认设备用户在 `sudo` 组且 `sudo`、`systemctl` 可用。用户服务无需密码，但需要可用的 systemd 用户实例。 |
+| 用户服务列表为空 | 确认设备存在已启动的 user manager（`user@<uid>.service`），并且 `systemctl --user list-units` 可在设备用户环境下运行。 |
 | 应用启停按钮不可用 | 需要 `gh0st-shell` 控制 socket 补丁与运行中的 shell。没有该 socket 时界面显示只读运行状态。 |
 | 系统日志不可读 | 把设备用户加入 `systemd-journal` 组，或启用 root 模式。 |
 | 上传 `.deb` 被拒 | 页面显示控制字段解析、apt 预演与保护策略结果。常见原因是文件不是 `.deb`、架构不是 `arm64` 或 `all`、包为 Essential 或 Protected、属于受保护包，或预演包含 `Remv`。 |
@@ -291,5 +304,8 @@ sudo apt-get purge wisputer
 - `.deb` 安装与移除。
 - Gh0st 系统更新安装。
 - 管理员密码设置与清除（需要设备密码或管理员身份）。
+- 进程信号：设备用户自己的进程直接发送；其它用户的进程（以及 root 模式下的全部信号）经设备密码与 `sudo` 发送，结束后清除 sudo 时间戳。PID 1 与 wisputer 守护进程拒绝操作。
+- systemd 系统服务操作（启动、停止、重启、重载、启用/禁用开机启动）：经设备密码与 `sudo` 执行，结束后清除 sudo 时间戳。systemd 用户服务以设备用户身份直接执行。
+- 界面语言偏好：写入 `/var/lib/wisputer/ui.json`（`0600`）。
 
 应用 grants、后台运行、置顶与文件夹修改写入用户配置文件，并在下次启动时生效。对真机执行这些写入操作前，先确认对应应用、包或更新的回滚方式。

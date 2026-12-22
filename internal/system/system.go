@@ -36,15 +36,20 @@ type Collector struct {
 
 	Statfs func(path string) (DiskStat, error)
 
-	mu        sync.Mutex
-	prevCPU   cpuTimes
-	prevCores []cpuTimes
-	prevNet   map[string]netCounters
-	prevNetAt time.Time
-	prevAt    time.Time
-	version   string
-	versionAt time.Time
-	hostname  string
+	mu           sync.Mutex
+	defaultsOnce sync.Once
+	prevCPU      cpuTimes
+	prevCores    []cpuTimes
+	prevNet      map[string]netCounters
+	prevNetAt    time.Time
+	prevAt       time.Time
+	version      string
+	versionAt    time.Time
+	hostname     string
+
+	procMu     sync.Mutex
+	procPrev   map[int]uint64
+	procPrevAt time.Time
 }
 
 // Overview is the dashboard payload.
@@ -167,21 +172,23 @@ var serviceCatalog = []struct {
 }
 
 func (c *Collector) defaults() {
-	if c.Runner == nil {
-		c.Runner = runner.OS{}
-	}
-	if c.Proc == "" {
-		c.Proc = "/proc"
-	}
-	if c.Sys == "" {
-		c.Sys = "/sys"
-	}
-	if c.Etc == "" {
-		c.Etc = "/etc"
-	}
-	if c.Statfs == nil {
-		c.Statfs = statfs
-	}
+	c.defaultsOnce.Do(func() {
+		if c.Runner == nil {
+			c.Runner = runner.OS{}
+		}
+		if c.Proc == "" {
+			c.Proc = "/proc"
+		}
+		if c.Sys == "" {
+			c.Sys = "/sys"
+		}
+		if c.Etc == "" {
+			c.Etc = "/etc"
+		}
+		if c.Statfs == nil {
+			c.Statfs = statfs
+		}
+	})
 }
 
 // Collect gathers one dashboard snapshot. Missing files are skipped rather

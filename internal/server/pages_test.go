@@ -9,7 +9,7 @@ import (
 func TestTemplatesParseAndPagesRender(t *testing.T) {
 	env := newTestEnv(t)
 	cookies, _ := env.login(testPassword)
-	for _, path := range []string{"/", "/apps", "/apps/zero-weather", "/apps/zerodesk", "/store", "/store/acidzero", "/packages", "/logs", "/terminal", "/settings"} {
+	for _, path := range []string{"/", "/processes", "/services", "/apps", "/apps/zero-weather", "/apps/zerodesk", "/store", "/store/acidzero", "/packages", "/logs", "/terminal", "/settings"} {
 		rec := env.do("GET", path, nil, nil, cookies...)
 		if rec.Code != 200 {
 			t.Fatalf("GET %s = %d, body: %s", path, rec.Code, rec.Body.String()[:min(len(rec.Body.String()), 400)])

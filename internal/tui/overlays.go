@@ -14,6 +14,8 @@ type sectionKind int
 
 const (
 	secOverview sectionKind = iota
+	secProcesses
+	secServices
 	secApps
 	secStore
 	secPackages
@@ -21,16 +23,21 @@ const (
 	secAbout
 )
 
-var sections = []sectionKind{secOverview, secApps, secStore, secPackages, secLogs, secAbout}
+var sections = []sectionKind{secOverview, secProcesses, secServices, secApps, secStore, secPackages, secLogs, secAbout}
 
 type rootView struct {
 	sel int
+	top int
 }
 
 func (v *rootView) label(m *Model, s sectionKind) (string, string) {
 	switch s {
 	case secOverview:
 		return m.T("仪表盘", "Dashboard"), m.T("系统、CPU、内存、存储、网络、服务", "system, CPU, memory, disks, network, services")
+	case secProcesses:
+		return m.T("进程", "Processes"), m.T("任务管理器：CPU/内存占用、排序、过滤、查看详情、发送信号", "task manager: CPU/MEM, sort, filter, details, signals")
+	case secServices:
+		return m.T("系统服务", "Services"), m.T("systemd 服务/套接字/定时器：启动、停止、重启、重载、开机启用", "systemd units: start, stop, restart, reload, enable at boot")
 	case secApps:
 		return m.T("应用", "Apps"), m.T("运行状态、隔离与权限、置顶/文件夹/后台", "state, isolation & permissions, pin/folder/background")
 	case secStore:
@@ -48,8 +55,20 @@ func (v *rootView) Title(m *Model) string { return "wisputer" }
 func (v *rootView) Right(m *Model) string { return m.T("主菜单", "main menu") }
 func (v *rootView) Body(m *Model, w, h int) []row {
 	var rows []row
-	rows = append(rows, row{bg: cNone})
-	for i, s := range sections {
+	if v.sel < v.top {
+		v.top = v.sel
+	}
+	if h > 0 && v.sel >= v.top+h {
+		v.top = v.sel - h + 1
+	}
+	if v.top > len(sections)-h {
+		v.top = maxInt(0, len(sections)-h)
+	}
+	if v.top < 0 {
+		v.top = 0
+	}
+	for i := v.top; i < len(sections) && len(rows) < h; i++ {
+		s := sections[i]
 		label, desc := v.label(m, s)
 		bg := cNone
 		if i == v.sel {
@@ -86,6 +105,10 @@ func (v *rootView) open(m *Model) tea.Cmd {
 	switch sections[v.sel] {
 	case secOverview:
 		return m.push(newOverviewView())
+	case secProcesses:
+		return m.push(newProcessesView())
+	case secServices:
+		return m.push(newServicesView())
 	case secApps:
 		return m.push(newAppsView())
 	case secStore:
@@ -101,6 +124,8 @@ func (v *rootView) open(m *Model) tea.Cmd {
 func (v *rootView) menu(m *Model) []menuItem {
 	return []menuItem{
 		{Label: m.T("打开所选", "Open selected"), Hint: "", Action: func(m *Model) tea.Cmd { return v.open(m) }},
+		{Label: m.T("进程 / 任务管理器", "Processes / Task manager"), Action: func(m *Model) tea.Cmd { return m.push(newProcessesView()) }},
+		{Label: m.T("系统服务控制", "System service control"), Action: func(m *Model) tea.Cmd { return m.push(newServicesView()) }},
 		{Label: m.T("Web 面板状态与开关", "Web panel status & switch"), Hint: "w", Action: func(m *Model) tea.Cmd { return m.push(newAboutView()) }},
 		{Label: m.T("切换语言 (中文/English)", "Switch language (中文/English)"), Hint: "L", Action: func(m *Model) tea.Cmd { return m.toggleLang() }},
 		{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
@@ -133,7 +158,10 @@ func (m *Model) toggleLang() tea.Cmd {
 		m.lang = i18n.ZH
 	}
 	m.tr = i18n.New(m.lang)
-	return nil
+	if m.client == nil {
+		return nil
+	}
+	return savePrefsCmd(m.client, m.lang)
 }
 
 // --- menu overlay ------------------------------------------------------------
@@ -249,7 +277,9 @@ var helpEntries = [][3]string{
 	{"", "隔离 / Network tools / Root access / 软件包移除 / Store 安装与卸载 / 系统更新安装需要设备密码；gh0st-helper 成功后 5 分钟内免重复输入。", "Isolation / Network tools / Root access / package removal / Store install & remove / update install need the device password; gh0st-helper remembers it for 5 minutes."},
 	{"", "Store：5 刷新目录，7 全部更新，8 菜单（镜像、过滤）；Enter 进入详情后安装/卸载/更新。已安装应用在详情页按 8 的设置菜单中管理隔离、Root 权限、权限访问、后台运行、置顶与文件夹（Gh0st OS）。", "Store: 5 refresh catalog, 7 update all, 8 menu (mirror, filter); Enter opens details to install/remove/update. On Gh0st OS, press 8 in an installed app's detail page for its settings menu: isolation, root access, permissions, background, pin and folder."},
 	{"", "软件包：5 卸载所选，6 检查系统更新，7 安装系统更新，8 菜单（停止、显示更新列表、过滤）。", "Packages: 5 remove selected, 6 check updates, 7 install updates, 8 menu (stop, show update list, filter)."},
-	{"", "日志：F/X 或 PgUp/PgDn 滚动；6 切换用户/系统日志。", "Logs: F/X or PgUp/PgDn scroll; 6 switches user/system journal."},
+	{"", "日志：F/X 或 PgUp/PgDn 上下滚动；h/l 或 ←/→ 左右滚动（0 回到行首，7 右移）；6 切换用户/系统日志。", "Logs: F/X or PgUp/PgDn scroll; h/l or ←/→ pan sideways (0 resets, 7 pans right); 6 switches user/system journal."},
+	{"", "进程 / 任务管理器：F/X 移动；/ 过滤；s 切换排序（CPU/内存/PID/名称/用户/状态）；k 打开信号菜单；Enter 查看详情；r 刷新。", "Processes / Task manager: F/X move; / filters; s cycles sort (CPU/MEM/PID/NAME/USER/STATE); k opens the signal menu; Enter shows details; r refreshes."},
+	{"", "系统服务：F/X 移动；s 切换范围（全部/系统/用户）；a 打开服务操作菜单（启动/停止/重启/重载/启用/禁用开机启动）；Enter 查看详情；r 刷新。", "Services: F/X move; s cycles scope (all/system/user); a opens the service action menu (start/stop/restart/reload/enable/disable); Enter shows details; r refreshes."},
 	{"", "关于页：按 7 开启或关闭 Web 面板；关闭后 TUI 与本地 socket 继续运行。", "About page: press 7 to turn the web panel on or off; when off, the TUI and local socket keep running."},
 	{"", "TUI 通过本机 Unix socket 访问 wisputer daemon；密码不写入磁盘或日志。", "The TUI talks to the wisputer daemon over a local Unix socket; passwords are not written to disk or logs."},
 }
@@ -523,8 +553,13 @@ func (v *passwordView) Title(m *Model) string {
 	return m.T("需要设备密码", "Device password required")
 }
 func (v *passwordView) Right(m *Model) string {
-	if v.pending != nil && v.pending.Tool == "sudo" {
-		return "sudo"
+	if v.pending != nil {
+		switch v.pending.Tool {
+		case "sudo":
+			return "sudo"
+		case "account":
+			return "unix_chkpwd"
+		}
 	}
 	return "gh0st-helper"
 }
@@ -534,8 +569,13 @@ func (v *passwordView) Body(m *Model, w, h int) []row {
 	if v.pending != nil && v.pending.Reason != "" {
 		reason = v.pending.Reason
 	}
-	if v.pending != nil && v.pending.Tool == "sudo" {
-		hint = m.T("apt/dpkg 操作由 sudo 校验设备密码；操作结束后立即清除 sudo 时间戳。", "apt/dpkg checks the device password with sudo; the sudo timestamp is cleared when the operation ends.")
+	if v.pending != nil {
+		switch v.pending.Tool {
+		case "sudo":
+			hint = m.T("apt/dpkg 操作由 sudo 校验设备密码；操作结束后立即清除 sudo 时间戳。", "apt/dpkg checks the device password with sudo; the sudo timestamp is cleared when the operation ends.")
+		case "account":
+			hint = m.T("由 unix_chkpwd 校验设备密码；成功后吊销全部浏览器会话，本地 TUI 连接不受影响。", "unix_chkpwd verifies the device password; after success all browser sessions are revoked while the local TUI connection stays active.")
+		}
 	}
 	var rows []row
 	rows = append(rows, row{bg: cNone})

@@ -33,6 +33,8 @@ type Server struct {
 	cfgMu    sync.RWMutex
 	cfg      *config.Config
 	cfgPath  string
+	prefsMu  sync.RWMutex
+	prefLang string
 	P        gh0st.Paths
 	Runner   runner.Runner
 	Helper   gh0st.Helper
@@ -113,6 +115,7 @@ func New(o Options) (*Server, error) {
 		termSem: make(chan struct{}, cfg.Limits.MaxTerminalSessions),
 	}
 	s.Sys = &system.Collector{Runner: r, Paths: o.Paths}
+	s.prefLang = s.loadPrefs()
 	if o.ShellCtl != nil {
 		s.Ctl = o.ShellCtl
 	} else {
@@ -197,6 +200,14 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /logs", s.requireAuth(s.handleLogs))
 	mux.HandleFunc("GET /logs/fragment", s.requireAuth(s.handleLogsFragment))
+
+	mux.HandleFunc("GET /processes", s.requireAuth(s.handleProcesses))
+	mux.HandleFunc("GET /processes/fragment", s.requireAuth(s.handleProcessesFragment))
+	mux.HandleFunc("POST /processes/signal", s.requireAuth(s.requireCSRF(s.handleProcessSignalForm)))
+
+	mux.HandleFunc("GET /services", s.requireAuth(s.handleServices))
+	mux.HandleFunc("GET /services/fragment", s.requireAuth(s.handleServicesFragment))
+	mux.HandleFunc("POST /services/action", s.requireAuth(s.requireCSRF(s.handleServiceActionForm)))
 
 	mux.HandleFunc("GET /terminal", s.requireAuth(s.handleTerminalPage))
 	mux.HandleFunc("GET /ws/terminal", s.handleTerminalWS)

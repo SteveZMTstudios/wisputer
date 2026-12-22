@@ -29,11 +29,14 @@ type fakeCall struct {
 }
 
 type fakeDaemon struct {
-	mu          sync.Mutex
-	calls       []fakeCall
-	password    string
-	stock       bool
-	webDisabled bool
+	mu           sync.Mutex
+	calls        []fakeCall
+	password     string
+	stock        bool
+	webDisabled  bool
+	adminEnabled bool
+	lang         string
+	sessions     []apiSession
 }
 
 func (f *fakeDaemon) record(c fakeCall) {
@@ -77,14 +80,26 @@ func (f *fakeDaemon) authOrReject(w http.ResponseWriter, pw string) bool {
 func (f *fakeDaemon) fixtureSystem() apiSystem {
 	f.mu.Lock()
 	webOff := f.webDisabled
+	adminOn := f.adminEnabled
+	nSessions := len(f.sessions)
 	f.mu.Unlock()
 	web := apiWebStatus{Enabled: !webOff, Running: !webOff, Listen: "0.0.0.0:443", Scheme: "https", TLS: true}
+	adminSource := "none"
+	if adminOn {
+		adminSource = "web"
+	}
 	return apiSystem{
-		Hostname: "cardputer",
-		Version:  "0.1.0-test",
-		RootMode: false,
-		Gh0stOS:  !f.stock,
-		Web:      web,
+		Hostname:     "cardputer",
+		Version:      "0.1.0-test",
+		RootMode:     false,
+		Gh0stOS:      !f.stock,
+		Web:          web,
+		AdminEnabled: adminOn,
+		AdminSource:  adminSource,
+		Sessions:     nSessions,
+		TLSTailscale: true,
+		TLS:          true,
+		TLSCert:      &apiCertStatus{Fingerprint: strings.Repeat("ab", 32), NotAfter: time.Date(2027, 3, 21, 17, 8, 32, 0, time.UTC).Unix()},
 		Overview: system.Overview{
 			System: system.SystemInfo{Hostname: "cardputer", OS: "Debian 13", Kernel: "6.18.0", Arch: "arm64", Gh0stVersion: "0.7.1", UptimeSec: 7300},
 			CPU:    system.CPUInfo{Cores: 2, UsagePercent: 12.5, Load1: 0.1, Load5: 0.2, Load15: 0.3},
@@ -96,7 +111,34 @@ func (f *fakeDaemon) fixtureSystem() apiSystem {
 		},
 		Update:     gh0st.UpdateState{Outcome: "ok", Channel: "stable", Packages: []gh0st.UpdatePackage{{Name: "libc6", From: "2.40", To: "2.41"}}},
 		UpdateText: "2 updates", CtlAvailable: false, CtlPath: "/run/user/1000/gh0st-shell-ctl.sock",
-		Listen: "0.0.0.0:8080", Lang: "en", AdminEnabled: true,
+		Listen: "0.0.0.0:8080", Lang: "en",
+	}
+}
+
+func (f *fakeDaemon) fixtureProcs() system.ProcessSnapshot {
+	return system.ProcessSnapshot{
+		Total: 2, Running: 1, Sleeping: 1, Threads: 4,
+		Load1: 0.12, Load5: 0.10, Load15: 0.05,
+		MemTotalKB: 400000, MemUsedKB: 100000, MemPercent: 25,
+		Processes: []system.ProcessInfo{
+			{PID: 4242, PPID: 1, UID: 0, User: "root", State: "R", Threads: 2, CPUPercent: 12.5, MemPercent: 3.0, RSSKB: 12288, Name: "systemd", Command: "/lib/systemd/systemd --system"},
+			{PID: 777, PPID: 1, UID: 1000, User: "steve", State: "S", Threads: 1, CPUPercent: 1.2, MemPercent: 1.0, RSSKB: 4096, Name: "sshd", Command: "sshd: steve@pts/0"},
+		},
+	}
+}
+
+func (f *fakeDaemon) fixtureServices() system.UnitSnapshot {
+	units := []system.UnitInfo{
+		{Name: "bad.service", Scope: "system", Description: "broken service", Load: "loaded", Active: "failed", Sub: "failed", UnitFileState: "static"},
+		{Name: "ssh.service", Scope: "system", Description: "OpenSSH server", Load: "loaded", Active: "active", Sub: "running", UnitFileState: "enabled"},
+		{Name: "tailscaled.service", Scope: "system", Description: "Tailscale", Load: "loaded", Active: "inactive", Sub: "dead", UnitFileState: "disabled"},
+		{Name: "wisputer.service", Scope: "system", Description: "wisputer daemon", Load: "loaded", Active: "active", Sub: "running", UnitFileState: "enabled"},
+		{Name: "gh0st.service", Scope: "user", Description: "Gh0st OS shell", Load: "loaded", Active: "active", Sub: "running", UnitFileState: "enabled"},
+	}
+	return system.UnitSnapshot{
+		Units: units, Total: len(units), SystemCount: 4, UserCount: 1,
+		Running: 3, Failed: 1, Enabled: 3,
+		SystemAvailable: true, UserAvailable: true,
 	}
 }
 
@@ -164,6 +206,20 @@ func (f *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "GET" && path == "/api/system":
 		writeData(w, f.fixtureSystem())
+	case r.Method == "GET" && path == "/api/sessions":
+		f.mu.Lock()
+		list := append([]apiSession(nil), f.sessions...)
+		f.mu.Unlock()
+		writeData(w, map[string]any{"sessions": list, "count": len(list)})
+	case r.Method == "GET" && path == "/api/prefs":
+		f.mu.Lock()
+		lang := f.lang
+		f.mu.Unlock()
+		writeData(w, map[string]any{"lang": lang})
+	case r.Method == "GET" && path == "/api/procs":
+		writeData(w, f.fixtureProcs())
+	case r.Method == "GET" && path == "/api/services":
+		writeData(w, f.fixtureServices())
 	case r.Method == "GET" && path == "/api/apps":
 		writeData(w, f.fixtureApps())
 	case r.Method == "GET" && path == "/api/store":
@@ -172,7 +228,7 @@ func (f *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeData(w, f.fixturePackages())
 	case r.Method == "GET" && path == "/api/logs":
 		src := r.URL.Query().Get("source")
-		lines := []string{"gh0st user line 1", "gh0st user line 2"}
+		lines := []string{"gh0st user line 1", "gh0st user line 2", "HEADSTART-" + strings.Repeat("x", 70) + "-TAILMARK"}
 		if src == "system" {
 			lines = []string{"system line 1"}
 		}
@@ -186,6 +242,67 @@ func (f *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		pw, _ := body["password"].(string)
 		f.record(fakeCall{Path: path, Action: action, Password: pw})
 		switch {
+		case path == "/api/prefs":
+			lang, _ := body["lang"].(string)
+			f.mu.Lock()
+			f.lang = lang
+			f.mu.Unlock()
+			writeData(w, map[string]any{"message": "Language preference saved"})
+		case strings.HasPrefix(path, "/api/procs/") && strings.HasSuffix(path, "/signal"):
+			if !f.authOrReject(w, pw) {
+				return
+			}
+			writeData(w, map[string]any{"message": "Signal sent"})
+		case path == "/api/services/action":
+			if action == "" {
+				action, _ = body["action"].(string)
+			}
+			scope, _ := body["scope"].(string)
+			if scope == "system" && !f.authOrReject(w, pw) {
+				return
+			}
+			writeData(w, map[string]any{"message": "Service action done"})
+		case path == "/api/admin-password":
+			pw, _ := body["password"].(string)
+			if pw != f.password {
+				writeErr(w, http.StatusUnauthorized, "wrong_password", "wrong password")
+				return
+			}
+			f.mu.Lock()
+			if clr, _ := body["clear"].(bool); clr {
+				f.adminEnabled = false
+			} else {
+				np, _ := body["new_password"].(string)
+				if len(np) < 8 {
+					f.mu.Unlock()
+					writeErr(w, http.StatusBadRequest, "bad_request", "The admin password needs at least 8 characters")
+					return
+				}
+				f.adminEnabled = true
+			}
+			f.mu.Unlock()
+			writeData(w, map[string]any{"message": "Admin password updated."})
+		case path == "/api/cert/refresh":
+			writeData(w, map[string]any{"message": "TLS certificate renewed."})
+		case strings.HasPrefix(path, "/api/sessions/") && strings.HasSuffix(path, "/revoke") && r.Method == "POST":
+			id := strings.TrimSuffix(strings.TrimPrefix(path, "/api/sessions/"), "/revoke")
+			f.mu.Lock()
+			found := false
+			out := f.sessions[:0]
+			for _, s := range f.sessions {
+				if s.ID == id {
+					found = true
+					continue
+				}
+				out = append(out, s)
+			}
+			f.sessions = out
+			f.mu.Unlock()
+			if !found {
+				writeErr(w, http.StatusNotFound, "not_found", "Session not found or already expired.")
+				return
+			}
+			writeData(w, map[string]any{"message": "Session revoked."})
 		case path == "/api/web/toggle":
 			enabled, _ := body["enabled"].(bool)
 			f.mu.Lock()
@@ -566,7 +683,9 @@ func TestAppsListFilterAndDetailFlow(t *testing.T) {
 	m := newTestModel(t, i18n.EN, true, f)
 	press(t, m, "5") // open dashboard? first select Apps via root navigation.
 	press(t, m, "4")
-	// Root order: Dashboard, Apps, ... select Apps with down + open.
+	// Root order: Dashboard, Processes, Services, Apps, ... select Apps.
+	press(t, m, "down")
+	press(t, m, "down")
 	press(t, m, "down")
 	press(t, m, "enter")
 	if _, ok := m.top().(*appsView); !ok {
@@ -663,7 +782,9 @@ func TestIsolationPasswordFlow(t *testing.T) {
 	f := &fakeDaemon{password: "pass4"}
 	f.password = "pass4"
 	m := newTestModel(t, i18n.EN, true, f)
-	// Go to Apps, open ZeroDesk (third visible app) details.
+	// Go to Apps (fourth root item), open ZeroDesk (third visible app) details.
+	press(t, m, "down")
+	press(t, m, "down")
 	press(t, m, "down")
 	press(t, m, "enter")
 	press(t, m, "down")
@@ -747,6 +868,8 @@ func TestConfirmKeysAndMenuDirectShortcut(t *testing.T) {
 	f := &fakeDaemon{}
 	m := newTestModel(t, i18n.EN, true, f)
 	press(t, m, "down")
+	press(t, m, "down")
+	press(t, m, "down")
 	press(t, m, "enter") // apps
 	press(t, m, "8")     // menu
 	menu, ok := m.top().(*menuView)
@@ -783,7 +906,9 @@ func TestConfirmKeysAndMenuDirectShortcut(t *testing.T) {
 func TestStoreDetailAndRemoveConfirm(t *testing.T) {
 	f := &fakeDaemon{password: "pass4"}
 	m := newTestModel(t, i18n.EN, true, f)
-	// Root: Store is the third item.
+	// Root: Store is the fifth item.
+	press(t, m, "down")
+	press(t, m, "down")
 	press(t, m, "down")
 	press(t, m, "down")
 	press(t, m, "enter")
@@ -839,7 +964,9 @@ func TestStoreDetailAndRemoveConfirm(t *testing.T) {
 func TestPackagesLogsAndSystemUpdateFlow(t *testing.T) {
 	f := &fakeDaemon{password: "pass4"}
 	m := newTestModel(t, i18n.EN, true, f)
-	// Root: Packages is the fourth item.
+	// Root: Packages is the sixth item.
+	press(t, m, "down")
+	press(t, m, "down")
 	press(t, m, "down")
 	press(t, m, "down")
 	press(t, m, "down")
@@ -936,7 +1063,7 @@ func TestAboutAndEnglishHasNoUntranslatedChinese(t *testing.T) {
 	f := &fakeDaemon{}
 	m := newTestModel(t, i18n.EN, true, f)
 	// About is the last root item.
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 7; i++ {
 		press(t, m, "down")
 	}
 	press(t, m, "enter")
@@ -944,14 +1071,16 @@ func TestAboutAndEnglishHasNoUntranslatedChinese(t *testing.T) {
 		t.Fatalf("top = %T, want aboutView", m.top())
 	}
 	text := plain(m.View())
-	for _, want := range []string{"About wisputer", "0.1.0-test", "cardputer", "0.0.0.0:8080", "Admin password", "configured", "Language", "English"} {
+	for _, want := range []string{"About wisputer", "0.1.0-test", "cardputer", "0.0.0.0:8080", "Admin", "configured", "Language", "English"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("about missing %q:\n%s", want, text)
 		}
 	}
 	// Check every main page in English for accidental untranslated Chinese.
 	views := func() []view {
-		return []view{newOverviewView(), newAppsView(), newAppDetailView("zerodesk"), newStoreView(), newStoreDetailView("zerodesk", "china"), newPackagesView(), newLogsView(), newAboutView(), newHelpView()}
+		pv := system.ProcessInfo{PID: 42, PPID: 1, UID: 0, User: "root", State: "S", Threads: 1, CPUPercent: 1.5, MemPercent: 2.0, RSSKB: 2048, Name: "init", Command: "/sbin/init"}
+		su := system.UnitInfo{Name: "ssh.service", Scope: "system", Description: "OpenSSH server", Load: "loaded", Active: "active", Sub: "running", UnitFileState: "enabled"}
+		return []view{newOverviewView(), newProcessesView(), newServicesView(), newProcDetailView(pv), newServiceDetailView(su), newAppsView(), newAppDetailView("zerodesk"), newStoreView(), newStoreDetailView("zerodesk", "china"), newPackagesView(), newLogsView(), newAboutView(), newHelpView()}
 	}
 	for _, v := range views() {
 		mm := newTestModel(t, i18n.EN, true, f)
@@ -989,6 +1118,8 @@ func TestViewShapeAcrossSizes(t *testing.T) {
 			checkViewShape(t, m)
 			// Open apps and a detail page under each size.
 			press(t, m, "down")
+			press(t, m, "down")
+			press(t, m, "down")
 			press(t, m, "enter")
 			checkViewShape(t, m)
 			press(t, m, "enter")
@@ -1000,7 +1131,9 @@ func TestViewShapeAcrossSizes(t *testing.T) {
 func TestStoreSettingsMenuControlsGh0stApp(t *testing.T) {
 	f := &fakeDaemon{password: "pass4"}
 	m := newTestModel(t, i18n.EN, true, f)
-	// Root: Store is the third item; open the installed zerodesk app (second).
+	// Root: Store is the fifth item; open the installed zerodesk app (second).
+	press(t, m, "down")
+	press(t, m, "down")
 	press(t, m, "down")
 	press(t, m, "down")
 	press(t, m, "enter")
@@ -1105,6 +1238,8 @@ func TestStockSystemHidesGh0stControls(t *testing.T) {
 	m := newTestModel(t, i18n.EN, true, f)
 	// Apps list on stock: shows apps but no Gh0st state/flags or action chips.
 	press(t, m, "down")
+	press(t, m, "down")
+	press(t, m, "down")
 	press(t, m, "enter")
 	text := plain(m.View())
 	if !strings.Contains(text, "ZeroDesk") || !strings.Contains(text, "stock Cardputer Zero") {
@@ -1170,7 +1305,7 @@ func TestAboutWebPanelSwitch(t *testing.T) {
 	f := &fakeDaemon{}
 	m := newTestModel(t, i18n.EN, true, f)
 	// Open About from the root menu (Web panel switch entry) or the last page.
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 7; i++ {
 		press(t, m, "down")
 	}
 	press(t, m, "enter")
@@ -1237,6 +1372,147 @@ func TestAboutWebPanelSwitch(t *testing.T) {
 	}
 }
 
+func TestAboutCertAdminPasswordAndSessions(t *testing.T) {
+	f := &fakeDaemon{
+		sessions: []apiSession{
+			{ID: "sess0001", Kind: "device", IP: "192.168.1.9", UserAgent: "BrowserA", LastSeen: time.Date(2026, 12, 22, 1, 2, 3, 0, time.UTC)},
+			{ID: "sess0002", Kind: "admin", IP: "192.168.1.10", UserAgent: "BrowserB", LastSeen: time.Date(2026, 12, 22, 1, 3, 4, 0, time.UTC)},
+		},
+	}
+	m := newTestModel(t, i18n.EN, true, f)
+	for i := 0; i < 7; i++ {
+		press(t, m, "down")
+	}
+	press(t, m, "enter")
+	if _, ok := m.top().(*aboutView); !ok {
+		t.Fatalf("top = %T, want aboutView", m.top())
+	}
+	text := plain(m.View())
+	// Certificate details are visible and the menu offers renewal.
+	wantExpiry := "valid until " + time.Date(2027, 3, 21, 17, 8, 32, 0, time.UTC).Local().Format("2006-01-02 15:04")
+	if !strings.Contains(text, wantExpiry) || !strings.Contains(text, "Tailscale") || !strings.Contains(text, "Admin") {
+		t.Errorf("about view missing certificate/admin details:\n%s", text)
+	}
+	press(t, m, "c")
+	if _, ok := m.top().(*confirmView); !ok {
+		t.Fatalf("cert renew did not confirm: %T", m.top())
+	}
+	press(t, m, "7")
+	if _, ok := m.top().(*aboutView); !ok {
+		t.Fatalf("after cert renew top = %T", m.top())
+	}
+	if call := f.lastCall(); call.Path != "/api/cert/refresh" {
+		t.Errorf("cert renew call = %+v", call)
+	}
+	if !strings.Contains(plain(m.View()), "TLS certificate renewed.") {
+		t.Errorf("cert renew flash missing:\n%s", plain(m.View()))
+	}
+
+	// Set the admin password: masked new password, repeat, then device password.
+	press(t, m, "a")
+	if _, ok := m.top().(*inputView); !ok {
+		t.Fatalf("a did not open the new admin password prompt: %T", m.top())
+	}
+	typeText(t, m, "newadmin1")
+	view := plain(m.View())
+	if strings.Contains(view, "newadmin1") || !strings.Contains(view, "*********") {
+		t.Errorf("new admin password is not masked:\n%s", view)
+	}
+	press(t, m, "enter")
+	if _, ok := m.top().(*inputView); !ok {
+		t.Fatalf("second admin password prompt missing: %T", m.top())
+	}
+	// Mismatch repeats the first prompt with an error.
+	typeText(t, m, "newadmin2")
+	press(t, m, "enter")
+	if pv, ok := m.top().(*inputView); !ok || pv.errMsg == "" {
+		t.Fatalf("mismatch should re-prompt with an error: %T", m.top())
+	}
+	typeText(t, m, "newadmin1")
+	press(t, m, "enter")
+	typeText(t, m, "newadmin1")
+	press(t, m, "enter")
+	if _, ok := m.top().(*passwordView); !ok {
+		t.Fatalf("device password prompt missing: %T", m.top())
+	}
+	typeText(t, m, "pass4")
+	press(t, m, "enter")
+	if _, ok := m.top().(*aboutView); !ok {
+		t.Fatalf("after admin password change top = %T", m.top())
+	}
+	call := f.lastCall()
+	if call.Path != "/api/admin-password" || call.Password != "pass4" {
+		t.Errorf("admin password call = %+v", call)
+	}
+	f.mu.Lock()
+	enabled := f.adminEnabled
+	f.mu.Unlock()
+	if !enabled {
+		t.Errorf("admin password not enabled in fake daemon")
+	}
+	if !strings.Contains(plain(m.View()), "configured (web settings)") {
+		t.Errorf("about view does not show configured admin password:\n%s", plain(m.View()))
+	}
+
+	// Browser sessions view: list, confirm, revoke through the API.
+	press(t, m, "m")
+	if _, ok := m.top().(*sessionsView); !ok {
+		t.Fatalf("m did not open sessions: %T", m.top())
+	}
+	text = plain(m.View())
+	if !strings.Contains(text, "192.168.1.9") || !strings.Contains(text, "BrowserA") || !strings.Contains(text, "device") {
+		t.Errorf("sessions view missing rows:\n%s", text)
+	}
+	press(t, m, "d")
+	if _, ok := m.top().(*confirmView); !ok {
+		t.Fatalf("revoke did not confirm: %T", m.top())
+	}
+	press(t, m, "7")
+	if _, ok := m.top().(*sessionsView); !ok {
+		t.Fatalf("after revoke top = %T", m.top())
+	}
+	call = f.lastCall()
+	if call.Path != "/api/sessions/sess0001/revoke" {
+		t.Errorf("revoke call = %+v", call)
+	}
+	if f.sessionsLeft() != 1 {
+		t.Errorf("sessions left = %d, want 1", f.sessionsLeft())
+	}
+	if text = plain(m.View()); strings.Contains(text, "192.168.1.9") || !strings.Contains(text, "192.168.1.10") {
+		t.Errorf("sessions list not refreshed after revoke:\n%s", text)
+	}
+
+	// Clear the admin password from About; d asks for the device password.
+	press(t, m, "4") // back to About
+	if _, ok := m.top().(*aboutView); !ok {
+		t.Fatalf("back from sessions = %T", m.top())
+	}
+	press(t, m, "d")
+	if _, ok := m.top().(*passwordView); !ok {
+		t.Fatalf("d did not ask for the device password: %T", m.top())
+	}
+	typeText(t, m, "pass4")
+	press(t, m, "enter")
+	if _, ok := m.top().(*aboutView); !ok {
+		t.Fatalf("after clear top = %T", m.top())
+	}
+	if call = f.lastCall(); call.Path != "/api/admin-password" {
+		t.Errorf("clear call = %+v", call)
+	}
+	f.mu.Lock()
+	enabled = f.adminEnabled
+	f.mu.Unlock()
+	if enabled {
+		t.Errorf("admin password not cleared in fake daemon")
+	}
+}
+
+func (f *fakeDaemon) sessionsLeft() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.sessions)
+}
+
 func TestDetectLangEnv(t *testing.T) {
 	t.Setenv("WISPUTER_LANG", "en-US")
 	if got := DetectLang(); got != i18n.EN {
@@ -1245,5 +1521,292 @@ func TestDetectLangEnv(t *testing.T) {
 	t.Setenv("WISPUTER_LANG", "zh_CN.UTF-8")
 	if got := DetectLang(); got != i18n.ZH {
 		t.Errorf("WISPUTER_LANG zh = %q", got)
+	}
+}
+
+// --- language preference, logs panning, task manager & services ------------
+
+func TestLanguagePreferencePersistedAndRestored(t *testing.T) {
+	f := &fakeDaemon{}
+	m := newTestModel(t, i18n.EN, true, f)
+	press(t, m, "L")
+	if m.lang != i18n.ZH {
+		t.Fatalf("lang after L = %q, want zh", m.lang)
+	}
+	f.mu.Lock()
+	saved := f.lang
+	f.mu.Unlock()
+	if saved != "zh" {
+		t.Fatalf("fake daemon saved lang = %q, want zh", saved)
+	}
+	if call := f.lastCall(); call.Path != "/api/prefs" {
+		t.Fatalf("prefs save call = %+v", call)
+	}
+	// A fresh model starts in English, then Model.Init loads the saved Chinese
+	// preference from the daemon.
+	m2 := NewModel(testClient(t, f), i18n.EN, true)
+	m2.Update(tea.WindowSizeMsg{Width: 53, Height: 14})
+	drain(t, m2, m2.Init())
+	if m2.lang != i18n.ZH {
+		t.Fatalf("restored lang = %q, want zh", m2.lang)
+	}
+	if text := plain(m2.View()); !strings.Contains(text, "仪表盘") {
+		t.Errorf("restored view not Chinese:\n%s", text)
+	}
+	// An explicit --lang (fixed) keeps its language despite the saved value.
+	m3 := NewModelFixedLang(testClient(t, f), i18n.EN, true)
+	m3.Update(tea.WindowSizeMsg{Width: 53, Height: 14})
+	drain(t, m3, m3.Init())
+	if m3.lang != i18n.EN {
+		t.Errorf("fixed lang = %q, want en", m3.lang)
+	}
+}
+
+func TestLogsHorizontalScrolling(t *testing.T) {
+	f := &fakeDaemon{}
+	m := newTestModel(t, i18n.EN, true, f)
+	for i := 0; i < 6; i++ { // Logs is root item 7 (index 6)
+		press(t, m, "down")
+	}
+	press(t, m, "enter")
+	lv, ok := m.top().(*logsView)
+	if !ok {
+		t.Fatalf("top = %T, want logsView", m.top())
+	}
+	text := plain(m.View())
+	if !strings.Contains(text, "HEADSTART") || strings.Contains(text, "TAILMARK") {
+		t.Fatalf("initial log view wrong:\n%s", text)
+	}
+	// Chip key 7 pans right; four presses show the clipped tail.
+	for i := 0; i < 4; i++ {
+		press(t, m, "7")
+	}
+	if lv.hscroll != 37 {
+		t.Fatalf("hscroll = %d, want 37 (line width 89 - 52)", lv.hscroll)
+	}
+	text = plain(m.View())
+	if !strings.Contains(text, "TAILMARK") || strings.Contains(text, "HEADSTART") {
+		t.Fatalf("panned log view wrong (hscroll=%d):\n%s", lv.hscroll, text)
+	}
+	if !strings.Contains(plain(m.View()), "x37") {
+		t.Errorf("right status missing x offset:\n%s", plain(m.View()))
+	}
+	// Left/right arrow keys pan the logs instead of leaving the view.
+	press(t, m, "left")
+	if lv.hscroll != 33 {
+		t.Errorf("left arrow hscroll = %d, want 33", lv.hscroll)
+	}
+	press(t, m, "right")
+	if lv.hscroll != 37 {
+		t.Errorf("right arrow hscroll = %d, want 37", lv.hscroll)
+	}
+	// h/l also pan, and 0 resets to the line start.
+	press(t, m, "h")
+	if lv.hscroll != 33 {
+		t.Errorf("h hscroll = %d, want 33", lv.hscroll)
+	}
+	press(t, m, "l")
+	if lv.hscroll != 37 {
+		t.Errorf("l hscroll = %d, want 37", lv.hscroll)
+	}
+	press(t, m, "0")
+	if lv.hscroll != 0 {
+		t.Errorf("0 hscroll = %d, want 0", lv.hscroll)
+	}
+	if text = plain(m.View()); !strings.Contains(text, "HEADSTART") {
+		t.Errorf("resetting hscroll did not restore line start:\n%s", text)
+	}
+}
+
+func TestProcessesTaskManagerFlow(t *testing.T) {
+	f := &fakeDaemon{}
+	m := newTestModel(t, i18n.EN, true, f)
+	press(t, m, "down") // Processes is root item 2 (index 1)
+	press(t, m, "enter")
+	pv, ok := m.top().(*processesView)
+	if !ok {
+		t.Fatalf("top = %T, want processesView", m.top())
+	}
+	text := plain(m.View())
+	for _, want := range []string{"4242", "root", "systemd", "12.5", "sshd", "steve", "tasks 2", "load 0.12"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("process view missing %q:\n%s", want, text)
+		}
+	}
+	// s cycles the sort mode.
+	press(t, m, "s")
+	if pv.sortDef().key != "mem" {
+		t.Fatalf("sort after s = %q, want mem", pv.sortDef().key)
+	}
+	if !strings.Contains(plain(m.View()), "Sort: MEM") {
+		t.Errorf("sort flash missing:\n%s", plain(m.View()))
+	}
+	// / filters rows by command/user/pid.
+	press(t, m, "/")
+	typeText(t, m, "ssh")
+	press(t, m, "enter")
+	text = plain(m.View())
+	if !strings.Contains(text, "sshd") || strings.Contains(text, "systemd") {
+		t.Errorf("process filter wrong:\n%s", text)
+	}
+	press(t, m, "4") // clear filter
+	if _, ok := m.top().(*processesView); !ok {
+		t.Fatalf("4 should clear filter and stay in processes: %T", m.top())
+	}
+	// Enter opens process details.
+	press(t, m, "enter")
+	if _, ok := m.top().(*procDetailView); !ok {
+		t.Fatalf("enter did not open process detail: %T", m.top())
+	}
+	text = plain(m.View())
+	for _, want := range []string{"PID", "4242", "systemd", "/lib/systemd/systemd --system", "Threads"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("process detail missing %q:\n%s", want, text)
+		}
+	}
+	press(t, m, "4") // back to list
+	// Signal flow: k opens the signal menu, KILL asks for confirmation and then
+	// the device password because the fake daemon requires it.
+	press(t, m, "k")
+	if _, ok := m.top().(*menuView); !ok {
+		t.Fatalf("k did not open signal menu: %T", m.top())
+	}
+	press(t, m, "k") // hint k = force kill
+	if _, ok := m.top().(*confirmView); !ok {
+		t.Fatalf("signal did not confirm: %T", m.top())
+	}
+	if text := plain(m.View()); !strings.Contains(text, "SIGKILL") || !strings.Contains(text, "4242") {
+		t.Errorf("signal confirm text wrong:\n%s", text)
+	}
+	press(t, m, "7")
+	if _, ok := m.top().(*passwordView); !ok {
+		t.Fatalf("signal did not ask for password: %T", m.top())
+	}
+	typeText(t, m, "pass4")
+	press(t, m, "enter")
+	if _, ok := m.top().(*processesView); !ok {
+		t.Fatalf("after signal top = %T, want processesView", m.top())
+	}
+	if call := f.lastCall(); call.Path != "/api/procs/4242/signal" || call.Password != "pass4" {
+		t.Errorf("signal call = %+v", call)
+	}
+	if !strings.Contains(plain(m.View()), "Signal sent") {
+		t.Errorf("signal completion flash missing:\n%s", plain(m.View()))
+	}
+}
+
+func TestServicesControllerFlow(t *testing.T) {
+	f := &fakeDaemon{}
+	m := newTestModel(t, i18n.EN, true, f)
+	press(t, m, "down")
+	press(t, m, "down") // Services is root item 3 (index 2)
+	press(t, m, "enter")
+	sv, ok := m.top().(*servicesView)
+	if !ok {
+		t.Fatalf("top = %T, want servicesView", m.top())
+	}
+	text := plain(m.View())
+	for _, want := range []string{"bad.service", "ssh.service", "tailscaled.service", "gh0st.service", "failed", "active"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("services view missing %q:\n%s", want, text)
+		}
+	}
+	// s cycles scope: all -> system -> user -> all.
+	press(t, m, "s")
+	if sv.scope != "system" {
+		t.Fatalf("scope = %q, want system", sv.scope)
+	}
+	if text = plain(m.View()); !strings.Contains(text, "ssh.service") || strings.Contains(text, "gh0st.service") {
+		t.Errorf("system scope filter wrong:\n%s", text)
+	}
+	press(t, m, "s")
+	if sv.scope != "user" {
+		t.Fatalf("scope = %q, want user", sv.scope)
+	}
+	if text = plain(m.View()); !strings.Contains(text, "gh0st.service") || strings.Contains(text, "ssh.service") {
+		t.Errorf("user scope filter wrong:\n%s", text)
+	}
+	press(t, m, "s")
+	if sv.scope != "all" {
+		t.Fatalf("scope = %q, want all", sv.scope)
+	}
+	// Filter and clear.
+	press(t, m, "/")
+	typeText(t, m, "tail")
+	press(t, m, "enter")
+	text = plain(m.View())
+	if !strings.Contains(text, "tailscaled.service") || strings.Contains(text, "ssh.service") {
+		t.Errorf("services filter wrong:\n%s", text)
+	}
+	press(t, m, "4")
+	// Enter opens details; a opens the action menu there.
+	press(t, m, "enter")
+	detail, ok := m.top().(*serviceDetailView)
+	if !ok {
+		t.Fatalf("enter did not open service detail: %T", m.top())
+	}
+	if detail.unit != "bad.service" {
+		t.Errorf("detail unit = %q, want bad.service", detail.unit)
+	}
+	text = plain(m.View())
+	for _, want := range []string{"bad.service", "broken service", "failed", "static"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("service detail missing %q:\n%s", want, text)
+		}
+	}
+	press(t, m, "4") // back to list
+	// Select ssh.service (second row after bad.service) and stop it.
+	press(t, m, "down")
+	if u, ok := m.top().(*servicesView).current(); !ok || u.Name != "ssh.service" {
+		t.Fatalf("selected unit = %+v ok=%v", u, ok)
+	}
+	press(t, m, "a")
+	if _, ok := m.top().(*menuView); !ok {
+		t.Fatalf("a did not open service actions: %T", m.top())
+	}
+	press(t, m, "t") // hint t = stop
+	if _, ok := m.top().(*confirmView); !ok {
+		t.Fatalf("stop did not confirm: %T", m.top())
+	}
+	press(t, m, "7")
+	if _, ok := m.top().(*passwordView); !ok {
+		t.Fatalf("system service action did not ask for password: %T", m.top())
+	}
+	typeText(t, m, "pass4")
+	press(t, m, "enter")
+	if _, ok := m.top().(*servicesView); !ok {
+		t.Fatalf("after stop top = %T, want servicesView", m.top())
+	}
+	if call := f.lastCall(); call.Path != "/api/services/action" || call.Action != "stop" || call.Password != "pass4" {
+		t.Errorf("service action call = %+v", call)
+	}
+
+	// User-scope action runs directly without a password prompt.
+	m2 := newTestModel(t, i18n.EN, true, f)
+	press(t, m2, "down")
+	press(t, m2, "down")
+	press(t, m2, "enter")
+	press(t, m2, "s") // system
+	press(t, m2, "s") // user
+	if sv := m2.top().(*servicesView); sv.scope != "user" {
+		t.Fatalf("scope = %q", sv.scope)
+	}
+	press(t, m2, "a")
+	if _, ok := m2.top().(*menuView); !ok {
+		t.Fatalf("a did not open user service actions: %T", m2.top())
+	}
+	press(t, m2, "d") // hint d = disable at boot
+	if _, ok := m2.top().(*confirmView); !ok {
+		t.Fatalf("disable did not confirm: %T", m2.top())
+	}
+	press(t, m2, "7")
+	if _, ok := m2.top().(*passwordView); ok {
+		t.Fatalf("user service action asked for password")
+	}
+	if _, ok := m2.top().(*servicesView); !ok {
+		t.Fatalf("after user action top = %T", m2.top())
+	}
+	if call := f.lastCall(); call.Path != "/api/services/action" || call.Action != "disable" || call.Password != "" {
+		t.Errorf("user service action call = %+v", call)
 	}
 }

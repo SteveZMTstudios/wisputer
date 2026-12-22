@@ -8,7 +8,7 @@ wisputer 为 M5Stack Cardputer Zero 提供浏览器与终端管理界面，并�
 - **Web 面板开关**：浏览器监听可由 Web 设置页、TUI 关于页或 `wisputer web` 开关。开关保存在 `/var/lib/wisputer/web.json`（`0600`）。关闭浏览器监听后，daemon 与本地 socket 继续运行；本地 socket 仍按 uid 与 `0700` 目录、`0600` socket 限制访问。Web 开关写入需要会话与 CSRF 令牌。
 - **端口与 TLS**：默认监听 `0.0.0.0:443` 并启用 HTTPS。配置 `tls.tailscale=true` 时，证书来自 `tailscale cert`，对设备的 Tailscale MagicDNS 名称有效，由公开 CA 签发。`tls.tailscale=false` 时可使用自有证书或自签证书。关闭 TLS 时仅适合受信局域网或回环监听。
 - **来源限制**：`lan_only=true` 时仅允许回环、RFC1918 私网、链路本地、IPv6 ULA 与 Tailscale CGNAT（`100.64.0.0/10`）来源。其它来源在认证前返回 403。
-- **非 root 运行**：特权动作经 `pkexec`、`gh0st-helper` 与 `sudo` 完成。可选 root 模式不绕过密码或 helper 校验，但守护进程本身获得 root 权限。仅在需要直接读取系统 journal 时启用。
+- **非 root 运行**：特权动作经 `pkexec`、`gh0st-helper` 与 `sudo` 完成。可选 root 模式不绕过密码、helper、进程信号或系统服务操作的密码校验，但守护进程本身获得 root 权限。仅在需要直接读取系统 journal 时启用。
 - **登录要求**：Web 页面与 `/api/*` 需要有效会话，`/login`、`/lang/*`、`/static/*` 除外。本地 TUI 通过 Unix socket 访问 JSON API，由文件权限与 `SO_PEERCRED` 校验认证。
 
 ## 2 认证与会话
@@ -37,6 +37,9 @@ wisputer 为 M5Stack Cardputer Zero 提供浏览器与终端管理界面，并�
 | Gh0st 系统更新 check、install、stop | `gh0st-helper update-*` | check 与 stop 免密。install 需要设备密码或有效 grace。 |
 | `.deb` 安装 | `sudo -k -S -v -p ""` 验证，随后 `sudo -n apt-get ...`，结束时 `sudo -K` | sudo 通过 PAM 校验设备密码，操作结束后清除时间戳。 |
 | 软件包移除 | `apt-get -s remove` 预演确认只移除目标包，随后 `sudo -n apt-get ... remove` 与 `sudo -K` | 同上。受保护包、Essential 包与 Protected 包被拒绝。 |
+| 进程信号 | 同一设备用户的进程直接调用 `kill(2)`；其它进程与 root 模式下的全部信号经 `sudo -k -S -v -p ""` 验证后执行 `sudo -n /usr/bin/kill -s SIG PID`，结束后 `sudo -K`。 | 设备密码；仅允许 TERM、KILL、HUP、INT、STOP、CONT；PID 1 与 wisputer 守护进程被拒绝。 |
+| systemd 用户单元 | `systemctl --user <action> <unit>` 以设备用户直接执行。 | 仅操作设备用户的 systemd 用户实例；范围、单元名与动作先经白名单校验。 |
+| systemd 系统单元 | `sudo -k -S -v -p ""` 验证后执行 `sudo -n systemctl <action> <unit>`，结束后 `sudo -K`。 | 设备密码；仅允许 start、stop、restart、reload、enable、disable；单元名限定 service、socket 与 timer。 |
 
 - 外部命令使用固定 argv，不经过 shell。`stem`、包名、单元名与路径先经过白名单或字符集校验。
 - helper 退出码映射如下：`0` 成功，`10` 需要密码并返回 401 `reauth_required`，`11` 密码错误并返回 401 `wrong_password`，`12` 锁定并返回 429 与 `retry_in` 秒数，其它值返回清洗并截断后的 stderr。请求未带密码时先以空 stdin 调用 helper，有效 grace 可直接成功。
@@ -55,7 +58,7 @@ wisputer 为 M5Stack Cardputer Zero 提供浏览器与终端管理界面，并�
 
 - `settings.json` 与 `config.json` 的写入采用读、改、写流程与原子替换：同目录随机临时文件、fsync、rename。未知键、数组与权限保持不变，符号链接被替换而不被跟随。`config.json.lock` 使用 flock 串行化写入。写入后向校验过的 `gh0st` shell 进程发送 SIGHUP。
 - 图标从 `/usr/share/APPLaunch` 根内解析，拒绝 `..`、符号链接与越界绝对路径，要求常规 PNG 文件且不超过 2 MB。
-- `/etc/wisputer/config.json` 权限 `0640`，属组为设备用户组。`/var/lib/wisputer` 权限 `0700`，属主为设备用户。`/run/user/<uid>/wisputer` 权限 `0700`，socket 权限 `0600`。`admin.json` 与 `sessions.json` 权限 `0600`。上传文件权限 `0600`，任务结束后删除。
+- `/etc/wisputer/config.json` 权限 `0640`，属组为设备用户组。`/var/lib/wisputer` 权限 `0700`，属主为设备用户。`/run/user/<uid>/wisputer` 权限 `0700`，socket 权限 `0600`。`admin.json`、`web.json`、`ui.json` 与 `sessions.json` 权限 `0600`。上传文件权限 `0600`，任务结束后删除。
 - 配置、证书与系统 drop-in 文件使用原子替换写入。Gh0st OS 的 dpkg `path-exclude` 会去掉 `/usr/share/doc/*` 中的大部分文件，运行时模板放在 `/usr/lib/wisputer/`。
 
 ## 7 日志纪律
@@ -94,6 +97,7 @@ wisputer 为 M5Stack Cardputer Zero 提供浏览器与终端管理界面，并�
 - 登录限速保存在内存中，服务重启后清零。`gh0st-helper` 另有独立锁定与退避。
 - Tailscale 证书只对设备的 MagicDNS 名称有效。通过局域网 IP 或 `cardputer.lan` 访问 443 时，浏览器报告域名不匹配。
 - 应用运行、停止与聚焦依赖 `gh0st-shell` 控制 socket 补丁与运行中的 shell，相关代码不在本仓库中。没有该 socket 时界面只读运行状态。
+- 进程快照包含命令行参数，服务列表包含系统与用户单元名；这些信息仅通过需要认证的 Web 会话或受文件权限与对端校验保护的本地 socket 提供，不写入日志。
 - 浏览器终端权限与 SSH 相同。能够登录 Web 的账户拥有设备用户权限，登录凭据需要按同等敏感性保护。
 - Stock Cardputer Zero 系统不提供隔离、Root 权限、Store 引擎与 Gh0st 更新控制。API 会拒绝这些操作。
 

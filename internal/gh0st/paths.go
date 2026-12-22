@@ -54,6 +54,7 @@ type Paths struct {
 	Helper     string // /usr/libexec/gh0st-helper
 	Pkexec     string // /usr/bin/pkexec
 	Sudo       string // /usr/bin/sudo
+	Kill       string // /usr/bin/kill
 	Chkpwd     string // /usr/sbin/unix_chkpwd
 	Gh0stBin   string // /usr/bin/gh0st
 	Journalctl string
@@ -118,6 +119,7 @@ func DefaultPaths() Paths {
 		Helper:     "/usr/libexec/gh0st-helper",
 		Pkexec:     "/usr/bin/pkexec",
 		Sudo:       "/usr/bin/sudo",
+		Kill:       "/usr/bin/kill",
 		Chkpwd:     "/usr/sbin/unix_chkpwd",
 		Gh0stBin:   "/usr/bin/gh0st",
 		Journalctl: "/usr/bin/journalctl",
@@ -156,6 +158,7 @@ func DefaultPaths() Paths {
 	override(&p.Helper, "WISPUTER_HELPER")
 	override(&p.Pkexec, "WISPUTER_PKEXEC")
 	override(&p.Sudo, "WISPUTER_SUDO")
+	override(&p.Kill, "WISPUTER_KILL")
 	override(&p.Chkpwd, "WISPUTER_CHKPWD")
 	return p
 }

@@ -286,7 +286,13 @@ func cmdTUI(args []string) error {
 	}
 	compact := *compactFlag || tui.CompactFromEnv()
 	client := tui.NewClient(*socket)
-	model := tui.NewModel(client, lang, compact)
+	var model *tui.Model
+	if *langFlag != "" {
+		model = tui.NewModelFixedLang(client, lang, compact)
+	} else {
+		model = tui.NewModel(client, lang, compact)
+	}
+	model.SetLive(true)
 	p := tea.NewProgram(model, tea.WithAltScreen())
 	_, err := p.Run()
 	return err

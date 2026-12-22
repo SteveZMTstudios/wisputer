@@ -30,6 +30,8 @@
       <div class="collapse navbar-collapse" id="sidebar-menu">
         <ul class="navbar-nav pt-lg-3">
           <li class="nav-item"><a class="nav-link{{if eq .Nav "dashboard"}} active{{end}}" href="/">{{icon "home"}}<span class="nav-link-title">{{.T "仪表盘" "Dashboard"}}</span></a></li>
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "processes"}} active{{end}}" href="/processes">{{icon "activity"}}<span class="nav-link-title">{{.T "进程" "Processes"}}</span></a></li>
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "services"}} active{{end}}" href="/services">{{icon "server"}}<span class="nav-link-title">{{.T "服务" "Services"}}</span></a></li>
           <li class="nav-item"><a class="nav-link{{if eq .Nav "apps"}} active{{end}}" href="/apps">{{icon "apps"}}<span class="nav-link-title">{{.T "应用" "Apps"}}</span></a></li>
           <li class="nav-item"><a class="nav-link{{if eq .Nav "store"}} active{{end}}" href="/store">{{icon "shopping-bag"}}<span class="nav-link-title">{{.T "M5 Store" "M5 Store"}}</span></a></li>
           <li class="nav-item"><a class="nav-link{{if eq .Nav "packages"}} active{{end}}" href="/packages">{{icon "package"}}<span class="nav-link-title">{{.T "软件包与更新" "Packages & Updates"}}</span></a></li>

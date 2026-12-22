@@ -47,19 +47,27 @@ type actionDoneMsg struct {
 }
 
 // pendingAction is a JSON API write that may need the device password.
+type prefsMsg struct {
+	lang  i18n.Lang
+	err   error
+	saved bool
+}
+
 type pendingAction struct {
 	Path   string
 	Body   map[string]any
-	Tool   string // "helper" or "sudo"
+	Tool   string // "helper", "sudo" or "account"
 	Reason string
 }
 
 // Model is the Bubble Tea model for `wisputer tui`.
 type Model struct {
-	client  *Client
-	tr      i18n.Translator
-	lang    i18n.Lang
-	compact bool
+	client    *Client
+	tr        i18n.Translator
+	lang      i18n.Lang
+	compact   bool
+	live      bool
+	allowPref bool
 
 	width, height    int
 	layoutW, layoutH int
@@ -77,15 +85,28 @@ type Model struct {
 // NewModel creates the TUI model. compact enables the gh0st-term layout
 // (53-column panel, action bar over keys 4-8).
 func NewModel(client *Client, lang i18n.Lang, compact bool) *Model {
+	return newModelWithPrefs(client, lang, compact, true)
+}
+
+// NewModelFixedLang creates the TUI without loading the daemon's saved
+// language preference (used when --lang is passed explicitly).
+func NewModelFixedLang(client *Client, lang i18n.Lang, compact bool) *Model {
+	return newModelWithPrefs(client, lang, compact, false)
+}
+
+func newModelWithPrefs(client *Client, lang i18n.Lang, compact, allowPref bool) *Model {
 	if lang == "" {
 		lang = DetectLang()
 	}
-	m := &Model{client: client, lang: lang, tr: i18n.New(lang), compact: compact, width: 45, height: 10}
+	m := &Model{client: client, lang: lang, tr: i18n.New(lang), compact: compact, allowPref: allowPref, width: 45, height: 10}
 	root := &rootView{}
 	m.stack = []view{root}
 	m.computeLayout()
 	return m
 }
+
+// SetLive enables periodic refresh in the processes and services views.
+func (m *Model) SetLive(live bool) { m.live = live }
 
 // DetectLang picks the TUI language: WISPUTER_LANG, then LANG/LC_ALL, default en.
 func DetectLang() i18n.Lang {
@@ -114,15 +135,26 @@ func CompactFromEnv() bool {
 func (m *Model) T(zh, en string) string            { return m.tr.T(zh, en) }
 func (m *Model) Tf(zh, en string, a ...any) string { return m.tr.Tf(zh, en, a...) }
 
+// horizontalPanner is implemented by views that scroll long lines sideways.
+type horizontalPanner interface {
+	PanX(delta int) bool
+}
+
 // Init implements tea.Model.
 func (m *Model) Init() tea.Cmd {
 	cols, rows, xp, yp := termPixelInfo()
 	m.wsCols, m.wsRows, m.wsXP, m.wsYP = cols, rows, xp, yp
 	m.computeLayout()
+	var cmds []tea.Cmd
 	if len(m.stack) > 0 {
-		return m.stack[0].Init(m)
+		if cmd := m.stack[0].Init(m); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	}
-	return nil
+	if m.allowPref && m.client != nil {
+		cmds = append(cmds, fetchPrefsCmd(m.client))
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m *Model) computeLayout() {
@@ -230,6 +262,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case actionDoneMsg:
 		return m, m.handleActionDone(msg)
+	case prefsMsg:
+		if msg.saved {
+			if msg.err != nil {
+				return m, m.setFlash(m.T("保存语言设置失败: ", "Failed to save the language preference: ")+errText(m, msg.err), cYellow)
+			}
+			return m, nil
+		}
+		if msg.err == nil && msg.lang != "" && m.allowPref && msg.lang != m.lang {
+			m.lang = msg.lang
+			m.tr = i18n.New(m.lang)
+		}
+		return m, nil
 	case tea.KeyMsg:
 		k := msg.String()
 		if k == "ctrl+c" {
@@ -241,6 +285,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			handled, cmd := top.Keys(m, k)
 			_ = handled
 			return m, cmd
+		}
+		// Logs and similar views can claim left/right for horizontal panning;
+		// left still backs out when the view is already at column zero.
+		if k == "left" || k == "right" {
+			if p, ok := top.(horizontalPanner); ok {
+				delta := -4
+				if k == "right" {
+					delta = 4
+				}
+				if p.PanX(delta) {
+					return m, nil
+				}
+			}
 		}
 		// gh0st-term action bar: digits 4-8 trigger chips, 4 backs out.
 		if m.compact && len(k) == 1 && k[0] >= '4' && k[0] <= '8' {
@@ -418,6 +475,36 @@ func (m *Model) View() string {
 		b.WriteString(r.render(w))
 	}
 	return b.String()
+}
+
+func fetchPrefsCmd(c *Client) tea.Cmd {
+	if c == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		var out struct {
+			Lang string `json:"lang"`
+		}
+		err := c.Get(ctx, "/api/prefs", "", &out)
+		return prefsMsg{lang: i18n.Normalize(out.Lang), err: err}
+	}
+}
+
+func savePrefsCmd(c *Client, lang i18n.Lang) tea.Cmd {
+	if c == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		var out struct {
+			Message string `json:"message"`
+		}
+		err := c.Post(ctx, "/api/prefs", string(lang), map[string]any{"lang": string(lang)}, &out)
+		return prefsMsg{lang: lang, err: err, saved: true}
+	}
 }
 
 // --- key helpers (Peers conventions) -----------------------------------------

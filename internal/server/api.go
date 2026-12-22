@@ -1,10 +1,14 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
+	"time"
 
+	"wisputer/internal/config"
 	"wisputer/internal/gh0st"
 )
 
@@ -27,8 +31,18 @@ func (s *Server) apiRoutes(mux *http.ServeMux, protected bool) {
 		return h
 	}
 	mux.HandleFunc("GET /api/system", wrapGet(s.apiSystem))
+	mux.HandleFunc("GET /api/prefs", wrapGet(s.apiPrefs))
+	mux.HandleFunc("POST /api/prefs", wrapPost(s.apiSetPrefs))
+	mux.HandleFunc("GET /api/procs", wrapGet(s.apiProcesses))
+	mux.HandleFunc("POST /api/procs/{pid}/signal", wrapPost(s.apiProcessSignal))
+	mux.HandleFunc("GET /api/services", wrapGet(s.apiServices))
+	mux.HandleFunc("POST /api/services/action", wrapPost(s.apiServiceAction))
 	mux.HandleFunc("GET /api/web", wrapGet(s.apiWeb))
 	mux.HandleFunc("POST /api/web/toggle", wrapPost(s.apiWebToggle))
+	mux.HandleFunc("POST /api/admin-password", wrapPost(s.apiAdminPassword))
+	mux.HandleFunc("POST /api/cert/refresh", wrapPost(s.apiCertRefresh))
+	mux.HandleFunc("GET /api/sessions", wrapGet(s.apiSessions))
+	mux.HandleFunc("POST /api/sessions/{id}/revoke", wrapPost(s.apiRevokeSession))
 	mux.HandleFunc("GET /api/apps", wrapGet(s.apiApps))
 	mux.HandleFunc("POST /api/apps/{stem}/action", wrapPost(s.apiAppAction))
 	mux.HandleFunc("POST /api/apps/reload", wrapPost(s.apiReloadShell))
@@ -70,12 +84,151 @@ func (s *Server) apiSystem(w http.ResponseWriter, r *http.Request) {
 		"hostname": s.hostname(), "version": s.Version, "root_mode": gh0st.IsRoot(),
 		"overview": d.O, "update": d.Update, "update_text": d.UpdateText, "update_tone": d.UpdateTone,
 		"progress": d.Progress, "ctl_available": d.Ctl, "ctl_path": gh0st.ShellCtlSocket(),
-		"admin_enabled": s.adminHash() != "", "listen": s.Config().Listen, "tls": s.Config().TLS.Enabled,
+		"admin_enabled": s.adminHash() != "", "admin_source": s.adminSourceNow(),
+		"listen": s.Config().Listen, "tls": s.Config().TLS.Enabled,
+		"tls_tailscale": s.Config().TLS.Tailscale, "tls_cert": s.certStatus(),
+		"sessions": s.Sessions.Count(s.nowTime()),
 		"gh0st_os": s.P.IsGh0stOS(), "device_user": s.Config().Auth.DeviceUser,
 		"web":  s.WebStatus(),
 		"lang": string(tr.Lang),
 	}
 	s.writeData(w, http.StatusOK, data)
+}
+
+// adminSourceNow reports where the admin password hash comes from:
+// "web" (/var/lib/wisputer/admin.json override), "config" or "none".
+func (s *Server) adminSourceNow() string {
+	if _, err := os.Stat(s.adminHashPath()); err == nil {
+		return "web"
+	}
+	if s.adminHash() != "" {
+		return "config"
+	}
+	return "none"
+}
+
+// certStatus returns read-only certificate details for the TUI About page.
+func (s *Server) certStatus() any {
+	cfg := s.Config()
+	if !cfg.TLS.Enabled || cfg.TLS.Cert == "" {
+		return nil
+	}
+	info, err := config.CertDetails(cfg.TLS.Cert)
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	return map[string]any{
+		"fingerprint": info.Fingerprint,
+		"not_after":   info.NotAfter.Unix(),
+		"dns_names":   info.DNSNames,
+		"subject":     info.Subject,
+	}
+}
+
+// apiAdminPassword sets, changes or clears the standalone admin password.
+// It verifies the device password with unix_chkpwd and revokes all browser
+// sessions after a change. The local TUI calls it over the Unix socket.
+func (s *Server) apiAdminPassword(w http.ResponseWriter, r *http.Request) {
+	tr := s.apiLang(r)
+	var body struct {
+		Password    string `json:"password"`
+		NewPassword string `json:"new_password"`
+		Clear       bool   `json:"clear"`
+	}
+	if !decodeJSONBody(w, r, &body) {
+		return
+	}
+	if _, serr := s.verifyDevicePasswordForWeb(r, tr, body.Password); serr != nil {
+		s.failSvc(w, serr)
+		return
+	}
+	if body.Clear {
+		if err := s.setAdminHash(""); err != nil {
+			s.writeError(w, r, http.StatusInternalServerError, "failed", tr.T("清除管理员密码失败: ", "Failed to clear the admin password: ")+err.Error(), 0)
+			return
+		}
+		s.Sessions.RevokeAll("")
+		s.log.Info("admin password cleared via local API")
+		s.writeData(w, http.StatusOK, map[string]any{"message": tr.T("独立管理员密码已清除；全部浏览器会话已吊销。", "Standalone admin password cleared; all browser sessions were revoked.")})
+		return
+	}
+	np := body.NewPassword
+	if len(np) < 8 {
+		s.writeError(w, r, http.StatusBadRequest, "bad_request", tr.T("管理员密码至少需要 8 个字符", "The admin password needs at least 8 characters"), 0)
+		return
+	}
+	if len(np) > 128 {
+		s.writeError(w, r, http.StatusBadRequest, "bad_request", tr.T("管理员密码过长", "The admin password is too long"), 0)
+		return
+	}
+	hash, err := config.HashPassword([]byte(np))
+	if err != nil {
+		s.writeError(w, r, http.StatusInternalServerError, "failed", tr.T("生成密码哈希失败", "Failed to hash the password"), 0)
+		return
+	}
+	if err := s.setAdminHash(hash); err != nil {
+		s.writeError(w, r, http.StatusInternalServerError, "failed", tr.T("保存管理员密码失败: ", "Failed to save the admin password: ")+err.Error(), 0)
+		return
+	}
+	s.Sessions.RevokeAll("")
+	s.log.Info("admin password updated via local API")
+	s.writeData(w, http.StatusOK, map[string]any{"message": tr.T("独立管理员密码已更新；全部浏览器会话已吊销。", "Standalone admin password updated; all browser sessions were revoked.")})
+}
+
+// apiCertRefresh forces a Tailscale certificate renewal. The daemon reloads
+// the certificate on the next TLS handshake.
+func (s *Server) apiCertRefresh(w http.ResponseWriter, r *http.Request) {
+	tr := s.apiLang(r)
+	cfg := s.Config()
+	if !cfg.TLS.Enabled || !cfg.TLS.Tailscale {
+		s.writeError(w, r, http.StatusBadRequest, "bad_request",
+			tr.T("仅启用 Tailscale 证书时可以续期。", "Renewal is available only when the Tailscale certificate is enabled."), 0)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
+	defer cancel()
+	res, err := config.EnsureTailscaleCert(ctx, cfg.TLS.Cert, cfg.TLS.Key, "", cfg.TLS.MinValidity(), true, time.Now())
+	if err != nil {
+		s.writeError(w, r, http.StatusBadGateway, "cert_failed", tr.T("续期证书失败: ", "Certificate renewal failed: ")+err.Error(), 0)
+		return
+	}
+	msg := tr.T("TLS 证书已续期。", "TLS certificate renewed.")
+	if !res.Changed {
+		msg = tr.T("TLS 证书有效，无需续期。", "The TLS certificate is still valid; no renewal was needed.")
+	}
+	s.writeData(w, http.StatusOK, map[string]any{"message": msg, "domain": res.Domain, "not_after": res.NotAfter.Unix(), "fingerprint": res.Fingerprint})
+}
+
+type apiSession struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	IP        string    `json:"ip"`
+	UserAgent string    `json:"user_agent,omitempty"`
+	Created   time.Time `json:"created"`
+	LastSeen  time.Time `json:"last_seen"`
+}
+
+func (s *Server) apiSessions(w http.ResponseWriter, r *http.Request) {
+	list := s.Sessions.List(s.nowTime())
+	out := make([]apiSession, 0, len(list))
+	for _, sn := range list {
+		out = append(out, apiSession{ID: sn.ID, Kind: sn.Kind, IP: sn.IP, UserAgent: sn.UserAgent, Created: sn.Created, LastSeen: sn.LastSeen})
+	}
+	s.writeData(w, http.StatusOK, map[string]any{"sessions": out, "count": len(out)})
+}
+
+func (s *Server) apiRevokeSession(w http.ResponseWriter, r *http.Request) {
+	tr := s.apiLang(r)
+	id := r.PathValue("id")
+	if id == "" || len(id) > 64 {
+		s.writeError(w, r, http.StatusBadRequest, "bad_request", tr.T("无效的会话 ID", "Invalid session ID"), 0)
+		return
+	}
+	if !s.Sessions.RevokeID(id) {
+		s.writeError(w, r, http.StatusNotFound, "not_found", tr.T("会话不存在或已过期。", "Session not found or already expired."), 0)
+		return
+	}
+	s.writeData(w, http.StatusOK, map[string]any{"message": tr.T("会话已吊销。", "Session revoked.")})
 }
 
 func (s *Server) apiApps(w http.ResponseWriter, r *http.Request) {

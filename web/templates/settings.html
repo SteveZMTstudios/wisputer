@@ -121,7 +121,7 @@
     <div class="card">
       <div class="card-header"><h3 class="card-title">{{icon "device-desktop"}} {{.T "设备上的 TUI 与运维" "On-device TUI & operations"}}</h3></div>
       <div class="card-body">
-        <p class="small text-secondary mb-2">{{.T "在设备上（Gh0st 主屏的 Wisputer 应用，或在 SSH 中运行 wisputer tui）可以打开同一套管理功能的终端界面，外观与按键参照 Peers（4 返回 / 5-7 动作 / 8 菜单 / F X 移动 / Enter 打开）。" "On the device (the Wisputer app on the Gh0st home screen, or over SSH with wisputer tui) the same administration features are available as a terminal UI whose layout and keys follow Peers (4 back / 5-7 actions / 8 menu / F X move / Enter open)."}}</p>
+        <p class="small text-secondary mb-2">{{.T "在设备上（Gh0st 主屏的 Wisputer 应用，或在 SSH 中运行 wisputer tui）可以打开同一套管理功能的终端界面，外观与按键参照 Peers（4 返回 / 5-7 动作 / 8 菜单 / F X 移动 / Enter 打开），并提供进程 / 任务管理器、systemd 服务启停、日志左右滚动、证书续期、管理员密码与浏览器会话管理；语言选择保存在 /var/lib/wisputer/ui.json。" "On the device (the Wisputer app on the Gh0st home screen, or over SSH with wisputer tui) the same administration features are available as a terminal UI whose layout and keys follow Peers (4 back / 5-7 actions / 8 menu / F X move / Enter open), with a process/task manager, systemd service control, horizontal log scrolling, certificate renewal, admin password and browser session management; the language choice is saved in /var/lib/wisputer/ui.json."}}</p>
         <p class="small text-secondary mb-2">{{.T "部署 / 卸载：" "Deploy / uninstall:"}} <code>sudo apt-get install ./wisputer_&lt;ver&gt;_arm64.deb</code> · <code>sudo apt-get remove --purge wisputer</code></p>
         <p class="small text-secondary mb-0">{{.T "服务日志：" "Service logs:"}} <code>journalctl -u wisputer</code> · {{.T "配置：" "config:"}} <code>/etc/wisputer/config.json</code></p>
       </div>

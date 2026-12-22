@@ -1634,7 +1634,7 @@ func (v *storeDetailView) menu(m *Model) []menuItem {
 	}
 	items := []menuItem{
 		{Label: m.T("安装 / 更新", "Install / update"), Hint: "i", Action: func(m *Model) tea.Cmd { return v.install(m, v.mirror) }},
-		{Label: m.T("卸载", "Remove"), Hint: "x", Action: func(m *Model) tea.Cmd { return v.confirmRemove(m) }},
+		{Label: m.T("卸载", "Remove"), Hint: "d", Action: func(m *Model) tea.Cmd { return v.confirmRemove(m) }},
 	}
 	if v.installed() != "" {
 		if _, ok := v.appEntry(); ok {
@@ -1694,7 +1694,7 @@ func (v *storeDetailView) Keys(m *Model, k string) (bool, tea.Cmd) {
 		if isOK(k) {
 			return true, m.push(newMenuView(m, v.Title(m), v.menu(m)))
 		}
-	case k == "x":
+	case k == "d":
 		if v.installed() != "" {
 			return true, v.confirmRemove(m)
 		}
@@ -2125,6 +2125,8 @@ type logsView struct {
 	source  string
 	lines   int
 	scroll  int
+	hscroll int
+	lastW   int
 }
 
 func newLogsView() *logsView { return &logsView{loading: true, source: "user", lines: 200} }
@@ -2136,7 +2138,11 @@ func (v *logsView) Title(m *Model) string {
 }
 func (v *logsView) Right(m *Model) string {
 	if v.data != nil {
-		return fmt.Sprintf("%d", len(v.data.Lines))
+		s := fmt.Sprintf("%d", len(v.data.Lines))
+		if v.hscroll > 0 {
+			s += fmt.Sprintf(" · x%d", v.hscroll)
+		}
+		return s
 	}
 	return v.source
 }
@@ -2166,9 +2172,49 @@ func (v *logsView) switchSource(m *Model) tea.Cmd {
 	} else {
 		v.source = "user"
 	}
+	v.hscroll = 0
 	return v.Refresh(m)
 }
+
+func (v *logsView) maxLineWidth() int {
+	if v.data == nil {
+		return 0
+	}
+	maxW := 0
+	for _, l := range v.data.Lines {
+		if w := textWidth(l); w > maxW {
+			maxW = w
+		}
+	}
+	return maxW
+}
+
+// PanX pans the log lines horizontally by delta display cells. It reports
+// whether the offset changed; at column zero a left press returns false so the
+// caller can treat it as Back.
+func (v *logsView) PanX(delta int) bool {
+	if v.data == nil || v.lastW <= 1 {
+		return false
+	}
+	maxX := v.maxLineWidth() - (v.lastW - 1)
+	if maxX < 0 {
+		maxX = 0
+	}
+	next := v.hscroll + delta
+	if next < 0 {
+		next = 0
+	}
+	if next > maxX {
+		next = maxX
+	}
+	if next == v.hscroll {
+		return false
+	}
+	v.hscroll = next
+	return true
+}
 func (v *logsView) Body(m *Model, w, h int) []row {
+	v.lastW = w
 	if v.err != nil && v.data == nil {
 		return errorRows(m, v.err, w)
 	}
@@ -2200,25 +2246,36 @@ func (v *logsView) Body(m *Model, w, h int) []row {
 	if v.scroll < 0 {
 		v.scroll = 0
 	}
+	if maxX := v.maxLineWidth() - (w - 1); maxX > 0 {
+		if v.hscroll > maxX {
+			v.hscroll = maxX
+		}
+	} else {
+		v.hscroll = 0
+	}
 	rows := make([]row, 0, h)
 	end := v.scroll + h
 	if end > len(lines) {
 		end = len(lines)
 	}
 	for _, l := range lines[v.scroll:end] {
-		rows = append(rows, textRow(" "+clip(l, w-1), cWhite, cNone))
+		rows = append(rows, textRow(" "+sliceWidth(l, v.hscroll, w-1), cWhite, cNone))
 	}
 	return rows
 }
 func (v *logsView) Chips(m *Model) []chip {
 	return []chip{
-		{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }},
-		{slot: 2, label: m.T("来源|源", "Source|Sys"), act: func(m *Model) tea.Cmd { return v.switchSource(m) }},
-		{slot: 3, label: m.T("顶部|顶", "Top|End"), act: func(m *Model) tea.Cmd { v.scroll = 0; return nil }},
+		{slot: 1, label: m.T("刷新", "Refresh|Ref"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }},
+		{slot: 2, label: m.T("来源|源", "Source|Src"), act: func(m *Model) tea.Cmd { return v.switchSource(m) }},
+		{slot: 3, label: m.T("右移|→", "→|→"), act: func(m *Model) tea.Cmd { v.PanX(12); return nil }},
 		{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd {
 			return m.push(newMenuView(m, v.Title(m), []menuItem{
 				{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
 				{Label: m.T("切换 用户 / 系统 日志", "Switch user / system journal"), Hint: "s", Action: func(m *Model) tea.Cmd { return v.switchSource(m) }},
+				{Label: m.T("向左滚动 (h / ←)", "Pan left (h / ←)"), Action: func(m *Model) tea.Cmd { v.PanX(-12); return nil }},
+				{Label: m.T("向右滚动 (l / →)", "Pan right (l / →)"), Action: func(m *Model) tea.Cmd { v.PanX(12); return nil }},
+				{Label: m.T("回到行首 (0)", "Back to line start (0)"), Hint: "0", Action: func(m *Model) tea.Cmd { v.hscroll = 0; return nil }},
+				{Label: m.T("回到顶部 (g)", "Back to top (g)"), Hint: "g", Action: func(m *Model) tea.Cmd { v.scroll = 0; return nil }},
 				{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
 			}))
 		}},
@@ -2249,6 +2306,18 @@ func (v *logsView) Keys(m *Model, k string) (bool, tea.Cmd) {
 		return true, nil
 	case k == "s":
 		return true, v.switchSource(m)
+	case k == "h":
+		v.PanX(-4)
+		return true, nil
+	case k == "l":
+		v.PanX(4)
+		return true, nil
+	case k == "0":
+		v.hscroll = 0
+		return true, nil
+	case k == "g":
+		v.scroll = 0
+		return true, nil
 	case k == "r":
 		return true, v.Refresh(m)
 	}
@@ -2261,6 +2330,7 @@ type aboutView struct {
 	data    *apiSystem
 	err     error
 	loading bool
+	scroll  int
 }
 
 func newAboutView() *aboutView             { return &aboutView{loading: true} }
@@ -2291,13 +2361,18 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 		return []row{{bg: cNone}, textRow(" "+m.T("加载中…", "Loading…"), cGrey, cNone)}
 	}
 	d := v.data
-	tls := m.T("关闭（HTTP 明文，仅建议受信局域网）", "off (plain HTTP; trusted LAN only)")
+	tls := m.T("关闭（HTTP 明文，仅限受信局域网）", "off (plain HTTP; trusted LAN only)")
 	if d.TLS {
 		tls = m.T("开启 (HTTPS)", "on (HTTPS)")
 	}
 	admin := m.T("未配置", "not configured")
 	if d.AdminEnabled {
-		admin = m.T("已配置（可在 Web 设置页修改）", "configured (manage in the web Settings page)")
+		admin = m.T("已配置", "configured")
+		if d.AdminSource == "web" {
+			admin += " (" + m.T("Web 设置页", "web settings") + ")"
+		} else if d.AdminSource == "config" {
+			admin += " (" + m.T("配置文件", "config file") + ")"
+		}
 	}
 	lang := "中文"
 	if m.lang != "zh" {
@@ -2315,31 +2390,66 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 	if d.RootMode {
 		owner += " · " + m.T("以 root 运行（特权操作仍校验设备密码）", "running as root (privileged calls still verify the device password)")
 	}
-	webText := v.webStateText(m)
 	pairs := [][2]string{
 		{"wisputer", d.Version},
 		{m.T("主机", "Host"), d.Hostname},
 		{m.T("平台", "Platform"), platform},
-		{m.T("Web 面板", "Web panel"), webText},
+		{m.T("Web 面板", "Web panel"), v.webStateText(m)},
 		{m.T("监听", "Listen"), owner},
 		{"TLS", tls},
-		{m.T("管理员密码", "Admin password"), admin},
-		{m.T("界面语言", "Language"), lang},
 	}
+	if d.TLS {
+		cert := m.T("已启用", "enabled")
+		if d.TLSCert != nil {
+			if d.TLSCert.Error != "" {
+				cert = m.T("证书不可读: ", "certificate unreadable: ") + d.TLSCert.Error
+			} else {
+				exp := time.Unix(d.TLSCert.NotAfter, 0).Format("2006-01-02 15:04")
+				fp := d.TLSCert.Fingerprint
+				if len(fp) > 12 {
+					fp = fp[:12] + "…"
+				}
+				cert = m.T("有效至 ", "valid until ") + exp + " · " + fp
+			}
+		}
+		source := m.T("自有证书", "own certificate")
+		if d.TLSTailscale {
+			source = m.T("Tailscale · 按 c 续期", "Tailscale · press c to renew")
+		}
+		pairs = append(pairs, [2]string{m.T("TLS 证书", "TLS cert"), cert + " · " + source})
+	}
+	pairs = append(pairs, [2]string{m.T("管理员", "Admin"), admin + " · " + m.T("按 a 设置", "press a to set")})
+	pairs = append(pairs, [2]string{m.T("会话", "Sessions"), fmt.Sprintf("%d · %s", d.Sessions, m.T("按 m 管理", "press m to manage"))})
+	pairs = append(pairs, [2]string{m.T("界面语言", "Language"), lang})
 	if d.Gh0stOS {
 		pairs = append(pairs,
 			[2]string{"Shell ctl", ctl},
 			[2]string{m.T("更新", "Updates"), fmt.Sprintf("%s · %d", d.UpdateText, len(d.Update.Packages))},
 		)
 	}
-	rows := kvRows(m, pairs, w, 14)
+	labelW := 14
+	if w < 56 {
+		labelW = 12
+	}
+	rows := kvRows(m, pairs, w, labelW)
 	rows = append(rows, row{bg: cNone})
-	for _, l := range wrapText(m.T("TUI 通过本机 Unix socket 连接 wisputer daemon，不依赖 Web 面板。按 7 或菜单中的“Web 面板开关”可在后台开启或关闭浏览器访问；关闭后 Web 页面不可用，TUI 继续运行。TUI 中的密码只在需要时由 daemon 交给 gh0st-helper 或 sudo，不写入磁盘或日志。",
-		"The TUI talks to the wisputer daemon over the local Unix socket and does not depend on the web panel. Press 7 or use the Web panel switch in the menu to turn browser access on or off in the background; when off, web pages stop while the TUI keeps running. Passwords are passed by the daemon to gh0st-helper or sudo only when needed and are not written to disk or logs."), w-2) {
+	for _, l := range wrapText(m.T("TUI 通过本机 Unix socket 连接 daemon，不依赖 Web 面板。按 7 或 w 开关 Web 面板；按 c 续期 Tailscale 证书；按 a 设置或更换管理员密码；按 d 清除管理员密码；按 m 查看并吊销浏览器会话。以上操作都在 TUI 内完成密码确认或确认对话框，不依赖命令行。",
+		"The TUI talks to the daemon over the local Unix socket and does not depend on the web panel. Press 7 or w to switch the web panel; press c to renew the Tailscale certificate; press a to set or change the admin password; press d to clear it; press m to view and revoke browser sessions. These flows complete confirmation or password prompts inside the TUI without the CLI."), w-2) {
 		rows = append(rows, textRow(" "+l, cGrey, cNone))
 	}
-	return rows
+	if v.scroll > len(rows)-h {
+		v.scroll = maxInt(0, len(rows)-h)
+	}
+	if v.scroll < 0 {
+		v.scroll = 0
+	}
+	end := v.scroll + h
+	if end > len(rows) {
+		end = len(rows)
+	}
+	return rows[v.scroll:end]
 }
+
 func (v *aboutView) webStateText(m *Model) string {
 	if v.data == nil {
 		return "-"
@@ -2386,18 +2496,94 @@ func (v *aboutView) toggleWeb(m *Model) tea.Cmd {
 	return m.runAction(&pendingAction{Path: "/api/web/toggle", Body: map[string]any{"enabled": true}})
 }
 
+func (v *aboutView) renewCert(m *Model) tea.Cmd {
+	if v.data == nil || !v.data.TLS || !v.data.TLSTailscale {
+		return m.setFlash(m.T("仅启用 Tailscale 证书时可续期", "Renewal is available only with a Tailscale certificate"), cYellow)
+	}
+	return m.push(newConfirmView(m.T("立即续期 TLS 证书？", "Renew the TLS certificate now?"),
+		m.T("调用 tailscale cert 为设备 MagicDNS 名称获取新证书并原子替换现有文件。守护进程在下次 TLS 握手读取新证书，无需重启。",
+			"Calls tailscale cert for the device's MagicDNS name and atomically replaces the certificate files. The daemon reads them on the next TLS handshake without a restart."),
+		func(m *Model) tea.Cmd {
+			return m.runAction(&pendingAction{Path: "/api/cert/refresh", Body: map[string]any{}})
+		}))
+}
+
+// adminPrompt collects a new admin password twice and then asks for the
+// device password through the shared password prompt.
+func (v *aboutView) adminPrompt(m *Model, errMsg string) *inputView {
+	iv := &inputView{
+		title:  m.T("独立管理员密码", "Standalone admin password"),
+		prompt: m.T("输入新的管理员密码（至少 8 个字符，最多 128 个字符）。", "Enter the new admin password (8 to 128 characters)."),
+		mask:   true,
+		errMsg: errMsg,
+	}
+	iv.onSubmit = func(m *Model, np string) tea.Cmd {
+		if len(np) < 8 {
+			return m.push(v.adminPrompt(m, m.T("密码至少需要 8 个字符", "The password needs at least 8 characters")))
+		}
+		if len(np) > 128 {
+			return m.push(v.adminPrompt(m, m.T("密码过长", "The password is too long")))
+		}
+		second := &inputView{
+			title:  m.T("再次输入新密码", "Repeat the new password"),
+			prompt: m.T("再次输入新密码以确认。", "Enter the new password again to confirm."),
+			mask:   true,
+		}
+		second.onSubmit = func(m *Model, np2 string) tea.Cmd {
+			if np != np2 {
+				return m.push(v.adminPrompt(m, m.T("两次输入的密码不一致，重新输入。", "The passwords do not match; enter them again.")))
+			}
+			pa := &pendingAction{Path: "/api/admin-password", Body: map[string]any{"new_password": np}, Tool: "account",
+				Reason: m.T("修改管理员密码需要设备密码；成功后全部浏览器会话被吊销（TUI 本地连接不受影响）。",
+					"Changing the admin password requires the device password; after success all browser sessions are revoked (the local TUI stays connected).")}
+			return m.push(newPasswordView(pa, ""))
+		}
+		return m.push(second)
+	}
+	return iv
+}
+
+func (v *aboutView) clearAdmin(m *Model) tea.Cmd {
+	if v.data == nil || !v.data.AdminEnabled {
+		return m.setFlash(m.T("独立管理员密码未配置", "No standalone admin password is configured"), cYellow)
+	}
+	pa := &pendingAction{Path: "/api/admin-password", Body: map[string]any{"clear": true}, Tool: "account",
+		Reason: m.T("清除管理员密码需要设备密码；成功后全部浏览器会话被吊销（TUI 本地连接不受影响）。",
+			"Clearing the admin password requires the device password; after success all browser sessions are revoked (the local TUI stays connected).")}
+	return m.push(newPasswordView(pa, ""))
+}
+
+func (v *aboutView) menu(m *Model) []menuItem {
+	items := []menuItem{
+		{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
+		{Label: v.webToggleLabel(m) + m.T("（Web 面板开关）", " (web panel switch)"), Hint: "w", Action: func(m *Model) tea.Cmd { return v.toggleWeb(m) }},
+	}
+	if v.data != nil && v.data.TLS && v.data.TLSTailscale {
+		items = append(items, menuItem{Label: m.T("续期 TLS 证书 (Tailscale)", "Renew TLS certificate (Tailscale)"), Hint: "c", Action: func(m *Model) tea.Cmd { return v.renewCert(m) }})
+	}
+	if v.data != nil && v.data.AdminEnabled {
+		items = append(items,
+			menuItem{Label: m.T("更换管理员密码", "Change admin password"), Hint: "a", Action: func(m *Model) tea.Cmd { return m.push(v.adminPrompt(m, "")) }},
+			menuItem{Label: m.T("清除管理员密码", "Clear admin password"), Hint: "d", Action: func(m *Model) tea.Cmd { return v.clearAdmin(m) }},
+		)
+	} else {
+		items = append(items, menuItem{Label: m.T("设置管理员密码", "Set admin password"), Hint: "a", Action: func(m *Model) tea.Cmd { return m.push(v.adminPrompt(m, "")) }})
+	}
+	items = append(items,
+		menuItem{Label: m.T("管理浏览器会话", "Manage browser sessions"), Hint: "m", Action: func(m *Model) tea.Cmd { return m.push(newSessionsView()) }},
+		menuItem{Label: m.T("切换语言 (中文/English)", "Switch language (中文/English)"), Hint: "L", Action: func(m *Model) tea.Cmd { return m.toggleLang() }},
+		menuItem{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
+	)
+	return items
+}
+
 func (v *aboutView) Chips(m *Model) []chip {
 	return []chip{
 		{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }},
 		{slot: 2, label: m.T("语言", "Language|Lang"), act: func(m *Model) tea.Cmd { return m.toggleLang() }},
 		{slot: 3, label: v.webToggleLabel(m), act: func(m *Model) tea.Cmd { return v.toggleWeb(m) }},
 		{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd {
-			return m.push(newMenuView(m, m.T("关于 wisputer", "About wisputer"), []menuItem{
-				{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
-				{Label: v.webToggleLabel(m) + m.T("（Web 面板开关）", " (web panel switch)"), Hint: "w", Action: func(m *Model) tea.Cmd { return v.toggleWeb(m) }},
-				{Label: m.T("切换语言 (中文/English)", "Switch language (中文/English)"), Hint: "L", Action: func(m *Model) tea.Cmd { return m.toggleLang() }},
-				{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
-			}))
+			return m.push(newMenuView(m, m.T("关于 wisputer", "About wisputer"), v.menu(m)))
 		}},
 	}
 }
@@ -2405,13 +2591,175 @@ func (v *aboutView) Typing() bool                  { return false }
 func (v *aboutView) Footer(m *Model) [][2]string   { return nil }
 func (v *aboutView) Back(m *Model) (bool, tea.Cmd) { return false, nil }
 func (v *aboutView) Keys(m *Model, k string) (bool, tea.Cmd) {
+	switch {
+	case isUp(k):
+		v.scroll--
+		return true, nil
+	case isDown(k):
+		v.scroll++
+		return true, nil
+	case isPgUp(k):
+		v.scroll -= 8
+		return true, nil
+	case isPgDn(k):
+		v.scroll += 8
+		return true, nil
+	}
 	switch k {
 	case "r":
 		return true, v.Refresh(m)
 	case "w":
 		return true, v.toggleWeb(m)
+	case "c":
+		return true, v.renewCert(m)
+	case "a":
+		return true, m.push(v.adminPrompt(m, ""))
+	case "d":
+		return true, v.clearAdmin(m)
+	case "m":
+		return true, m.push(newSessionsView())
 	case "L":
 		return true, m.toggleLang()
+	}
+	return false, nil
+}
+
+// --- browser sessions ---------------------------------------------------------
+
+type sessionsView struct {
+	data    []apiSession
+	err     error
+	loading bool
+	sel     int
+	top     int
+}
+
+type sessionsMsg struct {
+	data []apiSession
+	err  error
+}
+
+func newSessionsView() *sessionsView { return &sessionsView{loading: true} }
+
+func fetchSessionsCmd(c *Client, lang string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		var out struct {
+			Sessions []apiSession `json:"sessions"`
+		}
+		err := c.Get(ctx, "/api/sessions", lang, &out)
+		return sessionsMsg{data: out.Sessions, err: err}
+	}
+}
+func (v *sessionsView) Title(m *Model) string { return m.T("浏览器会话", "Browser sessions") }
+func (v *sessionsView) Right(m *Model) string {
+	if v.data == nil {
+		return "sessions"
+	}
+	return fmt.Sprintf("%d", len(v.data))
+}
+func (v *sessionsView) Init(m *Model) tea.Cmd { return fetchSessionsCmd(m.client, string(m.lang)) }
+func (v *sessionsView) Refresh(m *Model) tea.Cmd {
+	v.loading = true
+	return v.Init(m)
+}
+func (v *sessionsView) Update(m *Model, msg tea.Msg) (bool, tea.Cmd) {
+	if sm, ok := msg.(sessionsMsg); ok {
+		v.loading = false
+		v.err = sm.err
+		if sm.err == nil {
+			v.data = sm.data
+			if n := len(v.data); v.sel >= n {
+				v.sel = maxInt(0, n-1)
+			}
+		}
+		return true, nil
+	}
+	return false, nil
+}
+func (v *sessionsView) Body(m *Model, w, h int) []row {
+	if v.data == nil && v.err == nil {
+		return []row{{bg: cNone}, textRow(" "+m.T("加载中…", "Loading…"), cGrey, cNone)}
+	}
+	if v.err != nil {
+		return errorRows(m, v.err, w)
+	}
+	if len(v.data) == 0 {
+		return emptyRows(m.T("没有浏览器会话", "No browser sessions"), w, cGrey)
+	}
+	v.sel = moveSel(v.sel, 0, len(v.data))
+	v.top = clampScroll(v.sel, v.top, h, len(v.data))
+	var rows []row
+	for i := v.top; i < len(v.data) && len(rows) < h; i++ {
+		s := v.data[i]
+		sel := i == v.sel
+		bg := cNone
+		if sel {
+			bg = bgSel
+		}
+		r := row{bg: bg}
+		cur := " "
+		if sel {
+			cur = glyphCursor
+		}
+		r.add(cur+" ", style{fg: cLtBlue, bg: bg, bold: true})
+		r.add(pad(s.Kind, 6, false), style{fg: cWhite, bg: bg, bold: sel})
+		r.add(" "+pad(s.IP, 12, false), style{fg: cGrey, bg: bg})
+		r.add(" "+pad(s.LastSeen.Local().Format("01-02 15:04"), 11, false), style{fg: cGrey, bg: bg})
+		r.add(" "+clip(s.ID, 8), style{fg: cGrey, bg: bg})
+		if rem := w - 43; rem > 3 {
+			r.add(" "+clip(s.UserAgent, rem-1), style{fg: cGrey, bg: bg})
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+func (v *sessionsView) revokeSelected(m *Model) tea.Cmd {
+	if v.sel < 0 || v.sel >= len(v.data) {
+		return m.setFlash(m.T("没有可吊销的会话", "No session to revoke"), cYellow)
+	}
+	s := v.data[v.sel]
+	return m.push(newConfirmView(m.T("吊销浏览器会话？", "Revoke browser session?"),
+		m.Tf("会话 %s（%s · %s）会立即退出，下一次请求需要重新登录。", "Session %s (%s · %s) is signed out at once and must sign in again on its next request.", s.ID, s.Kind, s.IP),
+		func(m *Model) tea.Cmd {
+			return m.runAction(&pendingAction{Path: "/api/sessions/" + s.ID + "/revoke", Body: map[string]any{}})
+		}))
+}
+func (v *sessionsView) Chips(m *Model) []chip {
+	return []chip{
+		{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }},
+		{slot: 2, label: m.T("吊销|撤", "Revoke|Del"), style: "danger", act: func(m *Model) tea.Cmd { return v.revokeSelected(m) }},
+		{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd {
+			return m.push(newMenuView(m, v.Title(m), []menuItem{
+				{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
+				{Label: m.T("吊销所选会话", "Revoke selected session"), Hint: "d", Action: func(m *Model) tea.Cmd { return v.revokeSelected(m) }},
+				{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
+			}))
+		}},
+	}
+}
+func (v *sessionsView) Typing() bool                  { return false }
+func (v *sessionsView) Footer(m *Model) [][2]string   { return nil }
+func (v *sessionsView) Back(m *Model) (bool, tea.Cmd) { return false, nil }
+func (v *sessionsView) Keys(m *Model, k string) (bool, tea.Cmd) {
+	switch {
+	case isUp(k):
+		v.sel = moveSel(v.sel, -1, len(v.data))
+		return true, nil
+	case isDown(k):
+		v.sel = moveSel(v.sel, 1, len(v.data))
+		return true, nil
+	case isPgUp(k):
+		v.sel = moveSel(v.sel, -6, len(v.data))
+		return true, nil
+	case isPgDn(k):
+		v.sel = moveSel(v.sel, 6, len(v.data))
+		return true, nil
+	case k == "r":
+		return true, v.Refresh(m)
+	case k == "d" || isOK(k):
+		return true, v.revokeSelected(m)
 	}
 	return false, nil
 }
