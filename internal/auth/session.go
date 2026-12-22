@@ -1,6 +1,6 @@
-// Package auth implements wisputer's web sessions, CSRF tokens and login rate
-// limiting. Password checking itself lives with gh0st (unix_chkpwd) and
-// config (Argon2id).
+// Package auth implements wisputer's anonymous browser sessions and CSRF
+// tokens. Access control belongs to the OS and the allowed CIDR list; this
+// package never handles passwords.
 package auth
 
 import (
@@ -19,11 +19,11 @@ import (
 	"wisputer/internal/config"
 )
 
-// Session is one signed-in browser. The raw token is only in the cookie; the
+// Session is one browser session. The raw token is only in the cookie; the
 // store keeps its SHA-256 as the map key.
 type Session struct {
 	ID        string    `json:"id"`
-	Kind      string    `json:"kind"` // device or admin
+	Kind      string    `json:"kind"` // web
 	Created   time.Time `json:"created"`
 	LastSeen  time.Time `json:"last_seen"`
 	IdleUntil time.Time `json:"idle_until"`
@@ -93,8 +93,8 @@ func newID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// Create starts a session for kind ("device" or "admin") and returns the raw
-// cookie token and the session record (including its CSRF token).
+// Create starts a browser session and returns the raw cookie token and the
+// session record (including its CSRF token).
 func (s *Store) Create(kind, ip, ua string, now time.Time) (string, *Session, error) {
 	token, err := randomToken(32)
 	if err != nil {
@@ -288,15 +288,6 @@ func (s *Store) saveLocked() error {
 	}
 	s.dirty = false
 	return nil
-}
-
-// VerifyAdminPassword checks pw against the configured Argon2id hash. A
-// missing hash never verifies.
-func VerifyAdminPassword(hash string, pw []byte) bool {
-	if hash == "" || len(pw) == 0 {
-		return false
-	}
-	return config.VerifyPassword(hash, pw)
 }
 
 var ErrNoSecret = errors.New("csrf token mismatch")

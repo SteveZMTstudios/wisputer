@@ -46,18 +46,16 @@ type actionDoneMsg struct {
 	pending *pendingAction
 }
 
-// pendingAction is a JSON API write that may need the device password.
 type prefsMsg struct {
 	lang  i18n.Lang
 	err   error
 	saved bool
 }
 
+// pendingAction is a JSON API write. No action carries a password.
 type pendingAction struct {
-	Path   string
-	Body   map[string]any
-	Tool   string // "helper", "sudo" or "account"
-	Reason string
+	Path string
+	Body map[string]any
 }
 
 // Model is the Bubble Tea model for `wisputer tui`.
@@ -105,7 +103,7 @@ func newModelWithPrefs(client *Client, lang i18n.Lang, compact, allowPref bool) 
 	return m
 }
 
-// SetLive enables periodic refresh in the processes and services views.
+// SetLive enables periodic refresh in the processes view.
 func (m *Model) SetLive(live bool) { m.live = live }
 
 // DetectLang picks the TUI language: WISPUTER_LANG, then LANG/LC_ALL, default en.
@@ -339,10 +337,6 @@ func (m *Model) backOrPop() tea.Cmd {
 
 func (m *Model) handleActionDone(msg actionDoneMsg) tea.Cmd {
 	if msg.err == nil {
-		// Close a password prompt that submitted this action.
-		if _, ok := m.top().(*passwordView); ok {
-			m.popSilent()
-		}
 		if _, ok := m.top().(*inputView); ok {
 			m.popSilent()
 		}
@@ -356,37 +350,12 @@ func (m *Model) handleActionDone(msg actionDoneMsg) tea.Cmd {
 		return tea.Batch(cmds...)
 	}
 	var ae *APIError
-	if !errors.As(msg.err, &ae) {
-		m.stack = append(m.stack, newNoticeView(m.T("操作失败", "Action failed"), msg.err.Error()))
+	if errors.As(msg.err, &ae) {
+		m.stack = append(m.stack, newNoticeView(m.T("操作失败", "Action failed"), ae.Error()))
 		return nil
 	}
-	switch ae.Code {
-	case "reauth_required":
-		if _, ok := m.top().(*passwordView); ok {
-			m.popSilent()
-		}
-		pv := newPasswordView(msg.pending, "")
-		return m.push(pv)
-	case "wrong_password":
-		if pv, ok := m.top().(*passwordView); ok {
-			pv.errMsg = m.T("设备密码错误", "Wrong device password")
-			pv.value = ""
-			return nil
-		}
-		return m.push(newPasswordView(msg.pending, m.T("设备密码错误", "Wrong device password")))
-	case "locked":
-		if _, ok := m.top().(*passwordView); ok {
-			m.popSilent()
-		}
-		m.stack = append(m.stack, newNoticeView(m.T("暂时锁定", "Temporarily locked"), ae.Message))
-		return nil
-	default:
-		if _, ok := m.top().(*passwordView); ok {
-			m.popSilent()
-		}
-		m.stack = append(m.stack, newNoticeView(m.T("操作失败", "Action failed"), ae.Message))
-		return nil
-	}
+	m.stack = append(m.stack, newNoticeView(m.T("操作失败", "Action failed"), msg.err.Error()))
+	return nil
 }
 
 // runAction sends a pending action and returns the resulting command.
@@ -407,18 +376,6 @@ func (m *Model) runAction(pa *pendingAction) tea.Cmd {
 		err := c.Post(ctx, pa.Path, lang, body, &out)
 		return actionDoneMsg{msg: out.Message, err: err, pending: pa}
 	}
-}
-
-// withPassword returns a copy of pa with the password filled in.
-func withPassword(pa *pendingAction, pw string) *pendingAction {
-	body := map[string]any{}
-	for k, v := range pa.Body {
-		body[k] = v
-	}
-	body["password"] = pw
-	cp := *pa
-	cp.Body = body
-	return &cp
 }
 
 // View implements tea.Model.

@@ -2,54 +2,58 @@ package gh0st
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"wisputer/internal/runner"
 )
 
-// ShellPID asks the user manager for gh0st.service's main pid. It uses the
-// caller's environment (XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS), which the
-// systemd unit sets explicitly.
-func ShellPID(ctx context.Context, r runner.Runner, p Paths) (int, error) {
-	if r == nil {
-		r = runner.OS{}
+// ShellPID finds the running Gh0st shell's main process for the current user
+// by reading /proc, without invoking systemctl.
+func ShellPID(ctx context.Context, p Paths) (int, error) {
+	_ = ctx
+	uid := os.Getuid()
+	ents, err := os.ReadDir("/proc")
+	if err != nil {
+		return 0, fmt.Errorf("list /proc: %w", err)
 	}
-	sc := p.Systemctl
-	if sc == "" {
-		sc = "/usr/bin/systemctl"
-	}
-	res := r.Run(ctx, runner.Request{
-		Path:    sc,
-		Args:    []string{"--user", "show", "-p", "MainPID", "--value", "gh0st.service"},
-		Timeout: 4 * time.Second,
-	})
-	if res.Err != nil || res.ExitCode != 0 {
-		return 0, fmt.Errorf("query gh0st.service: %s", firstLineOr(res.Stderr, res.Err))
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(res.Stdout)))
-	if err != nil || pid <= 1 {
-		return 0, fmt.Errorf("gh0st.service has no main pid (%q)", strings.TrimSpace(string(res.Stdout)))
-	}
-	// When /proc is available, make sure this really is the Gh0st shell before
-	// sending it a signal.
-	if cmd, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil {
+	for _, e := range ents {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid <= 1 {
+			continue
+		}
+		dir := filepath.Join("/proc", e.Name())
+		fi, err := os.Stat(dir)
+		if err != nil {
+			continue
+		}
+		if uid >= 0 {
+			if owner, _ := OwnerUID(fi); owner != ^uint32(0) && int(owner) != uid {
+				continue
+			}
+		}
+		cmd, err := os.ReadFile(filepath.Join(dir, "cmdline"))
+		if err != nil || len(cmd) == 0 {
+			continue
+		}
 		line := strings.ReplaceAll(string(cmd), "\x00", " ")
-		if !strings.Contains(line, "gh0st") || !strings.Contains(line, "shell") {
-			return 0, fmt.Errorf("pid %d is not the gh0st shell", pid)
+		if strings.Contains(line, "gh0st") && strings.Contains(line, "shell") {
+			return pid, nil
 		}
 	}
-	return pid, nil
+	return 0, errors.New("gh0st shell process not found")
 }
 
-// ReloadShell sends SIGHUP to the Gh0st shell so it re-reads config.json,
-// settings and pins and rescans applications. Errors are returned for logging
-// only; callers still report the settings change as saved.
+// ReloadShell sends SIGHUP to the user's Gh0st shell so it re-reads config,
+// settings and pins and rescans applications. It needs no privilege beyond
+// the current user.
 func ReloadShell(ctx context.Context, r runner.Runner, p Paths) (int, error) {
-	pid, err := ShellPID(ctx, r, p)
+	_ = r
+	pid, err := ShellPID(ctx, p)
 	if err != nil {
 		return 0, err
 	}
@@ -57,14 +61,4 @@ func ReloadShell(ctx context.Context, r runner.Runner, p Paths) (int, error) {
 		return pid, err
 	}
 	return pid, nil
-}
-
-func firstLineOr(b []byte, err error) string {
-	if s := runner.Line(b); s != "" {
-		return s
-	}
-	if err != nil {
-		return err.Error()
-	}
-	return "command failed"
 }

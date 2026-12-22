@@ -7,18 +7,16 @@ import (
 )
 
 // IsGh0stOS reports whether the daemon is running on Gh0st OS. Gh0st ships
-// the gh0st-helper executable and /usr/share/gh0st/applications; the stock
-// M5Stack Cardputer Zero system (APPLaunch) has neither, so Gh0st-only
-// controls (isolation, root access, permissions, background, Store engine,
-// system updates, shell control) are hidden or refused there.
+// the gh0st binary and /usr/share/gh0st/applications; the stock M5Stack
+// Cardputer Zero system (APPLaunch) has neither.
 func (p Paths) IsGh0stOS() bool {
 	if p.AppsOurs != "" {
 		if fi, err := os.Stat(p.AppsOurs); err == nil && fi.IsDir() {
 			return true
 		}
 	}
-	if p.Helper != "" {
-		if fi, err := os.Stat(p.Helper); err == nil && !fi.IsDir() {
+	if p.Gh0stBin != "" {
+		if fi, err := os.Stat(p.Gh0stBin); err == nil && !fi.IsDir() {
 			return true
 		}
 	}

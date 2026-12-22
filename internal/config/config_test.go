@@ -17,10 +17,10 @@ func TestDefaultsAndValidation(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatalf("default invalid: %v", err)
 	}
-	if c.Listen != "0.0.0.0:443" || !c.LanOnly || c.Limits.LoginFailures != 3 || c.Session.IdleMinutes != 30 {
+	if c.Listen != "0.0.0.0:443" || !c.LanOnly || c.Session.IdleMinutes != 30 {
 		t.Errorf("unexpected defaults: %+v", c)
 	}
-	if !c.TLS.Enabled || !c.TLS.Tailscale || c.TLS.Cert != DefaultTLSCert || c.TLS.Key != DefaultTLSKey || c.TLS.MinValidity() != 720*time.Hour {
+	if !c.TLS.Enabled || !c.TLS.Tailscale || c.TLS.Cert != DefaultTLSCert() || c.TLS.Key != DefaultTLSKey() || c.TLS.MinValidity() != 720*time.Hour {
 		t.Errorf("unexpected TLS defaults: %+v", c.TLS)
 	}
 	bad := *c
@@ -33,11 +33,6 @@ func TestDefaultsAndValidation(t *testing.T) {
 	if err := bad.Validate(); err == nil {
 		t.Error("tls enabled without cert accepted")
 	}
-	bad = *c
-	bad.Auth.DeviceUser = "bad user"
-	if err := bad.Validate(); err == nil {
-		t.Error("invalid device user accepted")
-	}
 }
 
 func TestLoadMissingAndPartial(t *testing.T) {
@@ -47,14 +42,14 @@ func TestLoadMissingAndPartial(t *testing.T) {
 		t.Fatalf("missing config: %+v %v", c, err)
 	}
 	path := filepath.Join(dir, "config.json")
-	if err := os.WriteFile(path, []byte(`{"listen":"127.0.0.1:9000","auth":{"device_user":"alice"}}`), 0o640); err != nil {
+	if err := os.WriteFile(path, []byte(`{"listen":"127.0.0.1:9000"}`), 0o640); err != nil {
 		t.Fatal(err)
 	}
 	c, err = Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != "127.0.0.1:9000" || c.Auth.DeviceUser != "alice" || !c.LanOnly || c.Auth.AllowDevicePassword != true {
+	if c.Listen != "127.0.0.1:9000" || !c.LanOnly {
 		t.Errorf("partial merge wrong: %+v", c)
 	}
 	if err := os.WriteFile(path, []byte("{broken"), 0o640); err != nil {
@@ -111,31 +106,6 @@ func TestSaveAndWriteAtomic(t *testing.T) {
 		if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
 			t.Errorf("existing mode not preserved: %o", fi.Mode().Perm())
 		}
-	}
-}
-
-func TestPasswordHashing(t *testing.T) {
-	h, err := HashPassword([]byte("s3cret-pass"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if h == "s3cret-pass" || !VerifyPassword(h, []byte("s3cret-pass")) {
-		t.Fatalf("hash/verify failed: %s", h)
-	}
-	if VerifyPassword(h, []byte("wrong")) {
-		t.Error("wrong password verified")
-	}
-	h2, _ := HashPassword([]byte("s3cret-pass"))
-	if h == h2 {
-		t.Error("hashes should use random salts")
-	}
-	for _, bad := range []string{"", "plain", "$argon2id$v=19$m=0,t=1,p=1$AAAA$AAAA", "$argon2i$v=19$m=1024,t=1,p=1$AAAA$AAAA"} {
-		if VerifyPassword(bad, []byte("x")) {
-			t.Errorf("malformed hash %q verified", bad)
-		}
-	}
-	if _, err := HashPassword(nil); err == nil {
-		t.Error("empty password hashed")
 	}
 }
 

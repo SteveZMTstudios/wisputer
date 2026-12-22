@@ -28,7 +28,7 @@ import (
 
 const cookieName = "wisputer_session"
 
-// Server owns all HTTP handlers and the shared services behind them.
+// Server owns the HTTP handlers and shared read-only state collectors.
 type Server struct {
 	cfgMu    sync.RWMutex
 	cfg      *config.Config
@@ -37,15 +37,8 @@ type Server struct {
 	prefLang string
 	P        gh0st.Paths
 	Runner   runner.Runner
-	Helper   gh0st.Helper
-	Sudoer   gh0st.Sudoer
 	Sys      *system.Collector
-	Ctl      *gh0st.ShellCtl
 	Sessions *auth.Store
-	LoginLim *auth.Limiter
-	PrivLim  *auth.Limiter
-	Jobs     *JobManager
-	Uploads  *UploadStore
 	Pages    map[string]*template.Template
 	Icons    map[string]template.HTML
 	Version  string
@@ -66,10 +59,9 @@ type Options struct {
 	Version    string
 	Now        func() time.Time
 	Logger     *slog.Logger
-	ShellCtl   *gh0st.ShellCtl // optional override for tests
 }
 
-// New builds a Server, creates its state directories and parses templates.
+// New builds a Server, creates its state directory and parses templates.
 func New(o Options) (*Server, error) {
 	cfg := o.Config
 	if cfg == nil {
@@ -89,12 +81,6 @@ func New(o Options) (*Server, error) {
 	if err := os.MkdirAll(o.Paths.StateDir, 0o700); err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Join(o.Paths.StateDir, "uploads"), 0o700); err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(filepath.Join(o.Paths.StateDir, "jobs"), 0o700); err != nil {
-		return nil, err
-	}
 	nowf := o.Now
 	if nowf == nil {
 		nowf = time.Now
@@ -105,24 +91,13 @@ func New(o Options) (*Server, error) {
 	}
 	s := &Server{
 		cfg: cfg, cfgPath: o.ConfigPath, P: o.Paths, Runner: r,
-		Helper: gh0st.Helper{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
-		Sudoer: gh0st.Sudoer{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
 		Sessions: auth.NewStore(filepath.Join(o.Paths.StateDir, "sessions.json"),
 			time.Duration(cfg.Session.IdleMinutes)*time.Minute, time.Duration(cfg.Session.AbsoluteHours)*time.Hour),
-		LoginLim: auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
-		PrivLim:  auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
-		Version:  o.Version, allowed: allowed, now: nowf, log: logger,
+		Version: o.Version, allowed: allowed, now: nowf, log: logger,
 		termSem: make(chan struct{}, cfg.Limits.MaxTerminalSessions),
 	}
 	s.Sys = &system.Collector{Runner: r, Paths: o.Paths}
 	s.prefLang = s.loadPrefs()
-	if o.ShellCtl != nil {
-		s.Ctl = o.ShellCtl
-	} else {
-		s.Ctl = gh0st.NewShellCtl("")
-	}
-	s.Jobs = NewJobManager(filepath.Join(o.Paths.StateDir, "jobs"), o.Paths.Home, logger)
-	s.Uploads = NewUploadStore(filepath.Join(o.Paths.StateDir, "uploads"), cfg.Limits.MaxUploadMB)
 	s.web = newWebRuntime(s, logger, filepath.Join(o.Paths.StateDir, "web.json"))
 	if err := s.loadTemplates(); err != nil {
 		return nil, err
@@ -154,13 +129,11 @@ func (s *Server) SetConfig(cfg *config.Config) error {
 	return nil
 }
 
-// Close waits briefly for background jobs to finish logging (they keep
-// running in their own processes; this only stops job goroutines cleanly).
+// Close stops the browser listener.
 func (s *Server) Close() {
 	if s.web != nil {
 		s.web.close()
 	}
-	s.Jobs.Close()
 }
 
 func (s *Server) nowTime() time.Time { return s.now() }
@@ -171,9 +144,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /static/", staticHandler())
 
 	mux.HandleFunc("GET /lang/{code}", s.handleLang)
-	mux.HandleFunc("GET /login", s.handleLoginPage)
-	mux.HandleFunc("POST /login", s.handleLoginPost)
-	mux.HandleFunc("POST /logout", s.requireAuth(s.requireCSRF(s.handleLogout)))
 
 	mux.HandleFunc("GET /{$}", s.requireAuth(s.handleDashboard))
 	mux.HandleFunc("GET /dashboard/fragment", s.requireAuth(s.handleDashboardFragment))
@@ -187,16 +157,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /store", s.requireAuth(s.handleStore))
 	mux.HandleFunc("GET /store/{pkg}", s.requireAuth(s.handleStoreDetail))
 	mux.HandleFunc("GET /store/icon/{pkg}", s.requireAuth(s.handleStoreIcon))
-	mux.HandleFunc("POST /store/action", s.requireAuth(s.requireCSRF(s.handleStoreActionForm)))
-	mux.HandleFunc("GET /store/status/fragment", s.requireAuth(s.handleStoreStatusFragment))
 
 	mux.HandleFunc("GET /packages", s.requireAuth(s.handlePackages))
 	mux.HandleFunc("GET /packages/status/fragment", s.requireAuth(s.handlePackagesStatusFragment))
-	mux.HandleFunc("POST /packages/upload", s.requireAuth(s.requireCSRF(s.handleUpload)))
-	mux.HandleFunc("POST /packages/install", s.requireAuth(s.requireCSRF(s.handleInstallUpload)))
-	mux.HandleFunc("POST /packages/remove", s.requireAuth(s.requireCSRF(s.handleRemovePackage)))
-	mux.HandleFunc("POST /packages/uploads/{id}/discard", s.requireAuth(s.requireCSRF(s.handleDiscardUpload)))
-	mux.HandleFunc("POST /system/update/action", s.requireAuth(s.requireCSRF(s.handleUpdateActionForm)))
 
 	mux.HandleFunc("GET /logs", s.requireAuth(s.handleLogs))
 	mux.HandleFunc("GET /logs/fragment", s.requireAuth(s.handleLogsFragment))
@@ -205,30 +168,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /processes/fragment", s.requireAuth(s.handleProcessesFragment))
 	mux.HandleFunc("POST /processes/signal", s.requireAuth(s.requireCSRF(s.handleProcessSignalForm)))
 
-	mux.HandleFunc("GET /services", s.requireAuth(s.handleServices))
-	mux.HandleFunc("GET /services/fragment", s.requireAuth(s.handleServicesFragment))
-	mux.HandleFunc("POST /services/action", s.requireAuth(s.requireCSRF(s.handleServiceActionForm)))
-
 	mux.HandleFunc("GET /terminal", s.requireAuth(s.handleTerminalPage))
 	mux.HandleFunc("GET /ws/terminal", s.handleTerminalWS)
-	mux.HandleFunc("GET /jobs/{id}", s.requireAuth(s.handleJobPage))
-	mux.HandleFunc("GET /jobs/{id}/fragment", s.requireAuth(s.handleJobFragment))
 
 	mux.HandleFunc("GET /settings", s.requireAuth(s.handleSettings))
 	mux.HandleFunc("POST /settings/web/toggle", s.requireAuth(s.requireCSRF(s.handleWebToggleForm)))
-	mux.HandleFunc("POST /settings/sessions/{id}/revoke", s.requireAuth(s.requireCSRF(s.handleRevokeSession)))
-	mux.HandleFunc("POST /settings/sessions/revoke-others", s.requireAuth(s.requireCSRF(s.handleRevokeOthers)))
-	mux.HandleFunc("POST /settings/admin-password", s.requireAuth(s.requireCSRF(s.handleAdminPasswordForm)))
-	mux.HandleFunc("POST /settings/admin-password/clear", s.requireAuth(s.requireCSRF(s.handleAdminPasswordClear)))
 
 	s.apiRoutes(mux, true)
 
 	return s.securityHeaders(s.lanOnly(mux))
 }
 
-// LocalHandler returns a handler for the Unix control socket used by the TUI.
-// It exposes only the JSON API, without cookie authentication: access is
-// restricted by the socket's 0600 mode and SO_PEERCRED uid check.
+// LocalHandler exposes the JSON API for the local Unix control socket. Access
+// is restricted by socket mode and SO_PEERCRED.
 func (s *Server) LocalHandler() http.Handler {
 	mux := http.NewServeMux()
 	s.apiRoutes(mux, false)
@@ -252,8 +204,6 @@ func staticHandler() http.Handler {
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
-		// http.FileServer resolves paths relative to the FS root, so strip
-		// the /static/ mount prefix before serving.
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = "/" + p
 		r2.URL.RawPath = ""
@@ -318,34 +268,45 @@ func (s *Server) lanOnly(next http.Handler) http.Handler {
 
 func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
 
+// requireAuth attaches a browser session. No password is involved: access is
+// gated by the bind address, lan_only CIDRs and the OS account the service
+// runs as. A session provides a per-browser CSRF token.
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		now := s.nowTime()
 		var sess *auth.Session
 		if c, err := r.Cookie(cookieName); err == nil {
-			if rec, ok := s.Sessions.Lookup(c.Value, s.nowTime()); ok {
+			if rec, ok := s.Sessions.Lookup(c.Value, now); ok {
 				sess = rec
 			}
 		}
 		if sess == nil {
-			if strings.HasPrefix(r.URL.Path, "/api/") {
-				s.writeError(w, r, http.StatusUnauthorized, "unauthorized", "login required", 0)
+			ip := "unknown"
+			if pip := clientIP(r); pip != nil {
+				ip = pip.String()
+			}
+			token, rec, err := s.Sessions.Create("web", ip, r.UserAgent(), now)
+			if err != nil {
+				s.log.Error("create browser session", "err", err)
+				s.writeError(w, r, http.StatusInternalServerError, "failed", "cannot create browser session", 0)
 				return
 			}
-			if isHTMX(r) {
-				w.Header().Set("HX-Redirect", "/login")
-				w.WriteHeader(http.StatusUnauthorized)
-				return
+			maxAge := -1
+			if h := s.Config().Session.AbsoluteHours; h > 0 {
+				maxAge = h * 3600
 			}
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
+			http.SetCookie(w, &http.Cookie{
+				Name: cookieName, Value: token, Path: "/", HttpOnly: true,
+				SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: maxAge,
+			})
+			sess = rec
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), ctxSession, sess)))
 	}
 }
 
 // sameOrigin checks Origin / Sec-Fetch-Site for state-changing browser
-// requests. Requests without Origin (curl, scripts) are allowed; cookie
-// carrying cross-site requests always carry Origin in modern browsers.
+// requests.
 func sameOrigin(r *http.Request) bool {
 	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
 		return false
@@ -365,7 +326,7 @@ func (s *Server) requireCSRF(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		sess := sessionFrom(r)
 		if sess == nil {
-			s.writeError(w, r, http.StatusUnauthorized, "unauthorized", "login required", 0)
+			s.writeError(w, r, http.StatusUnauthorized, "unauthorized", "session missing", 0)
 			return
 		}
 		if !sameOrigin(r) {
@@ -373,21 +334,9 @@ func (s *Server) requireCSRF(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		tok := r.Header.Get("X-CSRF-Token")
-		if tok == "" {
-			ct := r.Header.Get("Content-Type")
-			switch {
-			case strings.HasPrefix(ct, "application/x-www-form-urlencoded"):
-				_ = r.ParseForm()
-				tok = r.PostForm.Get("_csrf")
-			case strings.HasPrefix(ct, "multipart/form-data"):
-				// Non-HTMX multipart forms carry the token as a form field, so
-				// the body has to be parsed here. Apply the upload limit first so
-				// an oversized body is rejected before touching disk.
-				r.Body = http.MaxBytesReader(w, r.Body, s.maxUploadBytes()+(4<<20))
-				if err := r.ParseMultipartForm(8 << 20); err == nil {
-					tok = r.FormValue("_csrf")
-				}
-			}
+		if tok == "" && strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+			_ = r.ParseForm()
+			tok = r.PostForm.Get("_csrf")
 		}
 		if err := auth.CheckCSRF(sess, tok); err != nil {
 			s.writeError(w, r, http.StatusForbidden, "bad_csrf", "missing or invalid CSRF token", 0)
@@ -422,12 +371,6 @@ func (s *Server) writeData(w http.ResponseWriter, status int, data any) {
 	s.writeJSON(w, status, apiEnvelope{OK: true, Data: data})
 }
 
-func (s *Server) writeAPIError(w http.ResponseWriter, status int, code, msg string) {
-	s.writeJSON(w, status, apiEnvelope{OK: false, Error: &apiError{Code: code, Message: msg}})
-}
-
-// writeError is used by both JSON endpoints (when the request wants JSON) and
-// HTMX/HTML form posts (which receive a small alert fragment or page error).
 func (s *Server) writeError(w http.ResponseWriter, r *http.Request, status int, code, msg string, retry int) {
 	if wantsJSON(r) {
 		e := &apiError{Code: code, Message: msg, RetryIn: retry}
@@ -446,8 +389,6 @@ func wantsJSON(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "application/json")
 }
 
-// redirectFlash sends the browser (or HTMX) to to with a short status message
-// in the query string. Messages are always fixed strings chosen by handlers.
 func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, to, tone, msg string) {
 	if msg != "" {
 		q := url.Values{}
@@ -463,8 +404,6 @@ func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, to, tone,
 		}
 	}
 	if isHTMX(r) && r.Header.Get("X-Wisputer-JSON") == "" {
-		// HTMX form posts target the modal root; redirect the whole page so
-		// the new state is rendered fresh.
 		w.Header().Set("HX-Redirect", to)
 		w.WriteHeader(http.StatusOK)
 		return
@@ -474,7 +413,6 @@ func (s *Server) redirectFlash(w http.ResponseWriter, r *http.Request, to, tone,
 
 var validTones = map[string]bool{"success": true, "warning": true, "danger": true, "info": true}
 
-// flashFromQuery reads the short ?msg=&tone= message set by redirectFlash.
 func flashFromQuery(r *http.Request) *Flash {
 	msg := strings.TrimSpace(r.URL.Query().Get("msg"))
 	if msg == "" {
@@ -490,40 +428,20 @@ func flashFromQuery(r *http.Request) *Flash {
 	return &Flash{Tone: tone, Message: msg}
 }
 
-// listenTLS loads the certificate or returns nil for plain HTTP.
 func (s *Server) TLSConfig() (*tls.Config, error) {
 	cfg := s.Config()
 	if !cfg.TLS.Enabled {
 		return nil, nil
 	}
-	// Re-read the certificate files on change so a renewed Tailscale
-	// certificate takes effect without restarting the daemon.
 	return config.LoadTLSReloading(cfg.TLS.Cert, cfg.TLS.Key)
 }
 
-// maxUploadBytes is the configured upload limit with multipart overhead room.
-func (s *Server) maxUploadBytes() int64 {
-	n := s.Config().Limits.MaxUploadMB
-	if n <= 0 {
-		n = 256
-	}
-	return int64(n) << 20
-}
-
-// findSessionToken returns the raw cookie token from r.
 func sessionToken(r *http.Request) string {
 	c, err := r.Cookie(cookieName)
 	if err != nil {
 		return ""
 	}
 	return c.Value
-}
-
-func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: token, Path: "/", HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: maxAge,
-	})
 }
 
 func parseIntDefault(s string, def, min, max int) int {

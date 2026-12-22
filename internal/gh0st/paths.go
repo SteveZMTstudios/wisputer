@@ -1,20 +1,22 @@
-// Package gh0st contains the Gh0st OS specific integration: paths, desktop
-// entries, settings/config/pins files, gh0st-helper and packaged state files.
-// It never shells out with a shell string and keeps every filesystem root
-// injectable so tests run against temporary directories.
+// Package gh0st contains the Gh0st OS integration: paths, desktop entries,
+// settings/config/pins files, read-only Store/update/dpkg state and journal
+// parsing. Commands use fixed argv; nothing here raises privileges.
 package gh0st
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+
+	"wisputer/internal/config"
 )
 
-// Paths lists every file and executable wisputer touches. Zero values are
-// replaced by DefaultPaths.
+// Paths lists every file wisputer touches. Zero values are replaced by
+// DefaultPaths. All writable paths live under the user's home directory.
 type Paths struct {
 	Home string
 
-	// User desktop/app directories (read).
+	// Launcher app directories (read).
 	AppsOurs    string // /usr/share/gh0st/applications
 	AppsStock   string // /usr/share/APPLaunch/applications
 	IconRoot    string // /usr/share/APPLaunch
@@ -28,53 +30,31 @@ type Paths struct {
 	Pins       string // ~/.local/state/gh0st/pinned
 	Bridges    string // ~/.config/systemd/user/APPLaunch.service.d
 
-	// Root-owned lists (read only for us).
-	Unsandboxed string // /etc/gh0st/unsandboxed
-	Nettools    string // /etc/gh0st/nettools
-	RootBlocked string // /etc/gh0st/root-blocked
-	RootAlways  string // /etc/gh0st/root-always
-
-	// gh0st-store and update engine state.
+	// Store, update and dpkg state (read-only).
 	StoreDir    string // /var/lib/gh0st/store
 	StoreRunDir string // /run/gh0st-store
 	UpdateDir   string // /var/lib/gh0st/update
 	UpdateRun   string // /run/gh0st-update
-
-	// dpkg / apt read-only state.
-	DpkgStatus string // /var/lib/dpkg/status
-	DpkgInfo   string // /var/lib/dpkg/info
-	PrefsDir   string // /etc/apt/preferences.d
-	SourcesDir string // /etc/apt/sources.list.d
-	SourcesTxt string // /etc/apt/sources.list
+	DpkgStatus  string // /var/lib/dpkg/status
+	DpkgInfo    string // /var/lib/dpkg/info
 
 	// Cgroup of the Gh0st shell; running apps live in app-<stem> below it.
 	CgroupRoot string
 
-	// Executables.
-	Helper     string // /usr/libexec/gh0st-helper
-	Pkexec     string // /usr/bin/pkexec
-	Sudo       string // /usr/bin/sudo
-	Kill       string // /usr/bin/kill
-	Chkpwd     string // /usr/sbin/unix_chkpwd
+	// Read-only executables.
 	Gh0stBin   string // /usr/bin/gh0st
-	Journalctl string
-	Systemctl  string
-	DpkgQuery  string
-	DpkgDeb    string
-	AptGet     string
-	Bash       string
+	Journalctl string // /usr/bin/journalctl
 
-	// wisputer's own runtime files.
-	RuntimeDir string // /run/user/1000/wisputer (socket ctl.sock lives here)
-	StateDir   string // /var/lib/wisputer
-	ConfigFile string // /etc/wisputer/config.json
+	// wisputer's own runtime files under the user's home/runtime dir.
+	RuntimeDir string // $XDG_RUNTIME_DIR/wisputer (socket ctl.sock lives here)
+	StateDir   string // ~/.local/state/wisputer
+	ConfigFile string // ~/.config/wisputer/config.json
 }
 
 const cgroupSuffix = "user.slice/user-1000.slice/user@1000.service/app.slice/gh0st.service"
 
-// DefaultPaths builds the deployment paths. HOME and XDG_RUNTIME_DIR are
-// honoured; WISPUTER_* variables override system roots for tests and local
-// development (never needed in production).
+// DefaultPaths builds the deployment paths. HOME, XDG_RUNTIME_DIR and
+// WISPUTER_* variables override roots for tests and local development.
 func DefaultPaths() Paths {
 	home := os.Getenv("HOME")
 	if home == "" {
@@ -82,7 +62,11 @@ func DefaultPaths() Paths {
 	}
 	uidRuntime := os.Getenv("XDG_RUNTIME_DIR")
 	if uidRuntime == "" {
-		uidRuntime = "/run/user/1000"
+		if uid := os.Getuid(); uid >= 0 {
+			uidRuntime = fmt.Sprintf("/run/user/%d", uid)
+		} else {
+			uidRuntime = filepath.Join(os.TempDir(), "wisputer-runtime")
+		}
 	}
 	p := Paths{
 		Home:        home,
@@ -98,11 +82,6 @@ func DefaultPaths() Paths {
 		Pins:       filepath.Join(home, ".local/state/gh0st/pinned"),
 		Bridges:    filepath.Join(home, ".config/systemd/user/APPLaunch.service.d"),
 
-		Unsandboxed: "/etc/gh0st/unsandboxed",
-		Nettools:    "/etc/gh0st/nettools",
-		RootBlocked: "/etc/gh0st/root-blocked",
-		RootAlways:  "/etc/gh0st/root-always",
-
 		StoreDir:    "/var/lib/gh0st/store",
 		StoreRunDir: "/run/gh0st-store",
 		UpdateDir:   "/var/lib/gh0st/update",
@@ -110,28 +89,15 @@ func DefaultPaths() Paths {
 
 		DpkgStatus: "/var/lib/dpkg/status",
 		DpkgInfo:   "/var/lib/dpkg/info",
-		PrefsDir:   "/etc/apt/preferences.d",
-		SourcesDir: "/etc/apt/sources.list.d",
-		SourcesTxt: "/etc/apt/sources.list",
 
 		CgroupRoot: "/sys/fs/cgroup/" + cgroupSuffix,
 
-		Helper:     "/usr/libexec/gh0st-helper",
-		Pkexec:     "/usr/bin/pkexec",
-		Sudo:       "/usr/bin/sudo",
-		Kill:       "/usr/bin/kill",
-		Chkpwd:     "/usr/sbin/unix_chkpwd",
 		Gh0stBin:   "/usr/bin/gh0st",
 		Journalctl: "/usr/bin/journalctl",
-		Systemctl:  "/usr/bin/systemctl",
-		DpkgQuery:  "/usr/bin/dpkg-query",
-		DpkgDeb:    "/usr/bin/dpkg-deb",
-		AptGet:     "/usr/bin/apt-get",
-		Bash:       "/bin/bash",
 
 		RuntimeDir: filepath.Join(uidRuntime, "wisputer"),
-		StateDir:   "/var/lib/wisputer",
-		ConfigFile: "/etc/wisputer/config.json",
+		StateDir:   config.DefaultStateDir(),
+		ConfigFile: filepath.Join(home, ".config/wisputer/config.json"),
 	}
 	override := func(dst *string, env string) {
 		if v := os.Getenv(env); v != "" {
@@ -144,8 +110,6 @@ func DefaultPaths() Paths {
 	override(&p.Settings, "WISPUTER_SETTINGS")
 	override(&p.Config, "WISPUTER_GH0ST_CONFIG")
 	override(&p.Pins, "WISPUTER_PINS")
-	override(&p.Unsandboxed, "WISPUTER_UNSANDBOXED")
-	override(&p.Nettools, "WISPUTER_NETTOOLS")
 	override(&p.StoreDir, "WISPUTER_STORE_DIR")
 	override(&p.StoreRunDir, "WISPUTER_STORE_RUN")
 	override(&p.UpdateDir, "WISPUTER_UPDATE_DIR")
@@ -155,25 +119,8 @@ func DefaultPaths() Paths {
 	override(&p.RuntimeDir, "WISPUTER_RUNTIME_DIR")
 	override(&p.StateDir, "WISPUTER_STATE_DIR")
 	override(&p.ConfigFile, "WISPUTER_CONFIG")
-	override(&p.Helper, "WISPUTER_HELPER")
-	override(&p.Pkexec, "WISPUTER_PKEXEC")
-	override(&p.Sudo, "WISPUTER_SUDO")
-	override(&p.Kill, "WISPUTER_KILL")
-	override(&p.Chkpwd, "WISPUTER_CHKPWD")
 	return p
 }
 
 // SocketPath is the daemon's local control socket used by the TUI.
 func (p Paths) SocketPath() string { return filepath.Join(p.RuntimeDir, "ctl.sock") }
-
-// ShellCtlSocket is the optional gh0st-shell control socket (M6 patch).
-func ShellCtlSocket() string {
-	if v := os.Getenv("WISPUTER_SHELL_CTL"); v != "" {
-		return v
-	}
-	rt := os.Getenv("XDG_RUNTIME_DIR")
-	if rt == "" {
-		rt = "/run/user/1000"
-	}
-	return filepath.Join(rt, "gh0st-shell-ctl.sock")
-}

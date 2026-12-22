@@ -13,9 +13,6 @@
               <span class="badge bg-secondary-lt">{{.App.File}}</span>
               {{if .App.Ours}}<span class="badge bg-azure-lt">Gh0st</span>{{else}}<span class="badge bg-secondary-lt">APPLaunch</span>{{end}}
               {{if .Gh0stOS}}
-                {{if eq .St.Isolation "built_in"}}<span class="badge bg-blue-lt">{{.T "内置（无沙箱）" "built-in (no sandbox)"}}</span>
-                {{else if eq .St.Isolation "unsandboxed"}}<span class="badge bg-red-lt">{{.T "已退出沙箱" "unsandboxed"}}</span>
-                {{else}}<span class="badge bg-green-lt">{{.T "沙箱中" "sandboxed"}}</span>{{end}}
                 {{if eq .St.Running "running"}}<span class="badge bg-green-lt">{{.T "运行中" "running"}}</span>
                 {{else if eq .St.Running "paused"}}<span class="badge bg-yellow-lt">{{.T "已暂停" "paused"}}</span>
                 {{else if eq .St.Running "stopped"}}<span class="badge bg-secondary-lt">{{.T "已停止" "stopped"}}</span>{{end}}
@@ -25,26 +22,7 @@
               {{if .App.SDK}}<span class="badge bg-cyan-lt">SDK v{{.App.SDK}}</span>{{end}}
             </div>
           </div>
-          <div class="btn-list">
-            {{if .Gh0stOS}}
-              {{if .Ctl}}
-                {{if or (eq .St.Running "stopped") (eq .St.Running "unknown")}}
-                <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="open"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
-                  <button class="btn btn-primary" type="submit">{{icon "player-play"}} {{.T "启动 / 聚焦" "Open / focus"}}</button>
-                </form>
-                {{else}}
-                <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="stop"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
-                  <button class="btn btn-outline-danger" type="submit">{{icon "player-stop"}} {{.T "关闭应用" "Stop app"}}</button>
-                </form>
-                {{end}}
-              {{else}}
-                <button class="btn btn-primary" type="button" disabled title="{{.T "需要 gh0st-shell 控制补丁" "requires the gh0st-shell control patch"}}">{{icon "player-play"}} {{.T "启动 / 聚焦" "Open / focus"}}</button>
-              {{end}}
-            {{end}}
-            <a href="/apps" class="btn btn-outline-secondary">{{icon "arrow-left"}} {{.T "返回" "Back"}}</a>
-          </div>
+          <div class="btn-list"><a href="/apps" class="btn btn-outline-secondary">{{icon "arrow-left"}} {{.T "返回" "Back"}}</a></div>
         </div>
       </div>
     </div>
@@ -53,83 +31,24 @@
   {{if .Gh0stOS}}
   <div class="col-12 col-lg-6">
     <div class="card">
-      <div class="card-header"><h3 class="card-title">{{icon "shield-check"}} {{.T "隔离与权限" "Isolation & permissions"}}</h3><div class="card-actions small text-secondary">{{.T "修改在下次启动生效" "changes apply on next start"}}</div></div>
+      <div class="card-header"><h3 class="card-title">{{icon "shield-check"}} {{.T "用户权限设置" "User permission settings"}}</h3><div class="card-actions small text-secondary">{{.T "修改在下次启动生效" "changes apply on next start"}}</div></div>
       <div class="list-group list-group-flush">
-        <div class="list-group-item">
-          <div class="d-flex justify-content-between align-items-start gap-2">
-            <div>
-              <div class="fw-semibold">{{.T "沙箱隔离 (Isolation)" "Sandbox isolation"}}</div>
-              <div class="small text-secondary">{{.T "关闭后应用可读写 ~/.ssh 等敏感数据、访问所有输入设备。需要设备密码，由 gh0st-helper 写入 /etc/gh0st/unsandboxed。" "When off, the app can read ~/.ssh and other secrets and access all input devices. Requires the device password; gh0st-helper maintains /etc/gh0st/unsandboxed."}}</div>
-            </div>
-            {{if .App.BuiltIn}}<span class="badge bg-blue-lt">{{.T "内置" "built-in"}}</span>
-            {{else if eq .St.Isolation "unsandboxed"}}
-            <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
-              <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="isolation"><input type="hidden" name="value" value="on"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
-              <button class="btn btn-sm btn-success" type="submit">{{.T "重新开启沙箱" "Re-enable sandbox"}}</button>
-            </form>
-            {{else}}
-            <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
-              <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="isolation"><input type="hidden" name="value" value="off"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
-              <button class="btn btn-sm btn-outline-danger" type="submit">{{.T "关闭隔离" "Turn isolation off"}}</button>
-            </form>
-            {{end}}
-          </div>
-        </div>
-
         {{template "grant_row" (grantRow "network" .St.Grants.Network .App.Stem $.CSRF .Translator)}}
         {{template "grant_row" (grantRow "camera" .St.Grants.Camera .App.Stem $.CSRF .Translator)}}
         {{template "grant_row" (grantRow "mic" .St.Grants.Mic .App.Stem $.CSRF .Translator)}}
-        {{if and (not .App.Ours) .InputMethods}}
-        {{template "grant_row" (grantRow "input" .St.Grants.Input .App.Stem $.CSRF .Translator)}}
-        {{end}}
-        {{if not .App.Ours}}
-        {{template "grant_row" (grantRow "keyboard" .St.Grants.Keyboard .App.Stem $.CSRF .Translator)}}
-        {{end}}
-        {{if .App.Asks "nettools"}}
-        <div class="list-group-item">
-          <div class="d-flex justify-content-between align-items-start gap-2">
-            <div>
-              <div class="fw-semibold">{{.T "网络工具" "Network tools"}}</div>
-              <div class="small text-secondary">{{.T "允许在 Kali rootfs 中以 CAP_NET_RAW / CAP_NET_ADMIN 运行网络工具，每次使用仍需密码。需要设备密码。" "Allows Network tools in the Kali rootfs with CAP_NET_RAW / CAP_NET_ADMIN; each use still asks for the password. Requires the device password."}}</div>
-            </div>
-            <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
-              <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="nettools"><input type="hidden" name="value" value="{{if .St.Grants.Nettools}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
-              {{if .St.Grants.Nettools}}<span class="badge bg-red-lt me-2">{{.T "已授权" "granted"}}</span><button class="btn btn-sm btn-outline-danger" type="submit">{{.T "撤销" "Revoke"}}</button>
-              {{else}}<button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "授权" "Grant"}}</button>{{end}}
-            </form>
-          </div>
-        </div>
-        {{end}}
-        {{if not .App.Ours}}
-        <div class="list-group-item">
-          <div class="d-flex justify-content-between align-items-start gap-2">
-            <div>
-              <div class="fw-semibold">{{.T "Root 权限" "Root access"}}</div>
-              <div class="small text-secondary">{{.T "该应用执行 sudo 时的策略：never 拒绝；ask 每次运行询问一次；always 免密 root（仅该应用）。修改需要设备密码。" "Policy for this app's sudo: never blocks it; ask asks once per run; always grants passwordless root to this app only. Changing it requires the device password."}}</div>
-            </div>
-            <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML" class="d-flex gap-1 align-items-center">
-              <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="root"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
-              <select name="value" class="form-select form-select-sm" aria-label="{{.T "Root 权限" "Root access"}}">
-                <option value="ask" {{if eq .St.RootAccess "ask"}}selected{{end}}>{{.T "询问" "ask"}}</option>
-                <option value="never" {{if eq .St.RootAccess "never"}}selected{{end}}>{{.T "禁止" "never"}}</option>
-                <option value="always" {{if eq .St.RootAccess "always"}}selected{{end}}>{{.T "总是" "always"}}</option>
-              </select>
-              <button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "应用" "Apply"}}</button>
-            </form>
-          </div>
-        </div>
-        {{end}}
+        {{if and (not .App.Ours) .InputMethods}}{{template "grant_row" (grantRow "input" .St.Grants.Input .App.Stem $.CSRF .Translator)}}{{end}}
+        {{if not .App.Ours}}{{template "grant_row" (grantRow "keyboard" .St.Grants.Keyboard .App.Stem $.CSRF .Translator)}}{{end}}
       </div>
+      <div class="card-footer small text-secondary">{{.T "只写入用户配置 ~/.config/gh0st/settings.json 并通知 shell 重新加载。隔离、Root 权限、Network tools 由 Gh0st OS 系统认证与设备 Settings 管理，wisputer 不请求密码。" "Only writes the user config ~/.config/gh0st/settings.json and asks the shell to reload. Isolation, Root access and Network tools belong to Gh0st OS authorization and the device Settings app; wisputer requests no password."}}</div>
     </div>
   </div>
-
   <div class="col-12 col-lg-6">
     <div class="card">
       <div class="card-header"><h3 class="card-title">{{icon "adjustments"}} {{.T "桌面与后台" "Home & background"}}</h3></div>
       <div class="list-group list-group-flush">
         <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
           <div><div class="fw-semibold">{{.T "置顶" "Pin"}}</div><div class="small text-secondary">{{.T "固定到主屏最前" "Keep at the front of the home screen"}}</div></div>
-          <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
+          <form method="post" action="/apps/{{.App.Stem}}/action" hx-post="/apps/{{.App.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
             <input type="hidden" name="_csrf" value="{{$.CSRF}}">
             <input type="hidden" name="action" value="{{if .St.Pinned}}unpin{{else}}pin{{end}}"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
             <button class="btn btn-sm {{if .St.Pinned}}btn-outline-secondary{{else}}btn-outline-primary{{end}}" type="submit">{{if .St.Pinned}}{{.T "取消置顶" "Unpin"}}{{else}}{{.T "置顶" "Pin"}}{{end}}</button>
@@ -137,7 +56,7 @@
         </div>
         <div class="list-group-item">
           <div class="fw-semibold mb-1">{{.T "主屏文件夹" "Home folder"}}</div>
-          <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML" class="d-flex gap-2">
+          <form method="post" action="/apps/{{.App.Stem}}/action" class="d-flex gap-2">
             <input type="hidden" name="_csrf" value="{{$.CSRF}}">
             <input type="hidden" name="action" value="folder"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
             <input type="text" class="form-control form-control-sm" name="value" value="{{.St.Folder}}" maxlength="32" placeholder="{{.T "留空表示不在文件夹" "empty = no folder"}}">
@@ -146,7 +65,7 @@
         </div>
         <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
           <div><div class="fw-semibold">{{.T "后台运行" "Run in background"}}</div><div class="small text-secondary">{{.T "离开前台后继续运行；默认值来自 .desktop 的 X-Gh0st-Background。" "Keep running behind other apps; the default comes from X-Gh0st-Background in the .desktop file."}}{{if .St.BackgroundSet}} {{.T "（已手动设置）" "(explicitly set)"}}{{end}}</div></div>
-          <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
+          <form method="post" action="/apps/{{.App.Stem}}/action">
             <input type="hidden" name="_csrf" value="{{$.CSRF}}">
             <input type="hidden" name="action" value="background"><input type="hidden" name="value" value="{{if .St.Background}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
             {{if .St.Background}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
@@ -165,7 +84,7 @@
     <div class="card">
       <div class="card-header"><h3 class="card-title">{{icon "info-circle"}} {{.T "原厂 Cardputer Zero 系统" "Stock Cardputer Zero system"}}</h3></div>
       <div class="card-body">
-        <p class="text-secondary">{{.T "沙箱隔离、权限访问、Root 权限与后台运行等设置仅适用于 Gh0st OS。原厂 Cardputer Zero 系统（APPLaunch）中的应用通过设备上的 APPLaunch 打开。" "Sandbox isolation, permissions, root access and background settings apply only to Gh0st OS. On the stock Cardputer Zero system (APPLaunch), open apps from APPLaunch on the device."}}</p>
+        <p class="text-secondary">{{.T "原厂 Cardputer Zero 系统（APPLaunch）中的应用通过设备上的 APPLaunch 打开；此页为只读信息。" "Apps on the stock Cardputer Zero system (APPLaunch) are opened from APPLaunch on the device; this page is read-only."}}</p>
         <div class="fw-semibold mb-1">{{.T "启动命令（只读）" "Exec (read-only)"}}</div>
         <code class="small-mono d-block">{{.App.Exec}}</code>
       </div>
@@ -181,7 +100,7 @@
     <div class="fw-semibold">{{.Label}}</div>
     <div class="small text-secondary">{{.Description}}</div>
   </div>
-  <form hx-post="/apps/{{.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-flex align-items-center gap-2">
+  <form method="post" action="/apps/{{.Stem}}/action" hx-post="/apps/{{.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-flex align-items-center gap-2">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     <input type="hidden" name="action" value="{{.Leaf}}"><input type="hidden" name="value" value="{{if .On}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/apps/{{.Stem}}">
     {{if .On}}<span class="badge bg-green-lt">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>

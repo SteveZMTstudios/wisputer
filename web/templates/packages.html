@@ -1,53 +1,35 @@
-{{define "content"}}{{with .Data}}{{$d := .}}
+{{define "content"}}{{template "packages_body" .Data}}{{end}}
+{{define "packages_status"}}{{template "packages_body" .}}{{end}}
+{{define "packages_body"}}{{with .}}
 <div class="row row-cards">
   <div class="col-12">
     {{if not .Gh0stOS}}
-    <div class="alert alert-info" role="alert">
-      {{.T "Gh0st 系统更新仅适用于 Gh0st OS。原厂 Cardputer Zero 系统使用设备上的更新功能；此处仍可管理 .deb 软件包。" "Gh0st system updates are available only on Gh0st OS. On the stock Cardputer Zero system, use the device's update feature; .deb package management is still available here."}}
-    </div>
+    <div class="alert alert-info" role="alert">{{.T "原厂 Cardputer Zero 系统使用设备上的更新功能；此页为只读软件包列表。" "The stock Cardputer Zero system uses the device's update feature; this page is a read-only package list."}}</div>
     {{else}}
     <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">{{icon "activity"}} {{.T "Gh0st 系统更新" "Gh0st system updates"}}</h3>
-        <div class="card-actions small text-secondary">{{.T "系统更新由 Gh0st 更新引擎执行，不会拆散内核成套或改动 apt 源" "System updates run through the Gh0st update engine; kernel sets and apt sources are never altered here"}}</div>
-      </div>
+      <div class="card-header"><h3 class="card-title">{{icon "activity"}} {{.T "系统更新状态（只读）" "System update state (read-only)"}}</h3></div>
       <div class="card-body">
         <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
           <span class="badge bg-{{.UpdateTone}}-lt">{{.UpdateText}}</span>
-          <span class="text-secondary small">{{.Tf "通道 %s · 可更新 %d 个包 · 下载约 %s · 磁盘变化约 %s" "channel %s · %d packages · download %s · disk change %s" (default .Update.Channel "-") (len .Update.Packages) (humanBytes .Update.Grow) (humanBytes .Update.Grow)}}</span>
+          <span class="text-secondary small">{{.Tf "通道 %s · 可更新 %d 个包" "channel %s · %d packages to update" (default .Update.Channel "-") (len .Update.Packages)}}</span>
           {{if .Update.NeedsRestart}}<span class="badge bg-red-lt">{{.T "需要重启" "restart pending"}}</span>{{end}}
         </div>
-        <div class="btn-list">
-          <form hx-post="/system/update/action" hx-target="#modal-root" hx-swap="innerHTML">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="check"><input type="hidden" name="back" value="/packages">
-            <button class="btn btn-outline-primary" type="submit">{{icon "refresh"}} {{.T "检查更新" "Check for updates"}}</button>
-          </form>
-          <form hx-post="/system/update/action" hx-target="#modal-root" hx-swap="innerHTML">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="back" value="/packages">
-            <button class="btn btn-primary" type="submit" {{if not .Update.Packages}}disabled{{end}}>{{icon "download"}} {{.Tf "安装更新 (%d)" "Install updates (%d)" (len .Update.Packages)}}</button>
-          </form>
-          <form hx-post="/system/update/action" hx-target="#modal-root" hx-swap="innerHTML">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="stop"><input type="hidden" name="back" value="/packages">
-            <button class="btn btn-outline-secondary" type="submit">{{icon "player-stop"}} {{.T "停止检查/下载" "Stop check / download"}}</button>
-          </form>
-        </div>
         {{if .Progress}}
-        <div class="mt-3">
+        <div class="mb-3">
           <div class="d-flex justify-content-between small mb-1"><span>{{.Progress.Phase}} · {{.Progress.Item}}</span><span>{{if .Progress.Percent}}{{derefPercent .Progress.Percent}}%{{else}}{{humanBytes .Progress.Done}} / {{humanBytes .Progress.Total}}{{end}}</span></div>
           <div class="progress"><div class="progress-bar bg-blue" style="width: {{derefPercent .Progress.Percent}}%"></div></div>
         </div>
         {{end}}
         {{if .Update.Packages}}
-        <div class="table-responsive mt-3">
+        <div class="table-responsive">
           <table class="table table-sm table-vcenter">
-            <thead><tr><th>{{.T "包" "Package"}}</th><th>{{.T "版本" "Version"}}</th><th>{{.T "分组" "Group"}}</th><th>{{.T "重启" "Restart"}}</th><th class="text-end">{{.T "大小" "Size"}}</th></tr></thead>
+            <thead><tr><th>{{.T "包" "Package"}}</th><th>{{.T "版本" "Version"}}</th><th>{{.T "分组" "Group"}}</th><th class="text-end">{{.T "大小" "Size"}}</th></tr></thead>
             <tbody>
             {{range .Update.Packages}}
               <tr>
                 <td><div class="fw-semibold">{{.Name}}</div><div class="small text-secondary">{{.Summary}}</div></td>
                 <td class="small">{{.From}} → {{.To}}</td>
-                <td><span class="badge {{if eq .Group "gh0st"}}bg-azure-lt{{else if eq .Group "security"}}bg-red-lt{{else}}bg-secondary-lt{{end}}">{{.Group}}</span></td>
-                <td>{{if ne .Restart "-"}}<span class="badge bg-orange-lt">{{.Restart}}</span>{{else}}<span class="text-secondary">-</span>{{end}}</td>
+                <td><span class="badge bg-secondary-lt">{{.Group}}</span></td>
                 <td class="text-end small">{{humanBytes .Size}}</td>
               </tr>
             {{end}}
@@ -55,144 +37,41 @@
           </table>
         </div>
         {{end}}
-        {{if .Update.Unused}}
-        <details class="mt-2">
-          <summary class="text-secondary">{{.Tf "不再需要的包 (%d)" "Unused packages (%d)" (len .Update.Unused)}}</summary>
-          <ul class="small text-secondary mt-2">
-            {{range .Update.Unused}}<li>{{.Name}} {{.Version}} · {{humanBytes .Size}} — {{.Summary}}</li>{{end}}
-          </ul>
-          <div class="small text-secondary">{{.T "此处不提供自动移除；在设备的 Updates 应用中确认后移除。" "Autoremove is not offered here; review and remove unused packages in the device's Updates app."}}</div>
-        </details>
-        {{end}}
-        {{if .Update.Skipped}}<div class="small text-secondary mt-2">{{.T "跳过的源" "Skipped sources"}}: {{join .Update.Skipped ", "}}</div>{{end}}
+        <p class="small text-secondary mb-0">{{.T "安装更新由设备上的 Gh0st OS 更新应用与系统认证完成；wisputer 不请求密码，不使用 sudo、pkexec 或 gh0st-helper。" "Installing updates is handled by the Gh0st OS update app and system authorization; wisputer requests no password and uses no sudo, pkexec or gh0st-helper."}}</p>
       </div>
     </div>
     {{end}}
   </div>
 
-  {{if .Upload}}
   <div class="col-12">
-    <div class="card border-primary">
-      <div class="card-header"><h3 class="card-title">{{icon "upload"}} {{.T "上传预览" "Upload preview"}}</h3></div>
-      <div class="card-body">
-        {{if .Upload.Error}}<div class="alert alert-danger" role="alert">{{.Upload.Error}}</div>{{end}}
-        {{if .Upload.Upload}}{{$u := .Upload.Upload}}
-        <div class="datagrid mb-3">
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "文件" "File"}}</div><div class="datagrid-content">{{$u.FileName}} ({{humanBytes $u.Size}})</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">SHA-256</div><div class="datagrid-content small-mono">{{$u.SHA256}}</div></div>
-          {{if $u.Control.Package}}
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "包" "Package"}}</div><div class="datagrid-content">{{$u.Control.Package}} {{$u.Control.Version}} ({{$u.Control.Architecture}})</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "维护者" "Maintainer"}}</div><div class="datagrid-content">{{default $u.Control.Maintainer "-"}}</div></div>
-          {{if $u.Control.Depends}}<div class="datagrid-item"><div class="datagrid-title">Depends</div><div class="datagrid-content small">{{$u.Control.Depends}}</div></div>{{end}}
-          {{end}}
-        </div>
-        {{if $u.Control.Description}}<p class="text-secondary" style="white-space: pre-line">{{$u.Control.Description}}</p>{{end}}
-        {{if .Upload.PlanOK}}
-          <h4>{{.T "apt 预演结果（--no-remove）" "apt simulation (--no-remove)"}}</h4>
-          <div class="mb-2">
-            {{if $u.Plan.Install}}<div><span class="badge bg-green-lt">{{.T "将安装" "install"}}</span> {{join $u.Plan.Install ", "}}</div>{{end}}
-            {{if $u.Plan.Upgrade}}<div><span class="badge bg-orange-lt">{{.T "将升级" "upgrade"}}</span> {{join $u.Plan.Upgrade ", "}}</div>{{end}}
-            {{if and (not $u.Plan.Install) (not $u.Plan.Upgrade)}}<div class="text-secondary">{{.T "不会安装或升级其他包" "No other packages will be installed or upgraded"}}</div>{{end}}
-          </div>
-          <div class="alert alert-warning" role="alert">
-            {{.T "确认后 apt/dpkg 将以 root 运行该包的维护者脚本（preinst/postinst）。只安装可信来源的 .deb。安装会从现有软件源补齐依赖，任何需要移除或替换受保护包（Gh0st OS、内核成套、系统关键包）的变更都会被拒绝。" "After confirmation, apt/dpkg runs this package's maintainer scripts (preinst/postinst) as root. Only install .deb files from sources you trust. Dependencies come from the existing package sources; any change that would remove or replace protected packages (Gh0st OS, kernel sets, critical system packages) is refused."}}
-          </div>
-          <form method="post" action="/packages/install" class="row g-2 align-items-end">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-            <input type="hidden" name="upload_id" value="{{$u.ID}}">
-            <input type="hidden" name="expected_sha256" value="{{$u.SHA256}}">
-            <div class="col-12 col-md-5">
-              <label class="form-label" for="install-password">{{.Tf "设备用户 %s 的密码（sudo 校验）" "Password for device user %s (checked by sudo)" $.Data.DeviceUser}}</label>
-              <input type="password" class="form-control" id="install-password" name="password" autocomplete="current-password" required>
-            </div>
-            <div class="col-12 col-md-4">
-              <button class="btn btn-primary w-100" type="submit">{{icon "package"}} {{.Tf "安装 %s %s" "Install %s %s" $u.Control.Package $u.Control.Version}}</button>
-            </div>
+    <div class="card">
+      <div class="card-header">
+        <h3 class="card-title">{{icon "package"}} {{.T "已安装软件包（只读）" "Installed packages (read-only)"}} <span class="badge bg-secondary-lt ms-1">{{.TotalInstalled}}</span></h3>
+        <div class="card-actions">
+          <form method="get" action="/packages" class="d-flex gap-2">
+            <input type="search" class="form-control form-control-sm" name="q" value="{{.Query}}" placeholder="{{.T "按名称、版本、描述筛选" "Filter by name, version, summary"}}">
+            <button class="btn btn-sm btn-outline-secondary" type="submit">{{icon "search"}} {{.T "筛选" "Filter"}}</button>
           </form>
-        {{end}}
-        <form method="post" action="/packages/uploads/{{$u.ID}}/discard" class="mt-2">
-          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "丢弃这次上传" "Discard this upload"}}</button>
-        </form>
-        {{end}}
+        </div>
       </div>
-    </div>
-  </div>
-  {{end}}
-
-  <div class="col-12 col-xl-6">
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">{{icon "upload"}} {{.T "安装本地 .deb" "Install a local .deb"}}</h3>
-        <div class="card-actions small text-secondary">{{.Tf "上限 %d MB" "max %d MB" .MaxUploadMB}}</div>
-      </div>
-      <div class="card-body">
-        <form method="post" action="/packages/upload" enctype="multipart/form-data" class="row g-2 align-items-end">
-          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <div class="col-12 col-md-7">
-            <label class="form-label" for="deb-file">{{.T "选择 .deb 文件" "Choose a .deb file"}}</label>
-            <input type="file" class="form-control" id="deb-file" name="deb" accept=".deb" required>
-          </div>
-          <div class="col-12 col-md-5">
-            <button class="btn btn-outline-primary w-100" type="submit">{{icon "upload"}} {{.T "上传并预演" "Upload & simulate"}}</button>
-          </div>
-        </form>
-        <div class="small text-secondary mt-2">{{.T "上传后会先解析 control、用 apt-get -s 预演依赖与变更，再让你确认安装。" "After upload the control file is parsed and dependencies/changes are simulated with apt-get -s before you confirm the install."}}</div>
-      </div>
-    </div>
-  </div>
-
-  <div class="col-12 col-xl-6">
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">{{icon "package"}} {{.T "已安装软件包" "Installed packages"}} <span class="badge bg-secondary-lt ms-1">{{.TotalInstalled}}</span></h3>
-      </div>
-      <div class="card-body">
-        <form method="get" action="/packages" class="d-flex gap-2">
-          <input type="search" class="form-control" name="q" value="{{.Query}}" placeholder="{{.T "按名称、版本、描述筛选" "Filter by name, version, summary"}}">
-          <button class="btn btn-outline-secondary" type="submit">{{icon "search"}} {{.T "筛选" "Filter"}}</button>
-        </form>
-        {{if .Query}}<div class="small text-secondary mt-1">{{.T "筛选结果最多显示 500 条" "At most 500 matching rows are shown"}}</div>{{end}}
-      </div>
-      <div class="table-responsive" style="max-height: 480px">
+      <div class="table-responsive" style="max-height: 520px">
         <table class="table table-sm table-vcenter card-table">
-          <thead><tr><th>{{.T "包" "Package"}}</th><th>{{.T "版本" "Version"}}</th><th class="text-end">{{.T "大小" "Size"}}</th><th></th></tr></thead>
+          <thead><tr><th>{{.T "包" "Package"}}</th><th>{{.T "版本" "Version"}}</th><th class="text-end">{{.T "大小" "Size"}}</th></tr></thead>
           <tbody>
           {{range .Pkgs}}
             <tr>
-              <td><div class="fw-semibold">{{.Name}}</div><div class="small text-secondary">{{.Summary}}</div>{{if .Protected}}<div class="small text-orange">{{$d.T "受保护" "protected"}}: {{.Reason}}</div>{{end}}</td>
+              <td><div class="fw-semibold">{{.Name}}</div><div class="small text-secondary">{{.Summary}}</div>{{if .Protected}}<div class="small text-orange">{{$.T "受保护" "protected"}}: {{.Reason}}</div>{{end}}</td>
               <td class="small">{{.Version}}</td>
               <td class="text-end small text-secondary">{{if .InstalledSize}}{{humanBytes .InstalledSize}}<span class="small"> KB</span>{{else}}-{{end}}</td>
-              <td class="text-end">
-                {{if .Removable}}
-                <form hx-post="/packages/remove" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="back" value="/packages">
-                  <button class="btn btn-sm btn-outline-danger" type="submit">{{icon "trash"}} {{$d.T "移除" "Remove"}}</button>
-                </form>
-                {{else}}<button class="btn btn-sm btn-outline-secondary" type="button" disabled title="{{.Reason}}">{{icon "lock"}}</button>{{end}}
-              </td>
             </tr>
+          {{else}}
+            <tr><td colspan="3" class="text-secondary">{{.T "没有匹配的软件包" "No matching packages"}}</td></tr>
           {{end}}
           </tbody>
         </table>
       </div>
+      <div class="card-footer small text-secondary">{{.T "安装或移除 .deb 由设备上的软件管理应用与系统认证完成。" "Installing or removing .deb packages is done by device package apps and system authorization."}}</div>
     </div>
   </div>
-
-  {{if .RecentJobs}}
-  <div class="col-12">
-    <div class="card">
-      <div class="card-header"><h3 class="card-title">{{icon "list"}} {{.T "最近任务" "Recent jobs"}}</h3></div>
-      <div class="list-group list-group-flush">
-        {{range .RecentJobs}}
-        <div class="list-group-item d-flex justify-content-between align-items-center">
-          <div><a href="/jobs/{{.ID}}">{{.Title}}</a> <span class="small text-secondary">{{.ID}}</span></div>
-          <div><span class="badge {{if eq .State "done"}}bg-green-lt{{else if eq .State "failed"}}bg-red-lt{{else}}bg-blue-lt{{end}}">{{.State}}</span></div>
-        </div>
-        {{end}}
-      </div>
-    </div>
-  </div>
-  {{end}}
 </div>
 {{end}}{{end}}

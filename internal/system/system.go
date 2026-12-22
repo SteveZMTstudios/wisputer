@@ -54,15 +54,14 @@ type Collector struct {
 
 // Overview is the dashboard payload.
 type Overview struct {
-	System    SystemInfo      `json:"system"`
-	CPU       CPUInfo         `json:"cpu"`
-	Memory    MemInfo         `json:"memory"`
-	Disks     []DiskUsage     `json:"disks"`
-	Temps     []Thermal       `json:"temps,omitempty"`
-	Batteries []Battery       `json:"batteries,omitempty"`
-	Network   NetworkInfo     `json:"network"`
-	Services  []ServiceStatus `json:"services"`
-	Collected int64           `json:"collected"`
+	System    SystemInfo  `json:"system"`
+	CPU       CPUInfo     `json:"cpu"`
+	Memory    MemInfo     `json:"memory"`
+	Disks     []DiskUsage `json:"disks"`
+	Temps     []Thermal   `json:"temps,omitempty"`
+	Batteries []Battery   `json:"batteries,omitempty"`
+	Network   NetworkInfo `json:"network"`
+	Collected int64       `json:"collected"`
 }
 
 type SystemInfo struct {
@@ -148,29 +147,6 @@ type NetworkInfo struct {
 	Wifi       []WifiLink `json:"wifi,omitempty"`
 }
 
-type ServiceStatus struct {
-	Name    string `json:"name"`
-	Scope   string `json:"scope"` // system or user
-	Load    string `json:"load,omitempty"`
-	Active  string `json:"active"`
-	Sub     string `json:"sub"`
-	PID     int    `json:"pid,omitempty"`
-	Memory  int64  `json:"memory_bytes,omitempty"`
-	Purpose string `json:"purpose,omitempty"`
-}
-
-var serviceCatalog = []struct {
-	unit, scope, purpose string
-}{
-	{"gh0st.service", "user", "Gh0st OS shell"},
-	{"wisputer.service", "system", "wisputer daemon"},
-	{"gh0st-store.service", "system", "M5 Store engine"},
-	{"gh0st-update-daily.timer", "system", "daily update check"},
-	{"ssh.service", "system", "OpenSSH server"},
-	{"tailscaled.service", "system", "Tailscale"},
-	{"zerodesk-cp0.service", "system", "ZeroDesk (if installed)"},
-}
-
 func (c *Collector) defaults() {
 	c.defaultsOnce.Do(func() {
 		if c.Runner == nil {
@@ -215,7 +191,6 @@ func (c *Collector) Collect(ctx context.Context) Overview {
 	ov.Temps = c.temps()
 	ov.Batteries = c.batteries()
 	ov.Network = c.network(now)
-	ov.Services = c.services(ctx)
 	return ov
 }
 
@@ -240,34 +215,7 @@ func (c *Collector) systemInfo(ctx context.Context) SystemInfo {
 			s.UptimeSec, _ = strconv.ParseFloat(f[0], 64)
 		}
 	}
-	c.mu.Lock()
-	cached := c.version
-	fresh := time.Since(c.versionAt) < 60*time.Second
-	c.mu.Unlock()
-	if cached == "" && !fresh {
-		cached = c.gh0stVersion(ctx)
-	}
-	s.Gh0stVersion = cached
 	return s
-}
-
-func (c *Collector) gh0stVersion(ctx context.Context) string {
-	bin := c.Paths.Gh0stBin
-	if bin == "" {
-		bin = "/usr/bin/gh0st"
-	}
-	res := c.Runner.Run(ctx, runner.Request{Path: bin, Args: []string{"--version"}, Timeout: 2 * time.Second})
-	if res.ExitCode != 0 {
-		return ""
-	}
-	v := strings.TrimSpace(string(res.Stdout))
-	if i := strings.IndexByte(v, '\n'); i >= 0 {
-		v = v[:i]
-	}
-	c.mu.Lock()
-	c.version, c.versionAt = v, time.Now()
-	c.mu.Unlock()
-	return v
 }
 
 type cpuTimes struct{ busy, total uint64 }
@@ -603,60 +551,4 @@ func defaultRoute(path string) (dev, gw string) {
 		return f[0], ip.String()
 	}
 	return "", ""
-}
-
-func (c *Collector) services(ctx context.Context) []ServiceStatus {
-	c.defaults()
-	out := make([]ServiceStatus, 0, len(serviceCatalog))
-	// Collect per scope in a single systemctl call to keep forks low.
-	byScope := map[string][]string{}
-	for _, s := range serviceCatalog {
-		byScope[s.scope] = append(byScope[s.scope], s.unit)
-	}
-	info := map[string]map[string]string{}
-	for scope, units := range byScope {
-		sc := c.Paths.Systemctl
-		if sc == "" {
-			sc = "/usr/bin/systemctl"
-		}
-		args := []string{"show", "--no-pager", "-p", "Id,LoadState,ActiveState,SubState,MainPID,MemoryCurrent"}
-		if scope == "user" {
-			args = append([]string{"--user"}, args...)
-		}
-		args = append(args, units...)
-		res := c.Runner.Run(ctx, runner.Request{Path: sc, Args: args, Timeout: 4 * time.Second})
-		if res.ExitCode != 0 && len(res.Stdout) == 0 {
-			continue
-		}
-		for _, block := range strings.Split(string(res.Stdout), "\n\n") {
-			m := map[string]string{}
-			for _, l := range strings.Split(block, "\n") {
-				k, v, ok := strings.Cut(l, "=")
-				if ok {
-					m[k] = v
-				}
-			}
-			if id := m["Id"]; id != "" {
-				info[id] = m
-			}
-		}
-	}
-	for _, s := range serviceCatalog {
-		st := ServiceStatus{Name: s.unit, Scope: s.scope, Purpose: s.purpose, Active: "unknown", Load: "not-found"}
-		if m, ok := info[s.unit]; ok {
-			st.Load = m["LoadState"]
-			st.Active = m["ActiveState"]
-			st.Sub = m["SubState"]
-			st.PID, _ = strconv.Atoi(m["MainPID"])
-			if n, err := strconv.ParseInt(m["MemoryCurrent"], 10, 64); err == nil && n > 0 {
-				st.Memory = n
-			}
-		}
-		// Optional services are omitted when systemd does not know them.
-		if st.Load == "not-found" && s.unit == "zerodesk-cp0.service" {
-			continue
-		}
-		out = append(out, st)
-	}
-	return out
 }

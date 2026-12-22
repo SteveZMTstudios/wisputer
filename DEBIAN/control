@@ -1,0 +1,19 @@
+Package: wisputer
+Version: @VERSION@
+Section: admin
+Priority: optional
+Architecture: arm64
+Maintainer: stevezmtstudios <me@stevezmt.top>
+Installed-Size: @SIZE@
+Depends: systemd
+Description: Cardputer Zero admin panel (read-only system state, user settings)
+ wisputer is a single-binary, self-hosted admin panel for the M5Stack
+ Cardputer Zero, running on Gh0st OS and the stock APPLaunch system. It
+ provides a browser UI (Tabler + HTMX + xterm.js) and a terminal UI
+ (Bubble Tea, following the Peers interaction conventions) for the
+ dashboard, processes, apps and user settings, read-only Store/package
+ views, journals and a web terminal.
+ .
+ wisputer follows the gh0st-app rules: no sudo, pkexec or doas, no
+ password collection, no root service and no patches. Privileged
+ operations belong to Gh0st OS system authorization and device apps.

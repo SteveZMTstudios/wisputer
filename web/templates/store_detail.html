@@ -1,222 +1,37 @@
 {{define "content"}}{{with .Data}}
 <div class="row row-cards">
-  <div class="col-12 col-lg-8">
+  <div class="col-12 col-lg-5">
     <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">{{.App.Title}}</h3>
-        <div class="card-actions"><a href="/store" class="btn btn-sm btn-outline-secondary">{{icon "arrow-left"}} {{.T "返回 Store" "Back to Store"}}</a></div>
-      </div>
+      <div class="card-header"><h3 class="card-title">{{if .HasIcon}}<img class="app-icon me-2" src="/store/icon/{{.App.Package}}" alt="">{{end}}{{.App.Title}}</h3></div>
       <div class="card-body">
-        <div class="d-flex align-items-start gap-3 flex-wrap mb-3">
-          <img class="app-icon" style="width:64px;height:64px" src="/store/icon/{{.App.Package}}" alt="">
-          <div>
-            <div class="text-secondary">{{.App.Summary}}</div>
-            <div class="mt-2 d-flex flex-wrap gap-1">
-              <span class="badge bg-secondary-lt">{{.App.Package}}</span>
-              <span class="badge bg-azure-lt">{{.App.Category}}</span>
-              <span class="badge bg-blue-lt">v{{.App.Version}}</span>
-              <span class="badge bg-secondary-lt">{{humanBytes .App.Size}}</span>
-              <span class="badge bg-purple-lt">{{.App.Share}}</span>
-              {{if .Installed}}<span class="badge bg-green-lt">{{.T "已安装" "installed"}} {{.Installed}}</span>{{end}}
-              {{if .HasUpdate}}<span class="badge bg-orange-lt">{{.T "可更新" "update available"}}</span>{{end}}
-            </div>
-          </div>
-        </div>
-        <div class="datagrid mb-3">
+        <div class="datagrid">
+          <div class="datagrid-item"><div class="datagrid-title">Package</div><div class="datagrid-content small-mono">{{.App.Package}}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{{.T "版本" "Version"}}</div><div class="datagrid-content">{{.App.Version}}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{{.T "已安装" "Installed"}}</div><div class="datagrid-content">{{default .Installed "-"}}{{if .HasUpdate}} <span class="badge bg-orange-lt">{{.T "可更新" "update"}}</span>{{end}}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{{.T "分类" "Category"}}</div><div class="datagrid-content">{{default .App.Category "-"}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "作者" "Author"}}</div><div class="datagrid-content">{{default .App.Author "-"}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "许可证" "Licence"}}</div><div class="datagrid-content">{{default .App.Licence "-"}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "桌面文件" "Desktop entry"}}</div><div class="datagrid-content">{{default .App.Desktop "-"}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">SHA-256</div><div class="datagrid-content small-mono">{{short .App.SHA256 16}}…</div></div>
         </div>
-        {{if .Flags}}<div class="mb-3">{{range .Flags}}<span class="badge bg-orange-lt me-1">{{.}}</span>{{end}}</div>{{end}}
-        <h4>{{.T "说明" "About"}}</h4>
-        <p style="white-space: pre-line">{{default .About.Description (.T "（没有说明）" "(no description)")}}</p>
-        <div class="alert alert-warning" role="alert">
-          {{.T "M5 的 Store 不审核上架更新；软件包的维护者脚本会在安装时以 root 运行。只安装你信任的应用。" "M5's Store merges updates without review; a package's maintainer scripts run as root during install. Only install apps you trust."}}
+        <div class="mt-3 d-flex flex-wrap gap-1">
+          {{range .Flags}}<span class="badge bg-secondary-lt">{{.}}</span>{{end}}
         </div>
+        <p class="text-secondary mt-3 mb-0">{{default .App.Summary "-"}}</p>
+      </div>
+      <div class="card-footer">
+        <a href="/store" class="btn btn-outline-secondary">{{icon "arrow-left"}} {{.T "返回" "Back"}}</a>
+        {{if and .Gh0stApp .Gh0stOS}}<a href="/apps/{{.Gh0stApp.Stem}}" class="btn btn-primary">{{.T "应用用户设置" "App user settings"}}</a>{{end}}
       </div>
     </div>
   </div>
-  <div class="col-12 col-lg-4">
+  <div class="col-12 col-lg-7">
     <div class="card">
-      <div class="card-header"><h3 class="card-title">{{.T "操作" "Actions"}}</h3></div>
-      <div class="card-body d-grid gap-2">
-        {{if not .Gh0stOS}}
-        <div class="alert alert-info mb-0" role="alert">
-          {{.T "M5 Store 管理仅适用于 Gh0st OS。原厂 Cardputer Zero 系统使用设备上的 App Store 安装、更新或卸载应用。" "M5 Store management is available only on Gh0st OS. On the stock Cardputer Zero system, use the App Store on the device to install, update or remove apps."}}
-        </div>
-        {{else}}
-          {{if not .Installed}}
-          <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="mirror" value="{{.Mirror}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-            <button class="btn btn-primary w-100" type="submit">{{icon "download"}} {{.T "安装" "Install"}}</button>
-          </form>
-          {{else}}
-            {{if .HasUpdate}}
-            <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML">
-              <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="install"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="mirror" value="{{.Mirror}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-              <button class="btn btn-orange w-100" type="submit">{{icon "refresh"}} {{.T "更新到" "Update to"}} {{.App.Version}}</button>
-            </form>
-            {{end}}
-            <form hx-post="/store/action" hx-target="#modal-root" hx-swap="innerHTML">
-              <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="remove"><input type="hidden" name="package" value="{{.App.Package}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-              <button class="btn btn-outline-danger w-100" type="submit">{{icon "trash"}} {{.T "卸载" "Remove"}}</button>
-            </form>
-          {{end}}
-          <div class="small text-secondary mt-1">
-            {{.T "安装、卸载和更新由 gh0st-helper 校验设备密码后交给 gh0st-store 引擎执行（5 分钟内免重复输入）。" "Install, remove and update are password-gated by gh0st-helper and run by the gh0st-store engine (no repeat password for 5 minutes)."}}
-          </div>
-          <div class="small text-secondary">{{.T "镜像" "Mirror"}}: {{.Mirror}}</div>
-        {{end}}
-      </div>
-    </div>
-  </div>
-</div>
-
-{{if and .Gh0stOS .Installed .Gh0stApp}}
-<div class="row row-cards mt-1" id="app-settings">
-  <div class="col-12">
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">{{icon "shield-check"}} {{.T "应用设置" "App settings"}}</h3>
-        <div class="card-actions">
-          <span class="small text-secondary me-2">{{.T "修改在下次启动生效" "changes apply on next start"}}</span>
-          <a href="/apps/{{.Gh0stApp.Stem}}" class="btn btn-sm btn-outline-secondary">{{.T "打开完整应用页" "Open full app page"}}</a>
-        </div>
-      </div>
+      <div class="card-header"><h3 class="card-title">{{icon "info-circle"}} {{.T "说明与只读边界" "Details and read-only boundary"}}</h3></div>
       <div class="card-body">
-        <div class="row row-cards">
-          <div class="col-12 col-lg-6">
-            <div class="list-group list-group-flush">
-              <div class="list-group-item d-flex justify-content-between align-items-start gap-2">
-                <div>
-                  <div class="fw-semibold">{{.T "沙箱隔离 (Isolation)" "Sandbox isolation"}}</div>
-                  <div class="small text-secondary">{{.T "关闭后应用可读写 ~/.ssh 等敏感数据、访问所有输入设备。需要设备密码。" "When off, the app can read ~/.ssh and other secrets and access all input devices. Requires the device password."}}</div>
-                </div>
-                {{if .Gh0stApp.BuiltIn}}<span class="badge bg-blue-lt">{{.T "内置" "built-in"}}</span>
-                {{else if eq .Gh0stState.Isolation "unsandboxed"}}
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="isolation"><input type="hidden" name="value" value="on"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  <button class="btn btn-sm btn-success" type="submit">{{.T "重新开启沙箱" "Re-enable sandbox"}}</button>
-                </form>
-                {{else}}
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="isolation"><input type="hidden" name="value" value="off"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  <button class="btn btn-sm btn-outline-danger" type="submit">{{.T "关闭隔离" "Turn isolation off"}}</button>
-                </form>
-                {{end}}
-              </div>
-
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "网络" "Network"}}</div><div class="small text-secondary">{{.T "允许应用访问网络（默认开启）。" "Lets the app reach the network (on by default)."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="network"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Network}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Network}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
-
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "相机" "Camera"}}</div><div class="small text-secondary">{{.T "允许应用使用摄像头（默认开启）。" "Lets the app use the camera (on by default)."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="camera"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Camera}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Camera}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
-
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "麦克风" "Microphone"}}</div><div class="small text-secondary">{{.T "允许应用录音（默认开启）。" "Lets the app record audio (on by default)."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="mic"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Mic}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Mic}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
-
-              {{if and (not .Gh0stApp.Ours) .InputMethods}}
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "输入法" "Input methods"}}</div><div class="small text-secondary">{{.T "允许输入法桥接库读取按键并输入文字。" "Lets an input-method bridge read keys and type into the app."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="input"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Input}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Input}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
-              {{end}}
-
-              {{if not .Gh0stApp.Ours}}
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "直接键盘" "Direct keyboard"}}</div><div class="small text-secondary">{{.T "允许应用直接读取设备键盘并可注入按键。" "Lets the app read the device keyboard directly and inject keys."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="keyboard"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Keyboard}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Keyboard}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
-              {{end}}
-            </div>
-          </div>
-
-          <div class="col-12 col-lg-6">
-            <div class="list-group list-group-flush">
-              {{if .Gh0stApp.Asks "nettools"}}
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "网络工具" "Network tools"}}</div><div class="small text-secondary">{{.T "允许应用在 Kali rootfs 中运行网络工具；每次使用仍需设备密码。" "Lets the app run Network tools in the Kali rootfs; each use still asks for the device password."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="nettools"><input type="hidden" name="value" value="{{if .Gh0stState.Grants.Nettools}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Grants.Nettools}}<span class="badge bg-red-lt me-2">{{.T "已授权" "granted"}}</span><button class="btn btn-sm btn-outline-danger" type="submit">{{.T "撤销" "Revoke"}}</button>
-                  {{else}}<button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "授权" "Grant"}}</button>{{end}}
-                </form>
-              </div>
-              {{end}}
-
-              {{if not .Gh0stApp.Ours}}
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "Root 权限" "Root access"}}</div><div class="small text-secondary">{{.T "该应用执行 sudo 时的策略：never 拒绝；ask 每次运行询问一次；always 免密 root（仅该应用）。修改需要设备密码。" "Policy for this app's sudo: never blocks it; ask asks once per run; always grants passwordless root to this app only. Changing it requires the device password."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-flex gap-1 align-items-center">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="root"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  <select name="value" class="form-select form-select-sm" aria-label="{{.T "Root 权限" "Root access"}}">
-                    <option value="ask" {{if eq .Gh0stState.RootAccess "ask"}}selected{{end}}>{{.T "询问" "ask"}}</option>
-                    <option value="never" {{if eq .Gh0stState.RootAccess "never"}}selected{{end}}>{{.T "禁止" "never"}}</option>
-                    <option value="always" {{if eq .Gh0stState.RootAccess "always"}}selected{{end}}>{{.T "总是" "always"}}</option>
-                  </select>
-                  <button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "应用" "Apply"}}</button>
-                </form>
-              </div>
-              {{end}}
-
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "后台运行" "Run in background"}}</div><div class="small text-secondary">{{.T "离开前台后继续运行；默认值来自 .desktop 的 X-Gh0st-Background。" "Keep running behind other apps; the default comes from X-Gh0st-Background in the .desktop file."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="background"><input type="hidden" name="value" value="{{if .Gh0stState.Background}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  {{if .Gh0stState.Background}}<span class="badge bg-green-lt me-2">{{.T "开启" "on"}}</span><button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "关闭" "Turn off"}}</button>
-                  {{else}}<span class="badge bg-secondary-lt me-2">{{.T "关闭" "off"}}</span><button class="btn btn-sm btn-outline-primary" type="submit">{{.T "开启" "Turn on"}}</button>{{end}}
-                </form>
-              </div>
-
-              <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                <div><div class="fw-semibold">{{.T "置顶" "Pin"}}</div><div class="small text-secondary">{{.T "固定到主屏最前。" "Keep at the front of the home screen."}}</div></div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="{{if .Gh0stState.Pinned}}unpin{{else}}pin{{end}}"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  <button class="btn btn-sm {{if .Gh0stState.Pinned}}btn-outline-secondary{{else}}btn-outline-primary{{end}}" type="submit">{{if .Gh0stState.Pinned}}{{.T "取消置顶" "Unpin"}}{{else}}{{.T "置顶" "Pin"}}{{end}}</button>
-                </form>
-              </div>
-
-              <div class="list-group-item">
-                <div class="fw-semibold mb-1">{{.T "主屏文件夹" "Home folder"}}</div>
-                <form hx-post="/apps/{{.Gh0stApp.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-flex gap-2">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="folder"><input type="hidden" name="back" value="/store/{{.App.Package}}">
-                  <input type="text" class="form-control form-control-sm" name="value" value="{{.Gh0stState.Folder}}" maxlength="32" placeholder="{{.T "留空表示不在文件夹" "empty = no folder"}}">
-                  <button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "保存" "Save"}}</button>
-                </form>
-              </div>
-            </div>
-          </div>
-        </div>
+        {{if .About.Description}}<p style="white-space: pre-line">{{.About.Description}}</p>{{end}}
+        {{if .About.Shots}}<div class="d-flex flex-wrap gap-2 mb-3">{{range .About.Shots}}<img src="{{.URL}}" alt="" style="max-width:240px" class="rounded border">{{end}}</div>{{end}}
+        <div class="alert alert-info mb-0" role="note">{{.T "安装、卸载与更新由设备上的 M5 Store 完成，密码由 Gh0st OS 系统认证请求。wisputer 不保存或转发设备密码，不调用 gh0st-helper、sudo 或 pkexec。" "Install, remove and update are performed by the M5 Store on the device; Gh0st OS authorization requests any password. wisputer does not store or forward the device password and calls no gh0st-helper, sudo or pkexec."}}</div>
       </div>
     </div>
   </div>
 </div>
-{{end}}
 {{end}}{{end}}

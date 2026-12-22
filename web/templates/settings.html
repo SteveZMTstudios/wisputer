@@ -13,7 +13,7 @@
       <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-3">
         <div>
           <div class="fw-semibold">{{if .Web.Running}}{{.T "浏览器可以访问 Web 面板" "The web panel accepts browser connections"}}{{else}}{{.T "Web 面板监听已停止" "The web panel listener is stopped"}}{{end}}</div>
-          <div class="small text-secondary">{{.Web.Scheme}}://{{.Web.Listen}} · {{.T "本地 socket 与 TUI 不受此开关影响；关闭后在本页按 7（关于页）或运行" "The local socket and TUI are independent of this switch; after turning it off, press 7 on the About page or run"}} <code>wisputer web on</code> {{.T "重新开启。" "to enable it again."}}</div>
+          <div class="small text-secondary">{{.Web.Scheme}}://{{.Web.Listen}} · {{.T "本地 socket 与 TUI 不受此开关影响；关闭后可在关于页按 7 或运行" "The local socket and TUI are independent of this switch; after turning it off, press 7 on the About page or run"}} <code>wisputer web on</code> {{.T "重新开启。" "to enable it again."}}</div>
           {{if .Web.Error}}<div class="small text-danger mt-1">{{.Web.Error}}</div>{{end}}
         </div>
         <form method="post" action="/settings/web/toggle">
@@ -38,12 +38,10 @@
           <div class="datagrid-item"><div class="datagrid-title">wisputer</div><div class="datagrid-content">{{$.Version}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "监听地址" "Listen address"}}</div><div class="datagrid-content">{{.Config.Listen}}{{if .Config.TLSEnabled}} · HTTPS{{else}} · HTTP{{end}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "仅允许 LAN/Tailscale 来源" "LAN/Tailscale sources only"}}</div><div class="datagrid-content">{{if .Config.LanOnly}}{{.T "是" "yes"}} ({{.Config.AllowedCount}} CIDR){{else}}{{.T "否（允许任意来源）" "no (any source allowed)"}}{{end}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "运行身份" "Running as"}}</div><div class="datagrid-content">{{if .Config.RootMode}}root ({{.T "特权调用仍校验设备密码" "privileged calls still verify the device password"}}){{else}}{{.Config.DeviceUser}} ({{.T "非 root，经 pkexec/sudo 提权" "non-root, escalates with pkexec and sudo"}}){{end}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "设备密码登录" "Device password login"}}</div><div class="datagrid-content">{{if .Config.DeviceAuthOn}}{{.T "开启" "on"}}{{else}}{{.T "关闭" "off"}}{{end}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "独立管理员密码" "Standalone admin password"}}</div><div class="datagrid-content">{{if .AdminEnabled}}{{.T "已配置" "configured"}} ({{.AdminSource}}){{else}}{{.T "未配置" "not configured"}}{{end}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "会话" "Sessions"}}</div><div class="datagrid-content">{{.Config.SessionCount}} · {{.Tf "空闲 %d 分钟 / 最长 %d 小时" "idle %d min / max %d h" .Config.IdleMinutes .Config.AbsHours}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "Gh0st shell 控制" "Gh0st shell control"}}</div><div class="datagrid-content">{{if .Ctl}}{{.T "可用" "available"}}{{else}}{{.T "未安装补丁（只读运行状态）" "patch not installed (read-only state)"}}{{end}} <span class="small-mono text-secondary">{{.CtlPath}}</span></div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{{.T "认证方式" "Authentication"}}</div><div class="datagrid-content">{{.T "无密码；依赖监听地址、允许来源与系统运行账户" "No password; relies on listen address, allowed sources and the service account"}}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{{.T "会话" "Sessions"}}</div><div class="datagrid-content">{{.Tf "空闲 %d 分钟 / 最长 %d 小时" "idle %d min / max %d h" .Config.IdleMinutes .Config.AbsHours}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "配置 / 状态目录" "Config / state paths"}}</div><div class="datagrid-content small-mono">{{.ConfigPath}} · {{.StateDir}}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">gh0st-app</div><div class="datagrid-content">{{.T "遵循 gh0st-app 规则：无 sudo/pkexec、无密码收集、无系统文件写入" "Follows gh0st-app rules: no sudo/pkexec, no password collection, no system file writes"}}</div></div>
           {{if .Config.TLSEnabled}}
           <div class="datagrid-item"><div class="datagrid-title">{{.T "TLS 证书" "TLS certificate"}}</div><div class="datagrid-content small-mono">{{.Config.CertPath}}{{if .Config.CertFP}}<br>SHA-256 {{.Config.CertFP}}{{end}}</div></div>
           {{end}}
@@ -54,76 +52,11 @@
 
   <div class="col-12 col-lg-6">
     <div class="card">
-      <div class="card-header"><h3 class="card-title">{{icon "key"}} {{.T "独立管理员密码" "Standalone admin password"}}</h3></div>
+      <div class="card-header"><h3 class="card-title">{{icon "device-desktop"}} {{.T "设备上的 TUI 与操作边界" "On-device TUI & boundaries"}}</h3></div>
       <div class="card-body">
-        <p class="text-secondary small">{{.T "可选：设置一个只用于浏览器登录的独立密码（至少 8 个字符）。特权操作（隔离、Store、apt 等）仍然需要上面的设备密码。修改或清除需要先验证设备密码，并使其他浏览器会话退出。" "Optional: set a separate password for signing in to the browser (at least 8 characters). Privileged actions (isolation, Store, apt, ...) still require the device password on this page. Changing or clearing it verifies the device password first and signs out other browser sessions."}}</p>
-        <form method="post" action="/settings/admin-password" class="mb-3">
-          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <div class="mb-2"><label class="form-label" for="admin-device-pw">{{.Tf "设备用户 %s 的密码" "Password for device user %s" .Config.DeviceUser}}</label><input class="form-control" id="admin-device-pw" type="password" name="password" autocomplete="current-password" required></div>
-          <div class="mb-2"><label class="form-label" for="admin-new-pw">{{.T "新管理员密码（至少 8 位）" "New admin password (at least 8 characters)"}}</label><input class="form-control" id="admin-new-pw" type="password" name="new_password" autocomplete="new-password" minlength="8" required></div>
-          <div class="mb-2"><label class="form-label" for="admin-new-pw2">{{.T "再次输入新密码" "Repeat new password"}}</label><input class="form-control" id="admin-new-pw2" type="password" name="new_password2" autocomplete="new-password" minlength="8" required></div>
-          <button class="btn btn-primary" type="submit">{{if .AdminEnabled}}{{.T "更换管理员密码" "Change admin password"}}{{else}}{{.T "设置管理员密码" "Set admin password"}}{{end}}</button>
-        </form>
-        {{if .AdminEnabled}}
-        <form method="post" action="/settings/admin-password/clear">
-          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <label class="form-label" for="admin-clear-pw">{{.T "清除管理员密码（需设备密码）" "Clear admin password (device password required)"}}</label>
-          <div class="d-flex gap-2">
-            <input class="form-control" id="admin-clear-pw" type="password" name="password" autocomplete="current-password" required>
-            <button class="btn btn-outline-danger" type="submit">{{.T "清除" "Clear"}}</button>
-          </div>
-        </form>
-        {{end}}
-      </div>
-    </div>
-  </div>
-
-  <div class="col-12">
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">{{icon "users"}} {{.T "已登录会话" "Signed-in sessions"}}</h3>
-        <div class="card-actions">
-          <form method="post" action="/settings/sessions/revoke-others">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-            <button class="btn btn-sm btn-outline-danger" type="submit">{{.T "吊销其他所有会话" "Revoke all other sessions"}}</button>
-          </form>
-        </div>
-      </div>
-      <div class="table-responsive">
-        <table class="table table-vcenter card-table">
-          <thead><tr><th>ID</th><th>{{.T "方式" "Method"}}</th><th>IP</th><th>User-Agent</th><th>{{.T "登录时间" "Signed in"}}</th><th>{{.T "最后活动" "Last seen"}}</th><th></th></tr></thead>
-          <tbody>
-          {{range .Sessions}}
-          <tr>
-            <td class="small-mono">{{.ID}}{{if .Current}} <span class="badge bg-green-lt">{{$.T "本次" "current"}}</span>{{end}}</td>
-            <td><span class="badge {{if eq .Kind "device"}}bg-blue-lt{{else}}bg-purple-lt{{end}}">{{.Kind}}</span></td>
-            <td class="small">{{.IP}}</td>
-            <td class="small text-secondary">{{short .UserAgent 60}}</td>
-            <td class="small">{{.Created.Format "2006-01-02 15:04:05"}}</td>
-            <td class="small">{{.LastSeen.Format "2006-01-02 15:04:05"}}</td>
-            <td class="text-end">
-              {{if not .Current}}
-              <form method="post" action="/settings/sessions/{{.ID}}/revoke">
-                <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-                <button class="btn btn-sm btn-outline-danger" type="submit">{{$.T "吊销" "Revoke"}}</button>
-              </form>
-              {{end}}
-            </td>
-          </tr>
-          {{end}}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <div class="col-12">
-    <div class="card">
-      <div class="card-header"><h3 class="card-title">{{icon "device-desktop"}} {{.T "设备上的 TUI 与运维" "On-device TUI & operations"}}</h3></div>
-      <div class="card-body">
-        <p class="small text-secondary mb-2">{{.T "在设备上（Gh0st 主屏的 Wisputer 应用，或在 SSH 中运行 wisputer tui）可以打开同一套管理功能的终端界面，外观与按键参照 Peers（4 返回 / 5-7 动作 / 8 菜单 / F X 移动 / Enter 打开），并提供进程 / 任务管理器、systemd 服务启停、日志左右滚动、证书续期、管理员密码与浏览器会话管理；语言选择保存在 /var/lib/wisputer/ui.json。" "On the device (the Wisputer app on the Gh0st home screen, or over SSH with wisputer tui) the same administration features are available as a terminal UI whose layout and keys follow Peers (4 back / 5-7 actions / 8 menu / F X move / Enter open), with a process/task manager, systemd service control, horizontal log scrolling, certificate renewal, admin password and browser session management; the language choice is saved in /var/lib/wisputer/ui.json."}}</p>
-        <p class="small text-secondary mb-2">{{.T "部署 / 卸载：" "Deploy / uninstall:"}} <code>sudo apt-get install ./wisputer_&lt;ver&gt;_arm64.deb</code> · <code>sudo apt-get remove --purge wisputer</code></p>
-        <p class="small text-secondary mb-0">{{.T "服务日志：" "Service logs:"}} <code>journalctl -u wisputer</code> · {{.T "配置：" "config:"}} <code>/etc/wisputer/config.json</code></p>
+        <p class="small text-secondary mb-2">{{.T "在设备上（Wisputer 应用，或在 SSH 中运行 wisputer tui）可打开终端界面，主菜单包含仪表盘、进程、应用、M5 Store（只读）、软件包（只读）、日志与关于。日志左右滚动使用 z/c，回到行首 b，回到顶部 g；语言切换使用 l。" "On the device (Wisputer app or wisputer tui over SSH) a terminal UI provides Dashboard, Processes, Apps, M5 Store (read-only), Packages (read-only), Logs and About. Log panning uses z/c, line start b, top g; language toggle uses l."}}</p>
+        <p class="small text-secondary mb-2">{{.T "权限边界：应用只读系统状态与用户配置文件。隔离、Root、安装/卸载、更新与 systemd 服务控制需要系统权限，由设备上的 Gh0st OS 应用与系统认证完成；wisputer 不在应用内请求或转发设备密码，也不使用 sudo、pkexec 或补丁。" "Permission boundary: the app reads system state and writes only user config files. Isolation, root, install/remove, updates and systemd service control need system privileges and are handled by device Gh0st OS apps and system authorization; wisputer never requests or forwards the device password and uses no sudo, pkexec or patches."}}</p>
+        <p class="small text-secondary mb-0">{{.T "服务日志：" "Service logs:"}} <code>journalctl --user -u wisputer</code> · {{.T "配置：" "config:"}} <code>{{.ConfigFile}}</code></p>
       </div>
     </div>
   </div>

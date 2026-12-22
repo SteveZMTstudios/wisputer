@@ -5,9 +5,6 @@
 {{end}}
 
 {{define "dashboard_body"}}
-{{if not .Ctl}}
-<div class="alert alert-warning" role="alert">{{.T "Gh0st shell 控制补丁未安装（缺少 gh0st-shell-ctl.sock）：应用启动/停止按钮不可用，仅显示运行状态。" "The Gh0st shell control patch is not installed (no gh0st-shell-ctl.sock): app open/stop buttons are unavailable and running state is read-only."}}</div>
-{{end}}
 <div class="row row-cards">
   <div class="col-12 col-lg-6">
     <div class="card">
@@ -17,7 +14,6 @@
           <div class="datagrid-item"><div class="datagrid-title">{{.T "主机名" "Hostname"}}</div><div class="datagrid-content">{{.O.System.Hostname}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "系统" "OS"}}</div><div class="datagrid-content">{{default .O.System.OS "-"}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "内核 / 架构" "Kernel / Arch"}}</div><div class="datagrid-content">{{default .O.System.Kernel "-"}} · {{.O.System.Arch}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">Gh0st OS</div><div class="datagrid-content">{{default .O.System.Gh0stVersion "-"}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "运行时间" "Uptime"}}</div><div class="datagrid-content">{{humanUptime .O.System.UptimeSec}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "更新时间" "Updated"}}</div><div class="datagrid-content">{{fmtTime .O.Collected}}</div></div>
         </div>
@@ -79,9 +75,9 @@
           <tbody>
           {{range .O.Network.Ifaces}}
             <tr>
-              <td><span class="badge {{if .Up}}bg-green-lt{{else}}bg-secondary-lt{{end}}">{{.Name}}</span>{{if eq .Name $.O.Network.DefaultDev}} <span class="badge bg-blue-lt">{{$.T "默认" "default"}}</span>{{end}}{{if .Wireless}} {{icon "wifi"}}{{end}}</td>
+              <td><span class="badge {{if .Up}}bg-green-lt{{else}}bg-secondary-lt{{end}}">{{.Name}}</span>{{if eq .Name $.O.Network.DefaultDev}} <span class="badge bg-blue-lt">{{$.T "默认" "default"}}</span>{{end}}</td>
               <td class="small">{{range .Addrs}}<div>{{.}}</div>{{end}}</td>
-              <td class="text-end small text-secondary">{{humanBytes .RxBytes}} · {{humanBytes .TxBytes}}{{if .RxRate}}<br>{{humanBytes .RxRate}}/s · {{humanBytes .TxRate}}/s{{end}}</td>
+              <td class="text-end small text-secondary">{{humanBytes .RxBytes}} · {{humanBytes .TxBytes}}</td>
             </tr>
           {{end}}
           </tbody>
@@ -92,43 +88,16 @@
       </div>
     </div>
   </div>
-  <div class="col-12 col-lg-6">
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">{{icon "server"}} {{.T "服务状态" "Services"}}</h3>
-        <div class="card-actions"><a href="/services" class="btn btn-sm btn-outline-primary">{{.T "管理服务" "Manage services"}}</a></div>
-      </div>
-      <div class="table-responsive">
-        <table class="table table-sm table-vcenter card-table">
-          <thead><tr><th>{{.T "单元" "Unit"}}</th><th>{{.T "状态" "State"}}</th><th class="text-end">{{.T "内存" "Memory"}}</th></tr></thead>
-          <tbody>
-          {{range .O.Services}}
-            <tr>
-              <td><div>{{.Name}}</div><div class="small text-secondary">{{.Purpose}}</div></td>
-              <td>
-                {{if eq .Active "active"}}<span class="badge bg-green-lt">{{.Active}} · {{.Sub}}</span>
-                {{else if eq .Active "failed"}}<span class="badge bg-red-lt">{{.Active}} · {{.Sub}}</span>
-                {{else}}<span class="badge bg-secondary-lt">{{.Active}}{{if .Sub}} · {{.Sub}}{{end}}</span>{{end}}
-              </td>
-              <td class="text-end small text-secondary">{{if .Memory}}{{humanBytes .Memory}}{{else}}-{{end}}</td>
-            </tr>
-          {{end}}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
   <div class="col-12">
     <div class="card">
       <div class="card-header">
-        <h3 class="card-title">{{icon "package"}} {{.T "系统更新" "System updates"}}</h3>
-        <div class="card-actions"><a href="/packages" class="btn btn-sm btn-outline-primary">{{.T "管理软件包与更新" "Manage packages & updates"}}</a></div>
+        <h3 class="card-title">{{icon "package"}} {{.T "系统更新状态（只读）" "System update state (read-only)"}}</h3>
+        <div class="card-actions"><a href="/packages" class="btn btn-sm btn-outline-primary">{{.T "查看软件包列表" "View package list"}}</a></div>
       </div>
       <div class="card-body">
         <div class="d-flex flex-wrap gap-2 align-items-center">
           <span class="badge bg-{{.UpdateTone}}-lt">{{.UpdateText}}</span>
           <span class="text-secondary small">{{.Tf "通道 %s · 可更新 %d 个包" "channel %s · %d packages to update" .Update.Channel (len .Update.Packages)}}</span>
-          {{if .Update.NeedsRestart}}<span class="badge bg-red-lt">{{.T "需要重启" "restart pending"}}</span>{{end}}
         </div>
         {{if .Progress}}
         <div class="mt-3">
@@ -136,6 +105,7 @@
           <div class="progress"><div class="progress-bar bg-blue" style="width: {{derefPercent .Progress.Percent}}%"></div></div>
         </div>
         {{end}}
+        <p class="small text-secondary mt-3 mb-0">{{.T "安装更新、安装软件包和服务控制由设备上的 Gh0st OS 应用与系统认证完成；wisputer 不请求密码、不使用 sudo 或 pkexec。" "Installing updates or packages and service control are done by Gh0st OS apps and system authorization on the device; wisputer requests no password and uses no sudo or pkexec."}}</p>
       </div>
     </div>
   </div>

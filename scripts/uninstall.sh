@@ -6,7 +6,7 @@
 set -e
 
 if [ "$(id -u)" -ne 0 ]; then
-    echo "uninstall.sh: run as root (sudo sh scripts/uninstall.sh)" >&2
+    echo "uninstall.sh: run as root (UID 0) from the device terminal" >&2
     exit 1
 fi
 

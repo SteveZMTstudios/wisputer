@@ -12,23 +12,14 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
-
-	"wisputer/internal/gh0st"
 )
 
 // peerAllowed reports whether a connecting uid may use the local control
-// socket: the daemon's own uid, or the device user when the daemon runs as
-// root.
-func peerAllowed(uid uint32, deviceUID int) bool {
-	if int(uid) == os.Geteuid() {
-		return true
-	}
-	return os.Geteuid() == 0 && int(uid) == deviceUID
-}
+// socket: only the daemon's own uid.
+func peerAllowed(uid uint32) bool { return int(uid) == os.Geteuid() }
 
 type peerListener struct {
 	net.Listener
-	deviceUID int
 }
 
 func (l *peerListener) Accept() (net.Conn, error) {
@@ -43,7 +34,7 @@ func (l *peerListener) Accept() (net.Conn, error) {
 			continue
 		}
 		uid, err := peerUID(uc)
-		if err != nil || !peerAllowed(uid, l.deviceUID) {
+		if err != nil || !peerAllowed(uid) {
 			c.Close()
 			continue
 		}
@@ -74,7 +65,6 @@ func peerUID(c *net.UnixConn) (uint32, error) {
 // daemon's uid (or the device user when running as root) by socket mode and
 // SO_PEERCRED.
 func (s *Server) ServeLocal(ctx context.Context) error {
-	cfg := s.Config()
 	dir := s.P.RuntimeDir
 	if dir == "" {
 		return errors.New("runtime dir is empty")
@@ -82,17 +72,7 @@ func (s *Server) ServeLocal(ctx context.Context) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	deviceUID := gh0st.DeviceUID(cfg.Auth.DeviceUser)
-	root := gh0st.IsRoot()
-	if root {
-		// The daemon is root but the TUI runs as the device user: the
-		// directory must be reachable and the socket owned by that user so
-		// the 0600 mode authenticates the local user.
-		_ = os.Chmod(dir, 0o755)
-		_ = os.Chown(dir, deviceUID, -1)
-	} else {
-		_ = os.Chmod(dir, 0o700)
-	}
+	_ = os.Chmod(dir, 0o700)
 	path := s.P.SocketPath()
 	// Remove a stale socket left by a previous process. If another instance
 	// is alive its bind happened before this unlink in practice only if the
@@ -112,14 +92,9 @@ func (s *Server) ServeLocal(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if root {
-		_ = os.Chown(path, deviceUID, -1)
-		_ = os.Chmod(path, 0o600)
-	} else {
-		_ = os.Chmod(path, 0o600)
-	}
+	_ = os.Chmod(path, 0o600)
 	defer os.Remove(path)
-	pl := &peerListener{Listener: ln, deviceUID: deviceUID}
+	pl := &peerListener{Listener: ln}
 	srv := &http.Server{
 		Handler:           s.LocalHandler(),
 		ReadHeaderTimeout: 5 * time.Second,

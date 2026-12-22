@@ -7,7 +7,7 @@
   and packages the .deb by calling packaging/build-deb.sh inside WSL.
   The package is written to dist/wisputer_<version>_arm64.deb.
 .PARAMETER Version
-  Package/binary version string, e.g. 0.1.0 (default from VERSION file).
+  Package/binary version string, e.g. 0.2.0 (default from VERSION file).
 .PARAMETER WslDistro
   WSL distribution used for dpkg-deb (default: Ubuntu-24.04).
 .PARAMETER SkipDeb
@@ -25,7 +25,7 @@ Set-Location $root
 
 if (-not $Version) {
     $vf = Join-Path $root 'VERSION'
-    if (Test-Path $vf) { $Version = (Get-Content $vf -Raw).Trim() } else { $Version = '0.1.0' }
+    if (Test-Path $vf) { $Version = (Get-Content $vf -Raw).Trim() } else { $Version = '0.2.0' }
 }
 $Version = $Version.TrimStart('v')
 

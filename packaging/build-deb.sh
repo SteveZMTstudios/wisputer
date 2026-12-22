@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Build wisputer_<version>_arm64.deb from a binary already cross-compiled into
-# bin/wisputer-linux-arm64. Run on Linux (or WSL); needs dpkg-deb.
+# Build wisputer_<version>_arm64.deb from the static arm64 binary already built
+# into bin/wisputer-linux-arm64. Run on Linux (or WSL); needs dpkg-deb.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="${1:-${VERSION:-0.1.0}}"
+VERSION="${1:-${VERSION:-0.2.0}}"
 VERSION="${VERSION#v}"
 BIN="bin/wisputer-linux-arm64"
 
@@ -27,20 +27,17 @@ install -d -m 0755 \
     "$PKG/DEBIAN" \
     "$PKG/usr/bin" \
     "$PKG/usr/lib/wisputer" \
-    "$PKG/lib/systemd/system" \
+    "$PKG/usr/lib/systemd/system" \
+    "$PKG/usr/share/APPLaunch/applications" \
     "$PKG/usr/share/APPLaunch/share/images" \
     "$PKG/usr/share/doc/wisputer/licenses"
 
 install -m 0755 "$BIN" "$PKG/usr/bin/wisputer"
-install -m 0644 packaging/wisputer.service "$PKG/lib/systemd/system/wisputer.service"
-install -m 0644 packaging/wisputer-cert-refresh.service "$PKG/lib/systemd/system/wisputer-cert-refresh.service"
-install -m 0644 packaging/wisputer-cert-refresh.timer "$PKG/lib/systemd/system/wisputer-cert-refresh.timer"
-# postinst copies the launcher entry into the Gh0st or APPLaunch directory,
-# depending on which system is installed.
-install -m 0644 packaging/wisputer.desktop "$PKG/usr/lib/wisputer/wisputer.desktop"
+install -m 0644 packaging/wisputer.service "$PKG/usr/lib/systemd/system/wisputer.service"
+install -m 0644 packaging/wisputer.desktop "$PKG/usr/share/APPLaunch/applications/wisputer.desktop"
 install -m 0644 packaging/icons/wisputer.png "$PKG/usr/share/APPLaunch/share/images/wisputer.png"
-# Runtime templates live outside /usr/share/doc: Gh0st OS images strip most of
-# /usr/share/doc (dpkg path-exclude), keeping only copyright files.
+# Example configuration templates; actual config lives in
+# ~/.config/wisputer/config.json and is optional (built-in defaults apply).
 install -m 0644 packaging/config.json "$PKG/usr/lib/wisputer/config.https-tailscale.json"
 install -m 0644 packaging/config.http.json "$PKG/usr/lib/wisputer/config.http.json"
 install -m 0644 packaging/config.json "$PKG/usr/share/doc/wisputer/config.example.json"
@@ -52,7 +49,6 @@ for f in README.md INSTALL.md SECURITY.md THIRD_PARTY_NOTICES.md; do
         install -m 0644 "$f" "$PKG/usr/share/doc/wisputer/$f"
     fi
 done
-# Frontend license files are shipped as documentation as well.
 install -m 0644 web/static/vendor/tabler/LICENSE "$PKG/usr/share/doc/wisputer/licenses/LICENSE.tabler"
 install -m 0644 web/static/vendor/htmx/LICENSE "$PKG/usr/share/doc/wisputer/licenses/LICENSE.htmx"
 install -m 0644 web/static/vendor/xterm/LICENSE "$PKG/usr/share/doc/wisputer/licenses/LICENSE.xterm"
@@ -60,7 +56,7 @@ install -m 0644 web/static/icons/LICENSE "$PKG/usr/share/doc/wisputer/licenses/L
 
 SIZE="$(du -sk "$PKG/usr" | cut -f1)"
 sed -e "s/@VERSION@/${VERSION}/g" -e "s/@SIZE@/${SIZE}/g" \
-    packaging/debian/control.in > "$PKG/DEBIAN/control"
+    DEBIAN/control > "$PKG/DEBIAN/control"
 install -m 0755 packaging/debian/postinst "$PKG/DEBIAN/postinst"
 install -m 0755 packaging/debian/prerm "$PKG/DEBIAN/prerm"
 install -m 0755 packaging/debian/postrm "$PKG/DEBIAN/postrm"
