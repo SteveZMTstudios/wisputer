@@ -23,7 +23,6 @@ type dashboardData struct {
 	UpdateText string
 	UpdateTone string
 	Progress   *gh0st.Progress
-	Ctl        bool
 }
 
 func (s *Server) buildDashboard(ctx http.Request) dashboardData {
@@ -33,7 +32,6 @@ func (s *Server) buildDashboard(ctx http.Request) dashboardData {
 		O:          s.Sys.Collect(ctx.Context()),
 		Update:     gh0st.LoadUpdateState(s.P),
 		Progress:   gh0st.UpdateProgress(s.P),
-		Ctl:        s.ctlAvailable(),
 	}
 	d.UpdateText = gh0st.UpdateOutcomeText(d.Update.Outcome, d.Update.Why)
 	switch d.Update.Outcome {
@@ -58,14 +56,6 @@ func (s *Server) handleDashboardFragment(w http.ResponseWriter, r *http.Request)
 	s.renderPartial(w, "dashboard.html", "dashboard_body", s.buildDashboard(*r))
 }
 
-func (s *Server) ctlAvailable() bool {
-	if s.Ctl == nil {
-		return false
-	}
-	_, err := os.Stat(s.Ctl.Path)
-	return err == nil
-}
-
 // --- apps --------------------------------------------------------------------
 
 type appRow struct {
@@ -78,8 +68,6 @@ type appsData struct {
 	i18n.Translator
 	Gh0stOS      bool
 	Rows         []appRow
-	Ctl          bool
-	CtlPath      string
 	Warnings     []string
 	Pins         []string
 	InputMethods bool
@@ -90,7 +78,7 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 	_ = sess
 	tr := s.langForReq(r)
 	snap := gh0st.LoadSnapshot(s.P)
-	d := appsData{Translator: tr, Gh0stOS: snap.Gh0stOS, Ctl: s.ctlAvailable(), CtlPath: gh0st.ShellCtlSocket(), Pins: snap.Pins, InputMethods: snap.InputMethods}
+	d := appsData{Translator: tr, Gh0stOS: snap.Gh0stOS, Pins: snap.Pins, InputMethods: snap.InputMethods}
 	for _, a := range snap.Apps {
 		st := snap.States[a.Stem]
 		// Hide NoDisplay apps from the list unless they are ours (system entries stay visible).
@@ -117,7 +105,6 @@ type appDetailData struct {
 	App          gh0st.App
 	St           gh0st.AppState
 	Icon         bool
-	Ctl          bool
 	InputMethods bool
 	Warnings     []string
 	Pins         []string
@@ -138,7 +125,7 @@ func (s *Server) handleAppDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := appDetailData{Translator: tr, Gh0stOS: snap.Gh0stOS, App: app, St: snap.States[app.Stem], Icon: app.IconKind == "png",
-		Ctl: s.ctlAvailable(), InputMethods: snap.InputMethods, Pins: snap.Pins, Action: "/apps/" + app.Stem + "/action"}
+		InputMethods: snap.InputMethods, Pins: snap.Pins, Action: "/apps/" + app.Stem + "/action"}
 	if snap.Gh0stOS && (snap.SettingsBroken || snap.ConfigBroken) {
 		d.Warnings = append(d.Warnings, tr.T("用户配置文件无法解析，写入会被拒绝以免覆盖损坏内容。", "A user config file could not be parsed; writes are refused so the broken file is not overwritten."))
 	}
@@ -211,7 +198,6 @@ type storeDetailData struct {
 	Gh0stApp     *gh0st.App // installed app that matches this Store entry
 	Gh0stState   gh0st.AppState
 	InputMethods bool
-	Ctl          bool
 }
 
 var storeFlagLabels = map[string][2]string{
@@ -246,7 +232,6 @@ func (s *Server) handleStoreDetail(w http.ResponseWriter, r *http.Request) {
 			d.Gh0stApp = &ga
 			d.Gh0stState = st
 			d.InputMethods = snap.InputMethods
-			d.Ctl = s.ctlAvailable()
 		}
 	}
 	for _, f := range strings.Split(app.Flags, ",") {
@@ -447,25 +432,23 @@ func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request) {
 type settingsData struct {
 	i18n.Translator
 	Config *struct {
-		Listen       string
-		LanOnly      bool
-		AllowedCount int
-		TLSEnabled   bool
-		CertPath     string
-		CertFP       string
-		DeviceUser   string
-		DeviceAuthOn bool
-		IdleMinutes  int
-		AbsHours     int
-		MaxUploadMB  int
-		MaxTerminal  int
-		SessionCount int
-		RootMode     bool
+		Listen         string
+		LanOnly        bool
+		AllowedCount   int
+		TLSEnabled     bool
+		CertPath       string
+		CertFP         string
+		DeviceUser     string
+		DeviceAuthOn   bool
+		RememberDays   int
+		TemporaryHours int
+		MaxUploadMB    int
+		MaxTerminal    int
+		SessionCount   int
+		RootMode       bool
 	}
 	Sessions   []sessionView
 	CurrentID  string
-	Ctl        bool
-	CtlPath    string
 	StateDir   string
 	ConfigFile string
 	ConfigPath string
@@ -473,20 +456,21 @@ type settingsData struct {
 }
 
 type sessionView struct {
-	ID        string
-	Kind      string
-	IP        string
-	UserAgent string
-	Created   time.Time
-	LastSeen  time.Time
-	Current   bool
+	ID         string
+	Kind       string
+	Persistent bool
+	IP         string
+	UserAgent  string
+	Created    time.Time
+	LastSeen   time.Time
+	Current    bool
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
 	cfg := s.Config()
 	sess := sessionFrom(r)
-	d := settingsData{Translator: tr, CurrentID: sess.ID, Ctl: s.ctlAvailable(), CtlPath: gh0st.ShellCtlSocket(),
+	d := settingsData{Translator: tr, CurrentID: sess.ID,
 		StateDir: s.P.StateDir, ConfigFile: s.cfgPath, ConfigPath: s.P.ConfigFile,
 		Web: s.WebStatus()}
 	certFP := ""
@@ -497,7 +481,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.nowTime()
 	for _, sn := range s.Sessions.List(now) {
-		d.Sessions = append(d.Sessions, sessionView{ID: sn.ID, Kind: sn.Kind, IP: sn.IP, UserAgent: sn.UserAgent,
+		d.Sessions = append(d.Sessions, sessionView{ID: sn.ID, Kind: sn.Kind, Persistent: sn.Persistent, IP: sn.IP, UserAgent: sn.UserAgent,
 			Created: sn.Created, LastSeen: sn.LastSeen, Current: sn.ID == sess.ID})
 	}
 	// Keep listing stable: current session first, then newest.
@@ -512,24 +496,24 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d.Config = &struct {
-		Listen       string
-		LanOnly      bool
-		AllowedCount int
-		TLSEnabled   bool
-		CertPath     string
-		CertFP       string
-		DeviceUser   string
-		DeviceAuthOn bool
-		IdleMinutes  int
-		AbsHours     int
-		MaxUploadMB  int
-		MaxTerminal  int
-		SessionCount int
-		RootMode     bool
+		Listen         string
+		LanOnly        bool
+		AllowedCount   int
+		TLSEnabled     bool
+		CertPath       string
+		CertFP         string
+		DeviceUser     string
+		DeviceAuthOn   bool
+		RememberDays   int
+		TemporaryHours int
+		MaxUploadMB    int
+		MaxTerminal    int
+		SessionCount   int
+		RootMode       bool
 	}{
 		Listen: cfg.Listen, LanOnly: cfg.LanOnly, AllowedCount: len(cfg.AllowedCIDRs), TLSEnabled: cfg.TLS.Enabled,
 		CertPath: cfg.TLS.Cert, CertFP: certFP, DeviceUser: cfg.Auth.DeviceUser, DeviceAuthOn: cfg.Auth.AllowDevicePassword,
-		IdleMinutes: cfg.Session.IdleMinutes, AbsHours: cfg.Session.AbsoluteHours, MaxUploadMB: cfg.Limits.MaxUploadMB,
+		RememberDays: cfg.Session.RememberDays, TemporaryHours: cfg.Session.TemporaryHours, MaxUploadMB: cfg.Limits.MaxUploadMB,
 		MaxTerminal: cfg.Limits.MaxTerminalSessions, SessionCount: len(d.Sessions), RootMode: gh0st.IsRoot(),
 	}
 	s.renderPage(w, r, http.StatusOK, "settings.html", tr.T("设置与关于", "Settings & About"), "settings", d)

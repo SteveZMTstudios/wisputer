@@ -451,7 +451,6 @@ func (v *appsView) current() *appEntry {
 	}
 	return &list[v.sel]
 }
-func (v *appsView) ctl() bool     { return v.data != nil && v.data.CtlAvailable }
 func (v *appsView) gh0stOS() bool { return v.data != nil && v.data.Gh0stOS }
 
 func (v *appsView) Body(m *Model, w, h int) []row {
@@ -473,9 +472,6 @@ func (v *appsView) Body(m *Model, w, h int) []row {
 	var rows []row
 	if len(list) == 0 {
 		msg := m.T("没有应用", "No apps")
-		if v.gh0stOS() && !v.ctl() {
-			msg = m.T("没有应用（shell 控制补丁未安装）", "No apps (shell control patch not installed)")
-		}
 		rows = emptyRows(msg, w, cGrey)
 	} else {
 		v.sel = moveSel(v.sel, 0, len(list))
@@ -558,43 +554,18 @@ func (v *appsView) Chips(m *Model) []chip {
 			menuChip,
 		}
 	}
-	canCtl := v.ctl()
-	openLabel := m.T("打开|开", "Open")
-	stopLabel := m.T("停止", "Stop")
-	openChip := chip{slot: 1, label: openLabel, style: "off"}
-	stopChip := chip{slot: 2, label: stopLabel, style: "off"}
 	pinLabel := m.T("置顶", "Pin")
 	cur := v.current()
+	pinChip := chip{slot: 1, label: pinLabel, style: "off"}
 	if cur != nil {
 		if cur.St.Pinned {
 			pinLabel = m.T("取消置顶|取消", "Unpin|Unp")
 		}
-		if canCtl {
-			openChip = chip{slot: 1, label: openLabel, style: "main", act: func(m *Model) tea.Cmd {
-				if e := v.current(); e != nil {
-					return m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "open"}})
-				}
-				return nil
-			}}
-			stopChip = chip{slot: 2, label: stopLabel, style: "danger", act: func(m *Model) tea.Cmd {
-				if e := v.current(); e != nil {
-					return m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "stop"}})
-				}
-				return nil
-			}}
-		} else {
-			openChip.act = func(m *Model) tea.Cmd {
-				return m.setFlash(m.T("需要 gh0st-shell 控制补丁", "needs the gh0st-shell control patch"), cYellow)
-			}
-			openChip.style = ""
-		}
-	}
-	pinChip := chip{slot: 3, label: pinLabel, style: "off"}
-	if cur != nil {
+		pinChip.label = pinLabel
 		pinChip.style = ""
 		pinChip.act = func(m *Model) tea.Cmd { return v.togglePin(m) }
 	}
-	return []chip{openChip, stopChip, pinChip, menuChip}
+	return []chip{pinChip, menuChip}
 }
 func (v *appsView) togglePin(m *Model) tea.Cmd {
 	e := v.current()
@@ -613,12 +584,6 @@ func (v *appsView) menu(m *Model) []menuItem {
 		items = append(items, menuItem{Label: m.T("详情", "Details"), Hint: "d", Action: func(m *Model) tea.Cmd { return m.push(newAppDetailView(e.App.Stem)) }})
 		if v.gh0stOS() {
 			items = append(items,
-				menuItem{Label: m.T("打开 / 聚焦", "Open / focus"), Hint: "o", Action: func(m *Model) tea.Cmd {
-					return m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "open"}})
-				}},
-				menuItem{Label: m.T("停止", "Stop"), Hint: "t", Action: func(m *Model) tea.Cmd {
-					return m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "stop"}})
-				}},
 				menuItem{Label: m.T("置顶 / 取消置顶", "Pin / unpin"), Hint: "p", Action: func(m *Model) tea.Cmd { return v.togglePin(m) }},
 			)
 		}
@@ -675,18 +640,6 @@ func (v *appsView) Keys(m *Model, k string) (bool, tea.Cmd) {
 			return true, m.push(newAppDetailView(e.App.Stem))
 		}
 		return true, nil
-	case k == "o":
-		if v.gh0stOS() {
-			if e := v.current(); e != nil {
-				return true, m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "open"}})
-			}
-		}
-	case k == "t":
-		if v.gh0stOS() {
-			if e := v.current(); e != nil {
-				return true, m.runAction(&pendingAction{Path: "/api/apps/" + e.App.Stem + "/action", Body: map[string]any{"action": "stop"}})
-			}
-		}
 	case k == "p":
 		if v.gh0stOS() {
 			return true, v.togglePin(m)
@@ -728,12 +681,6 @@ func (v *appDetailView) Title(m *Model) string {
 	return m.T("应用详情", "App details")
 }
 func (v *appDetailView) Right(m *Model) string {
-	if v.data != nil {
-		if v.data.CtlAvailable {
-			return m.T("控制可用", "ctl on")
-		}
-		return m.T("无控制补丁", "ctl off")
-	}
 	return "app"
 }
 func (v *appDetailView) Init(m *Model) tea.Cmd { return fetchAppsCmd(m.client, string(m.lang)) }
@@ -812,8 +759,6 @@ func (v *appDetailView) menu(m *Model) []menuItem {
 		return "→ " + m.T("开", "on")
 	}
 	items = append(items,
-		menuItem{Label: m.T("打开 / 聚焦", "Open / focus"), Hint: "o", Action: func(m *Model) tea.Cmd { return v.run(m, "open", nil) }},
-		menuItem{Label: m.T("停止", "Stop"), Hint: "t", Action: func(m *Model) tea.Cmd { return v.run(m, "stop", nil) }},
 		menuItem{Label: m.T("置顶 / 取消置顶", "Pin / unpin"), Hint: "p", Action: func(m *Model) tea.Cmd {
 			act := "pin"
 			if s.Pinned {
@@ -964,28 +909,11 @@ func (v *appDetailView) Chips(m *Model) []chip {
 	if !v.gh0stOS() {
 		return []chip{{slot: 1, label: m.T("刷新", "Refresh"), style: "main", act: func(m *Model) tea.Cmd { return v.Refresh(m) }}, {slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd { return m.push(newMenuView(m, e.App.Name, v.menu(m))) }}}
 	}
-	ctl := v.data.CtlAvailable
-	openStyle := "main"
-	if !ctl {
-		openStyle = "off"
-	}
 	pinLabel := m.T("置顶", "Pin")
 	if e.St.Pinned {
 		pinLabel = m.T("取消置顶|取消", "Unpin|Unp")
 	}
-	openChip := chip{slot: 1, label: m.T("打开|开", "Open"), style: openStyle, act: func(m *Model) tea.Cmd {
-		if !ctl {
-			return m.setFlash(m.T("需要 gh0st-shell 控制补丁", "needs the gh0st-shell control patch"), cYellow)
-		}
-		return v.run(m, "open", nil)
-	}}
-	stopChip := chip{slot: 2, label: m.T("停止", "Stop"), style: "danger", act: func(m *Model) tea.Cmd {
-		if !ctl {
-			return m.setFlash(m.T("需要 gh0st-shell 控制补丁", "needs the gh0st-shell control patch"), cYellow)
-		}
-		return v.run(m, "stop", nil)
-	}}
-	pinChip := chip{slot: 3, label: pinLabel, act: func(m *Model) tea.Cmd {
+	pinChip := chip{slot: 1, label: pinLabel, act: func(m *Model) tea.Cmd {
 		act := "pin"
 		if e.St.Pinned {
 			act = "unpin"
@@ -993,7 +921,7 @@ func (v *appDetailView) Chips(m *Model) []chip {
 		return v.run(m, act, nil)
 	}}
 	menuChip := chip{slot: 4, label: glyphMenu, act: func(m *Model) tea.Cmd { return m.push(newMenuView(m, e.App.Name, v.menu(m))) }}
-	return []chip{openChip, stopChip, pinChip, menuChip}
+	return []chip{pinChip, menuChip}
 }
 func (v *appDetailView) Typing() bool                  { return false }
 func (v *appDetailView) Footer(m *Model) [][2]string   { return nil }
@@ -1023,10 +951,6 @@ func (v *appDetailView) Keys(m *Model, k string) (bool, tea.Cmd) {
 		return false, nil
 	}
 	switch {
-	case k == "o":
-		return true, v.run(m, "open", nil)
-	case k == "t":
-		return true, v.run(m, "stop", nil)
 	case k == "r":
 		return true, v.Refresh(m)
 	case k == "i":
@@ -2369,10 +2293,6 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 	if m.lang != "zh" {
 		lang = "English"
 	}
-	ctl := m.T("未安装补丁（应用启停只读状态）", "patch not installed (read-only app state)")
-	if d.CtlAvailable {
-		ctl = m.T("可用", "available") + " · " + d.CtlPath
-	}
 	platform := m.T("原厂 Cardputer Zero 系统（APPLaunch）", "Stock Cardputer Zero system (APPLaunch)")
 	if d.Gh0stOS {
 		platform = "Gh0st OS"
@@ -2414,7 +2334,6 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 	pairs = append(pairs, [2]string{m.T("界面语言", "Language"), lang})
 	if d.Gh0stOS {
 		pairs = append(pairs,
-			[2]string{"Shell ctl", ctl},
 			[2]string{m.T("更新", "Updates"), fmt.Sprintf("%s · %d", d.UpdateText, len(d.Update.Packages))},
 		)
 	}
@@ -2662,7 +2581,15 @@ func (v *sessionsView) Body(m *Model, w, h int) []row {
 			cur = glyphCursor
 		}
 		r.add(cur+" ", style{fg: cLtBlue, bg: bg, bold: true})
-		r.add(pad(s.Kind, 6, false), style{fg: cWhite, bg: bg, bold: sel})
+		kind := s.Kind
+		if kind == "pair" {
+			if s.Persistent {
+				kind = m.T("长期", "long")
+			} else {
+				kind = m.T("临时", "temp")
+			}
+		}
+		r.add(pad(kind, 6, false), style{fg: cWhite, bg: bg, bold: sel})
 		r.add(" "+pad(s.IP, 12, false), style{fg: cGrey, bg: bg})
 		r.add(" "+pad(s.LastSeen.Local().Format("01-02 15:04"), 11, false), style{fg: cGrey, bg: bg})
 		r.add(" "+clip(s.ID, 8), style{fg: cGrey, bg: bg})

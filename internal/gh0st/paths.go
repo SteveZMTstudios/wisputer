@@ -171,18 +171,6 @@ func DefaultPaths() Paths {
 // SocketPath is the daemon's local control socket used by the TUI.
 func (p Paths) SocketPath() string { return filepath.Join(p.RuntimeDir, "ctl.sock") }
 
-// ShellCtlSocket is the optional gh0st-shell control socket (M6 patch).
-func ShellCtlSocket() string {
-	if v := os.Getenv("WISPUTER_SHELL_CTL"); v != "" {
-		return v
-	}
-	rt := os.Getenv("XDG_RUNTIME_DIR")
-	if rt == "" {
-		rt = "/run/user/1000"
-	}
-	return filepath.Join(rt, "gh0st-shell-ctl.sock")
-}
-
 // userHome resolves the home directory from the account database for the
 // running uid, so a systemd unit with a root HOME still uses the service
 // user's home.

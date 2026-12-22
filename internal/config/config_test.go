@@ -17,8 +17,31 @@ func TestDefaultsAndValidation(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatalf("default invalid: %v", err)
 	}
-	if c.Listen != "0.0.0.0:443" || !c.LanOnly || c.Limits.LoginFailures != 3 || c.Session.IdleMinutes != 30 {
+	if c.Listen != "0.0.0.0:443" || !c.LanOnly || c.Limits.LoginFailures != 3 ||
+		c.Session.RememberDays != DefaultRememberDays || c.Session.TemporaryHours != DefaultTemporaryHours {
 		t.Errorf("unexpected defaults: %+v", c)
+	}
+	// Remember-me stays within 30-90 days and temporary sessions default to 3h.
+	clamped := Default()
+	clamped.Session.RememberDays = 1
+	clamped.Session.TemporaryHours = 0
+	if err := clamped.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if clamped.Session.RememberDays != MinRememberDays || clamped.Session.TemporaryHours != DefaultTemporaryHours {
+		t.Errorf("clamped session config = %+v", clamped.Session)
+	}
+	clamped = Default()
+	clamped.Session.RememberDays = 365
+	clamped.Session.TemporaryHours = 100000
+	if err := clamped.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if clamped.Session.RememberDays != MaxRememberDays {
+		t.Errorf("remember days = %d, want %d", clamped.Session.RememberDays, MaxRememberDays)
+	}
+	if clamped.Session.TemporaryHours > clamped.Session.RememberDays*24 {
+		t.Errorf("temporary hours = %d, exceeds persistent window", clamped.Session.TemporaryHours)
 	}
 	if !c.TLS.Enabled || !c.TLS.Tailscale || c.TLS.Cert != DefaultTLSCert() || c.TLS.Key != DefaultTLSKey() || c.TLS.MinValidity() != 720*time.Hour {
 		t.Errorf("unexpected TLS defaults: %+v", c.TLS)

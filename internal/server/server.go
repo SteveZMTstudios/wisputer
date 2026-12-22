@@ -40,7 +40,6 @@ type Server struct {
 	Helper   gh0st.Helper
 	Sudoer   gh0st.Sudoer
 	Sys      *system.Collector
-	Ctl      *gh0st.ShellCtl
 	Sessions *auth.Store
 	LoginLim *auth.Limiter
 	PrivLim  *auth.Limiter
@@ -68,7 +67,6 @@ type Options struct {
 	Version    string
 	Now        func() time.Time
 	Logger     *slog.Logger
-	ShellCtl   *gh0st.ShellCtl // optional override for tests
 }
 
 // New builds a Server, creates its state directories and parses templates.
@@ -107,10 +105,9 @@ func New(o Options) (*Server, error) {
 	}
 	s := &Server{
 		cfg: cfg, cfgPath: o.ConfigPath, P: o.Paths, Runner: r,
-		Helper: gh0st.Helper{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
-		Sudoer: gh0st.Sudoer{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
-		Sessions: auth.NewStore(filepath.Join(o.Paths.StateDir, "sessions.json"),
-			time.Duration(cfg.Session.IdleMinutes)*time.Minute, time.Duration(cfg.Session.AbsoluteHours)*time.Hour),
+		Helper:   gh0st.Helper{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
+		Sudoer:   gh0st.Sudoer{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
+		Sessions: auth.NewStore(filepath.Join(o.Paths.StateDir, "sessions.json")),
 		LoginLim: auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
 		PrivLim:  auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
 		Pairs:    auth.NewPairing(),
@@ -119,11 +116,6 @@ func New(o Options) (*Server, error) {
 	}
 	s.Sys = &system.Collector{Runner: r, Paths: o.Paths}
 	s.prefLang = s.loadPrefs()
-	if o.ShellCtl != nil {
-		s.Ctl = o.ShellCtl
-	} else {
-		s.Ctl = gh0st.NewShellCtl("")
-	}
 	s.Jobs = NewJobManager(filepath.Join(o.Paths.StateDir, "jobs"), o.Paths.Home, logger)
 	s.Uploads = NewUploadStore(filepath.Join(o.Paths.StateDir, "uploads"), cfg.Limits.MaxUploadMB)
 	s.web = newWebRuntime(s, logger, filepath.Join(o.Paths.StateDir, "web.json"))
@@ -154,7 +146,6 @@ func (s *Server) SetConfig(cfg *config.Config) error {
 	s.cfg = cfg
 	s.allowed = allowed
 	s.cfgMu.Unlock()
-	s.Sessions.SetLifetimes(time.Duration(cfg.Session.IdleMinutes)*time.Minute, time.Duration(cfg.Session.AbsoluteHours)*time.Hour)
 	return nil
 }
 

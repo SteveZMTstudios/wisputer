@@ -1,41 +1,128 @@
 {{define "content"}}
-<div id="wisdesk" data-csrf="{{.CSRF}}" data-lang="{{.Lang}}" data-t-min="{{.T "最小化" "Minimize"}}" data-t-max="{{.T "最大化" "Maximize"}}" data-t-close="{{.T "关闭" "Close"}}">
-  <div class="desk-menubar">
-    <div class="d-flex align-items-center gap-2">
-      <span class="desk-brand">wisputer</span>
-      <span class="small text-secondary d-none d-sm-inline">{{.Hostname}} · {{.Version}}</span>
+<div id="zd" data-csrf="{{.CSRF}}" data-lang="{{.Lang}}"
+     data-t-min="{{.T "最小化" "Minimize"}}"
+     data-t-max="{{.T "缩放" "Zoom"}}"
+     data-t-close="{{.T "关闭" "Close"}}"
+     data-t-search="{{.T "搜索应用" "Search apps"}}"
+     data-t-empty="{{.T "没有匹配的应用" "No matching apps"}}">
+  <div class="zd-wallpaper" aria-hidden="true"></div>
+  <header class="zd-topbar">
+    <nav class="zd-menubar" aria-label="{{.T "菜单栏" "Menu bar"}}">
+      <button type="button" class="zd-menu-button zd-logo" data-menu="main" aria-label="wisputer">
+        <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+          <rect x="2" y="3" width="16" height="14" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+          <rect x="5" y="6" width="10" height="5" rx="1.2" fill="currentColor" />
+          <path d="M5.5 14h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+      </button>
+      <button type="button" class="zd-menu-button zd-emphasis" data-menu="main">wisputer</button>
+      <button type="button" class="zd-menu-button" data-action="launchpad">{{.T "应用" "Apps"}}</button>
+      <a class="zd-menu-button" href="/settings" data-app="settings">{{.T "设置" "Settings"}}</a>
+      <div class="zd-menu-pop" id="zd-menu-main" role="menu">
+        <a href="/settings" role="menuitem" data-app="settings">{{.T "系统设置…" "System Settings…"}}</a>
+        <a href="/settings#pairing" role="menuitem" data-app="settings">{{.T "浏览器配对…" "Browser pairing…"}}</a>
+        <button type="button" role="menuitem" data-action="launchpad">{{.T "应用启动台" "Show Launchpad"}}</button>
+        <hr>
+        <form method="post" action="/logout">
+          <input type="hidden" name="_csrf" value="{{.CSRF}}">
+          <button type="submit" role="menuitem">{{.T "退出登录" "Sign out"}}</button>
+        </form>
+      </div>
+    </nav>
+    <span class="zd-spacer"></span>
+    <div class="zd-status">
+      <span class="zd-status-item" id="zd-net" title="{{.Hostname}}">
+        <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+          <path d="M2.5 8.2a10.6 10.6 0 0 1 15 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          <path d="M5.2 11a6.8 6.8 0 0 1 9.6 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          <circle cx="10" cy="14.3" r="1.7" fill="currentColor" />
+        </svg>
+        <span id="zd-ip">{{.Hostname}}</span>
+      </span>
+      <span class="zd-status-item zd-battery" id="zd-battery" hidden>
+        <span id="zd-batt-pct"></span>
+        <svg viewBox="0 0 28 14" width="25" height="12" aria-hidden="true">
+          <rect x="0.75" y="0.75" width="23" height="12.5" rx="3.6" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2" />
+          <rect x="25.4" y="4.6" width="1.8" height="4.8" rx="0.9" fill="currentColor" opacity="0.45" />
+          <rect id="zd-batt-fill" x="2.5" y="2.5" width="10" height="9" rx="2" fill="currentColor" />
+        </svg>
+      </span>
+      <span class="zd-lang">
+        <a href="/lang/zh?next=/desktop" class="{{if eq .Lang "zh"}}on{{end}}">中</a>
+        <a href="/lang/en?next=/desktop" class="{{if eq .Lang "en"}}on{{end}}">EN</a>
+      </span>
     </div>
-    <div class="d-flex align-items-center gap-3">
-      <a class="small text-decoration-none" href="/lang/zh?next=/desktop">中文</a>
-      <a class="small text-decoration-none" href="/lang/en?next=/desktop">EN</a>
-      <span id="desk-clock" class="small text-secondary"></span>
-      <form method="post" action="/logout" class="m-0">
-        <input type="hidden" name="_csrf" value="{{.CSRF}}">
-        <button class="btn btn-sm btn-outline-secondary py-0" type="submit">{{.T "退出" "Sign out"}}</button>
-      </form>
+    <span class="zd-clock" id="zd-clock"></span>
+  </header>
+
+  <main class="zd-main">
+    <section id="zd-windows" class="zd-windows" aria-live="polite"></section>
+    <div id="zd-launchpad" class="zd-launchpad hidden" role="dialog" aria-modal="true" aria-label="{{.T "应用启动台" "Launchpad"}}">
+      <div class="zd-lp-top">
+        <label class="zd-lp-search">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2" />
+            <path d="M15.5 15.5l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+          <input id="zd-lp-search" type="search" placeholder="{{.T "搜索应用" "Search apps"}}" spellcheck="false" autocomplete="off">
+        </label>
+      </div>
+      <div class="zd-lp-scroll">
+        <div class="zd-lp-grid" id="zd-lp-grid"></div>
+        <div class="zd-lp-empty hidden" id="zd-lp-empty">{{.T "没有匹配的应用" "No matching apps"}}</div>
+      </div>
     </div>
-  </div>
-  <div class="desk-area" id="desk-area">
-    <div class="desk-empty text-center text-secondary" id="desk-empty">
-      <div class="display-6 mb-1">{{icon "device-desktop"}}</div>
-      <div class="fw-semibold">{{.T "选择下方应用打开窗口" "Choose an app below to open a window"}}</div>
-      <div class="small mt-1">{{.T "窗口可拖动，双击标题栏最大化。" "Drag windows by their title bar; double-click it to maximize."}}</div>
+  </main>
+
+  <section class="zd-dock-container">
+    <div class="zd-dock" id="zd-dock" role="toolbar" aria-label="{{.T "程序坞" "Dock"}}">
+      <button type="button" class="zd-dock-item" data-app="files" data-title="{{.T "文件" "Files"}}" data-url="/files">
+        <span class="zd-dock-icon">{{icon "file-text"}}</span><span class="zd-dock-label">{{.T "文件" "Files"}}</span>
+      </button>
+      <span class="zd-dock-divider" aria-hidden="true"></span>
+      <button type="button" class="zd-dock-item" data-app="dashboard" data-title="{{.T "仪表盘" "Dashboard"}}" data-url="/">
+        <span class="zd-dock-icon">{{icon "home"}}</span><span class="zd-dock-label">{{.T "仪表盘" "Dashboard"}}</span>
+      </button>
+      <button type="button" class="zd-dock-item" data-app="terminal" data-title="{{.T "终端" "Terminal"}}" data-url="/terminal">
+        <span class="zd-dock-icon">{{icon "terminal-2"}}</span><span class="zd-dock-label">{{.T "终端" "Terminal"}}</span>
+      </button>
+      <button type="button" class="zd-dock-item" data-app="apps" data-title="{{.T "应用" "Apps"}}" data-url="/apps">
+        <span class="zd-dock-icon">{{icon "apps"}}</span><span class="zd-dock-label">{{.T "应用" "Apps"}}</span>
+      </button>
+      <button type="button" class="zd-dock-item" data-app="store" data-title="{{.T "M5 Store" "M5 Store"}}" data-url="/store">
+        <span class="zd-dock-icon">{{icon "shopping-bag"}}</span><span class="zd-dock-label">{{.T "商店" "Store"}}</span>
+      </button>
+      <button type="button" class="zd-dock-item" data-app="packages" data-title="{{.T "软件包与更新" "Packages & Updates"}}" data-url="/packages">
+        <span class="zd-dock-icon">{{icon "package"}}</span><span class="zd-dock-label">{{.T "软件包" "Packages"}}</span>
+      </button>
+      <button type="button" class="zd-dock-item" data-app="services" data-title="{{.T "服务" "Services"}}" data-url="/services">
+        <span class="zd-dock-icon">{{icon "server"}}</span><span class="zd-dock-label">{{.T "服务" "Services"}}</span>
+      </button>
+      <button type="button" class="zd-dock-item" data-app="processes" data-title="{{.T "进程" "Processes"}}" data-url="/processes">
+        <span class="zd-dock-icon">{{icon "activity"}}</span><span class="zd-dock-label">{{.T "进程" "Processes"}}</span>
+      </button>
+      <button type="button" class="zd-dock-item" data-app="logs" data-title="{{.T "日志" "Logs"}}" data-url="/logs">
+        <span class="zd-dock-icon">{{icon "list"}}</span><span class="zd-dock-label">{{.T "日志" "Logs"}}</span>
+      </button>
+      <button type="button" class="zd-dock-item" data-app="vdesk" data-title="{{.T "虚拟桌面" "Virtual desktop"}}" data-url="/virtual-desktop">
+        <span class="zd-dock-icon">{{icon "device-desktop"}}</span><span class="zd-dock-label">{{.T "虚拟桌面" "Virtual desktop"}}</span>
+      </button>
+      <button type="button" class="zd-dock-item" data-app="settings" data-title="{{.T "设置" "Settings"}}" data-url="/settings">
+        <span class="zd-dock-icon">{{icon "settings"}}</span><span class="zd-dock-label">{{.T "设置" "Settings"}}</span>
+      </button>
+      <span class="zd-dock-divider" aria-hidden="true"></span>
+      <button type="button" class="zd-dock-item zd-launchpad-btn" data-action="launchpad" title="{{.T "应用启动台" "Launchpad"}}">
+        <span class="zd-dock-icon">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+            <rect x="3" y="3" width="7.5" height="7.5" rx="2" fill="currentColor" />
+            <rect x="13.5" y="3" width="7.5" height="7.5" rx="2" fill="currentColor" />
+            <rect x="3" y="13.5" width="7.5" height="7.5" rx="2" fill="currentColor" />
+            <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="zd-dock-label">{{.T "启动台" "Launchpad"}}</span>
+      </button>
     </div>
-  </div>
-  <div class="desk-dock" id="desk-dock" role="toolbar" aria-label="{{.T "应用停靠栏" "Application dock"}}">
-    <button class="desk-dock-item desk-launcher" data-app="launcher" title="{{.T "所有应用" "All apps"}}">{{icon "menu-2"}}</button>
-    <button class="desk-dock-item" data-app="dashboard" data-title="{{.T "仪表盘" "Dashboard"}}" data-url="/" data-icon="home">{{icon "home"}}<span>{{.T "仪表盘" "Dashboard"}}</span></button>
-    <button class="desk-dock-item" data-app="files" data-title="{{.T "文件" "Files"}}" data-url="/files" data-icon="file-text">{{icon "file-text"}}<span>{{.T "文件" "Files"}}</span></button>
-    <button class="desk-dock-item" data-app="terminal" data-title="{{.T "终端" "Terminal"}}" data-url="/terminal" data-icon="terminal-2">{{icon "terminal-2"}}<span>{{.T "终端" "Terminal"}}</span></button>
-    <button class="desk-dock-item" data-app="apps" data-title="{{.T "应用" "Apps"}}" data-url="/apps" data-icon="apps">{{icon "apps"}}<span>{{.T "应用" "Apps"}}</span></button>
-    <button class="desk-dock-item" data-app="store" data-title="{{.T "M5 Store" "M5 Store"}}" data-url="/store" data-icon="shopping-bag">{{icon "shopping-bag"}}<span>{{.T "商店" "Store"}}</span></button>
-    <button class="desk-dock-item" data-app="packages" data-title="{{.T "软件包与更新" "Packages & Updates"}}" data-url="/packages" data-icon="package">{{icon "package"}}<span>{{.T "软件包" "Packages"}}</span></button>
-    <button class="desk-dock-item" data-app="services" data-title="{{.T "服务" "Services"}}" data-url="/services" data-icon="server">{{icon "server"}}<span>{{.T "服务" "Services"}}</span></button>
-    <button class="desk-dock-item" data-app="processes" data-title="{{.T "进程" "Processes"}}" data-url="/processes" data-icon="activity">{{icon "activity"}}<span>{{.T "进程" "Processes"}}</span></button>
-    <button class="desk-dock-item" data-app="logs" data-title="{{.T "日志" "Logs"}}" data-url="/logs" data-icon="list">{{icon "list"}}<span>{{.T "日志" "Logs"}}</span></button>
-    <button class="desk-dock-item" data-app="vdesk" data-title="{{.T "虚拟桌面" "Virtual desktop"}}" data-url="/virtual-desktop" data-icon="device-desktop">{{icon "device-desktop"}}<span>{{.T "虚拟桌面" "Virtual desktop"}}</span></button>
-    <button class="desk-dock-item" data-app="settings" data-title="{{.T "设置" "Settings"}}" data-url="/settings" data-icon="settings">{{icon "settings"}}<span>{{.T "设置" "Settings"}}</span></button>
-  </div>
-  <div class="desk-launcher-menu d-none" id="desk-launcher-menu"></div>
+  </section>
 </div>
 {{end}}

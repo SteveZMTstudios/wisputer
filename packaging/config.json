@@ -7,8 +7,8 @@
     "tailscale_min_validity_hours": 720
   },
   "session": {
-    "idle_minutes": 30,
-    "absolute_hours": 12
+    "remember_days": 60,
+    "temporary_hours": 3
   },
   "limits": {
     "max_terminal_sessions": 4,

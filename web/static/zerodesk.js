@@ -1,0 +1,411 @@
+/* Desktop shell adapted from ZeroDesk CP0 (Desktop/Window, Dock, TopBar,
+   Launchpad; MIT). It manages draggable/resizable traffic-light windows over
+   the existing wisputer admin pages and does not copy ZeroDesk control code. */
+(function () {
+  "use strict";
+  var root = document.getElementById("zd");
+  if (!root) return;
+  document.body.classList.add("zd-mode");
+  var t = function (name, fallback) {
+    var v = root.getAttribute("data-t-" + name);
+    return v === null ? fallback : v;
+  };
+  var area = document.getElementById("zd-windows");
+  var dock = document.getElementById("zd-dock");
+  var launchpad = document.getElementById("zd-launchpad");
+  var lpSearch = document.getElementById("zd-lp-search");
+  var lpGrid = document.getElementById("zd-lp-grid");
+  var lpEmpty = document.getElementById("zd-lp-empty");
+  var clockEl = document.getElementById("zd-clock");
+  var MENUBAR = 28;
+  var DOCK = 74;
+  var MIN_W = 360;
+  var MIN_H = 240;
+  var zTop = 10;
+  var cascade = 0;
+  var windows = {};
+  var dockItems = Array.prototype.slice.call(dock.querySelectorAll(".zd-dock-item[data-url]"));
+
+  // Match macOS/ZeroDesk appearance from the system preference.
+  var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  function applyScheme() { root.classList.toggle("zd-dark", !!(darkQuery && darkQuery.matches)); }
+  applyScheme();
+  if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", applyScheme);
+
+  // Clock and status items.
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+  function tickClock() {
+    var d = new Date();
+    clockEl.textContent = pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  tickClock();
+  setInterval(tickClock, 15000);
+
+  fetch("/api/system", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (res) {
+    var d = res && res.data; if (!d || !d.overview) return;
+    var ov = d.overview;
+    var ip = "";
+    if (ov.network && ov.network.ifaces) {
+      for (var i = 0; i < ov.network.ifaces.length; i++) {
+        var n = ov.network.ifaces[i];
+        if (n.name === "lo") continue;
+        if (n.addrs && n.addrs.length) {
+          for (var j = 0; j < n.addrs.length; j++) {
+            if (n.addrs[j].indexOf(":") < 0 && n.addrs[j].indexOf("127.") !== 0) { ip = n.addrs[j]; break; }
+          }
+        }
+        if (ip) break;
+      }
+    }
+    if (ip) document.getElementById("zd-ip").textContent = ip;
+    var b = ov.batteries && ov.batteries[0];
+    if (b && b.capacity) {
+      var pct = Math.max(0, Math.min(100, b.capacity));
+      document.getElementById("zd-battery").hidden = false;
+      document.getElementById("zd-batt-pct").textContent = pct + "%";
+      document.getElementById("zd-batt-fill").setAttribute("width", String(Math.max(1.5, 19.5 * pct / 100)));
+    }
+  }).catch(function () {});
+
+  // Menus.
+  var menuPop = document.getElementById("zd-menu-main");
+  function closeMenus() {
+    if (menuPop) menuPop.classList.remove("open");
+    root.querySelectorAll(".zd-menu-button.open").forEach(function (b) { b.classList.remove("open"); });
+  }
+  root.querySelectorAll("[data-menu]").forEach(function (btn) {
+    btn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      var open = menuPop.classList.contains("open");
+      closeMenus();
+      if (!open) { menuPop.classList.add("open"); btn.classList.add("open"); }
+    });
+  });
+  document.addEventListener("click", function (ev) {
+    if (ev.target.closest("#zd-menu-main")) return;
+    closeMenus();
+  });
+
+  // Dock item metadata for Launchpad.
+  var apps = dockItems.map(function (el) {
+    return {
+      id: el.getAttribute("data-app"),
+      title: el.getAttribute("data-title") || el.getAttribute("data-app"),
+      url: el.getAttribute("data-url"),
+      icon: (el.querySelector(".zd-dock-icon") || {}).innerHTML || ""
+    };
+  }).filter(function (a) { return a.id && a.url; });
+  var appById = {};
+  apps.forEach(function (a) { appById[a.id] = a; });
+
+  function dockFor(id) { return dock.querySelector('.zd-dock-item[data-app="' + id + '"]'); }
+  function syncDock() {
+    apps.forEach(function (a) {
+      var el = dockFor(a.id);
+      var w = windows[a.id];
+      if (!el) return;
+      el.classList.toggle("is-open", !!w);
+      el.classList.toggle("is-min", !!(w && w.minimized));
+    });
+  }
+
+  function focusWindow(id) {
+    var w = windows[id]; if (!w) return null;
+    Object.keys(windows).forEach(function (k) { windows[k].el.classList.toggle("active", k === id); });
+    zTop += 1;
+    w.el.style.zIndex = String(zTop);
+    syncDock();
+    return w;
+  }
+
+  function trafficButton(cls, label, svg) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = cls; b.setAttribute("aria-label", label); b.title = label;
+    b.innerHTML = svg;
+    return b;
+  }
+
+  function makeWindow(app) {
+    var aw = Math.max(320, area.clientWidth || window.innerWidth);
+    var ah = Math.max(240, area.clientHeight || window.innerHeight - MENUBAR);
+    var w = Math.max(MIN_W, Math.min(940, Math.round(aw * 0.86)));
+    var h = Math.max(MIN_H, Math.min(650, Math.round((ah - DOCK) * 0.86)));
+    var step = (cascade++ % 6) - 2;
+    var x = Math.max(8, Math.min(aw - w - 8, Math.round((aw - w) / 2) + step * 26));
+    var y = Math.max(6, Math.min(ah - DOCK - h - 6, Math.round((ah - DOCK - h) / 2) + step * 18));
+    var state = { id: app.id, el: document.createElement("section"), x: x, y: y, w: w, h: h, max: false, minimized: false, iframe: null };
+
+    var el = state.el;
+    el.className = "zd-window zd-opening"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", app.title);
+    el.tabIndex = -1;
+    var surface = document.createElement("div"); surface.className = "zd-surface";
+    var bar = document.createElement("header"); bar.className = "zd-titlebar";
+    var traffic = document.createElement("div"); traffic.className = "zd-traffic";
+    var closeSvg = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    var minSvg = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 5h5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>';
+    var maxSvg = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.6 7.4V2.6h4.8v4.8z" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
+    var bClose = trafficButton("close-light", t("close", "Close"), closeSvg);
+    var bMin = trafficButton("min-light", t("min", "Minimize"), minSvg);
+    var bMax = trafficButton("max-light", t("max", "Zoom"), maxSvg);
+    traffic.appendChild(bClose); traffic.appendChild(bMin); traffic.appendChild(bMax);
+    var title = document.createElement("div"); title.className = "zd-title"; title.textContent = app.title;
+    bar.appendChild(traffic); bar.appendChild(title);
+
+    var body = document.createElement("div"); body.className = "zd-window-body";
+    var ifr = document.createElement("iframe");
+    ifr.src = app.url; ifr.title = app.title;
+    ifr.addEventListener("load", function () {
+      try {
+        var doc = ifr.contentDocument; if (!doc || !doc.head) return;
+        if (doc.getElementById("zd-embed-style")) return;
+        var st = doc.createElement("style"); st.id = "zd-embed-style";
+        st.textContent = ".navbar-vertical,.page-wrapper>header,.page-wrapper>footer{display:none!important}.page-wrapper{margin-left:0!important}.page-body{padding-top:1rem!important}.page-body>.container-xl{padding-top:1rem!important}";
+        doc.head.appendChild(st);
+      } catch (e) { /* same-origin iframe; ignore if not ready */ }
+    });
+    body.appendChild(ifr);
+    state.iframe = ifr;
+    surface.appendChild(bar); surface.appendChild(body);
+    el.appendChild(surface);
+
+    ["n", "s", "e", "w", "ne", "nw", "se", "sw"].forEach(function (dir) {
+      var rz = document.createElement("div"); rz.className = "zd-resize " + dir; rz.setAttribute("data-dir", dir);
+      el.appendChild(rz);
+    });
+    area.appendChild(el);
+    windows[app.id] = state;
+    applyGeometry(state);
+    focusWindow(app.id);
+    syncDock();
+    setTimeout(function () { el.classList.remove("zd-opening"); }, 380);
+
+    // Traffic light actions.
+    bClose.addEventListener("click", function (ev) { ev.stopPropagation(); closeWindow(app.id); });
+    bMin.addEventListener("click", function (ev) { ev.stopPropagation(); minimizeWindow(app.id); });
+    bMax.addEventListener("click", function (ev) { ev.stopPropagation(); toggleMax(state); });
+    el.addEventListener("pointerdown", function () { focusWindow(app.id); });
+    bar.addEventListener("dblclick", function (ev) {
+      if (ev.target.closest("button")) return;
+      toggleMax(state);
+    });
+    makeDraggable(state, bar);
+    bindResize(state, el);
+    return state;
+  }
+
+  function applyGeometry(w) {
+    if (w.max) {
+      w.el.style.translate = "0px 0px";
+      w.el.style.width = (area.clientWidth || window.innerWidth) + "px";
+      w.el.style.height = Math.max(MIN_H, (area.clientHeight || window.innerHeight - MENUBAR) - DOCK) + "px";
+    } else {
+      w.el.style.translate = w.x + "px " + w.y + "px";
+      w.el.style.width = w.w + "px";
+      w.el.style.height = w.h + "px";
+    }
+  }
+
+  function toggleMax(w) {
+    w.max = !w.max;
+    w.el.classList.toggle("maximized", w.max);
+    w.el.classList.remove("minimized");
+    w.minimized = false;
+    applyGeometry(w); focusWindow(w.id); syncDock();
+  }
+
+  function minimizeWindow(id) {
+    var w = windows[id]; if (!w) return;
+    w.minimized = true;
+    w.el.classList.remove("maximized");
+    w.el.classList.add("minimized");
+    syncDock();
+  }
+
+  function closeWindow(id) {
+    var w = windows[id]; if (!w) return;
+    w.el.classList.add("zd-closing");
+    delete windows[id];
+    syncDock();
+    setTimeout(function () { if (w.el.parentNode) w.el.parentNode.removeChild(w.el); }, 190);
+  }
+
+  function openWindow(app) {
+    closeMenus();
+    var w = windows[app.id];
+    if (w) {
+      if (w.minimized) { w.minimized = false; w.el.classList.remove("minimized"); }
+      focusWindow(app.id);
+      return;
+    }
+    makeWindow(app);
+  }
+
+  function makeDraggable(w, handle) {
+    var drag = null;
+    handle.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== 0 || w.max || ev.target.closest("button")) return;
+      drag = { sx: ev.clientX, sy: ev.clientY, ox: w.x, oy: w.y, id: ev.pointerId };
+      handle.setPointerCapture(ev.pointerId);
+      ev.preventDefault();
+    });
+    handle.addEventListener("pointermove", function (ev) {
+      if (!drag || ev.pointerId !== drag.id) return;
+      w.x = Math.max(-w.w + 100, Math.min((area.clientWidth || window.innerWidth) - 100, drag.ox + ev.clientX - drag.sx));
+      w.y = Math.max(4, Math.min((area.clientHeight || window.innerHeight - MENUBAR) - 36, drag.oy + ev.clientY - drag.sy));
+      w.el.style.translate = w.x + "px " + w.y + "px";
+    });
+    var end = function (ev) {
+      if (!drag || (ev && ev.pointerId !== undefined && ev.pointerId !== drag.id)) return;
+      drag = null;
+      try { handle.releasePointerCapture(ev.pointerId); } catch (e) {}
+    };
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  }
+
+  function bindResize(w, el) {
+    el.querySelectorAll(".zd-resize").forEach(function (handle) {
+      var resize = null;
+      handle.addEventListener("pointerdown", function (ev) {
+        if (ev.button !== 0 || w.max) return;
+        ev.stopPropagation(); ev.preventDefault();
+        resize = { dir: handle.getAttribute("data-dir"), sx: ev.clientX, sy: ev.clientY, x: w.x, y: w.y, w: w.w, h: w.h, id: ev.pointerId };
+        handle.setPointerCapture(ev.pointerId);
+        focusWindow(w.id);
+      });
+      handle.addEventListener("pointermove", function (ev) {
+        if (!resize || ev.pointerId !== resize.id) return;
+        var dx = ev.clientX - resize.sx, dy = ev.clientY - resize.sy, dir = resize.dir;
+        var rx = resize.x, ry = resize.y, rw = resize.w, rh = resize.h;
+        if (dir.indexOf("e") >= 0) rw = Math.max(MIN_W, resize.w + dx);
+        if (dir.indexOf("s") >= 0) rh = Math.max(MIN_H, resize.h + dy);
+        if (dir.indexOf("w") >= 0) {
+          rw = Math.max(MIN_W, resize.w - dx);
+          rx = resize.x + (resize.w - rw);
+        }
+        if (dir.indexOf("n") >= 0) {
+          rh = Math.max(MIN_H, resize.h - dy);
+          ry = resize.y + (resize.h - rh);
+        }
+        w.x = rx; w.y = Math.max(4, ry); w.w = rw; w.h = rh;
+        applyGeometry(w);
+      });
+      var end = function (ev) {
+        if (!resize || (ev && ev.pointerId !== undefined && ev.pointerId !== resize.id)) return;
+        resize = null;
+        try { handle.releasePointerCapture(ev.pointerId); } catch (e) {}
+      };
+      handle.addEventListener("pointerup", end);
+      handle.addEventListener("pointercancel", end);
+    });
+  }
+
+  // Dock clicks and magnification (DockItem REACH behavior).
+  dock.addEventListener("click", function (ev) {
+    var item = ev.target.closest(".zd-dock-item");
+    if (!item) return;
+    if (item.hasAttribute("data-action")) {
+      if (item.getAttribute("data-action") === "launchpad") toggleLaunchpad();
+      return;
+    }
+    var id = item.getAttribute("data-app"), app = appById[id];
+    if (!app) return;
+    var wasOpen = !!windows[id] && !windows[id].minimized;
+    openWindow(app);
+    if (!wasOpen) {
+      item.classList.remove("bouncing");
+      void item.offsetWidth;
+      item.classList.add("bouncing");
+      setTimeout(function () { item.classList.remove("bouncing"); }, 420);
+    }
+  });
+
+  function magnify(clientX) {
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var items = dock.querySelectorAll(".zd-dock-item");
+    var base = 50, reach = 300;
+    items.forEach(function (it) {
+      var r = it.getBoundingClientRect();
+      var d = clientX - (r.left + r.width / 2);
+      var s = 1;
+      if (Math.abs(d) < reach) {
+        var f = Math.abs(d) / reach;
+        if (f < 0.2) s = 2;
+        else if (f < 0.5) s = 1.414;
+        else if (f < 0.8) s = 1.1;
+      }
+      it.style.transform = s === 1 ? "" : "scale(" + s + ") translateY(" + (-(s - 1) * base * 0.35) + "px)";
+    });
+  }
+  dock.addEventListener("pointermove", function (ev) { magnify(ev.clientX); });
+  dock.addEventListener("pointerleave", function () {
+    dock.querySelectorAll(".zd-dock-item").forEach(function (it) { it.style.transform = ""; });
+  });
+
+  // Launchpad.
+  function renderLaunchpad() {
+    var q = (lpSearch.value || "").trim().toLowerCase();
+    lpGrid.innerHTML = "";
+    var shown = 0;
+    apps.forEach(function (a) {
+      if (q && a.title.toLowerCase().indexOf(q) < 0) return;
+      var tile = document.createElement("button");
+      tile.type = "button"; tile.className = "zd-lp-tile"; tile.setAttribute("data-app", a.id);
+      tile.innerHTML = '<span class="zd-lp-icon">' + a.icon + '</span><span class="zd-lp-label"></span>';
+      tile.querySelector(".zd-lp-label").textContent = a.title;
+      tile.addEventListener("click", function () { toggleLaunchpad(false); openWindow(a); });
+      lpGrid.appendChild(tile);
+      shown += 1;
+    });
+    lpEmpty.classList.toggle("hidden", shown > 0);
+  }
+  function toggleLaunchpad(force) {
+    closeMenus();
+    var show = force === undefined ? launchpad.classList.contains("hidden") : force;
+    launchpad.classList.toggle("hidden", !show);
+    if (show) {
+      lpSearch.value = "";
+      renderLaunchpad();
+      setTimeout(function () { lpSearch.focus(); }, 30);
+    }
+  }
+  if (lpSearch) lpSearch.addEventListener("input", renderLaunchpad);
+  root.querySelectorAll('[data-action="launchpad"]').forEach(function (b) {
+    b.addEventListener("click", function (ev) { ev.stopPropagation(); toggleLaunchpad(); });
+  });
+  root.addEventListener("click", function (ev) {
+    var link = ev.target.closest ? ev.target.closest("a[data-app]") : null;
+    if (!link) return;
+    var id = link.getAttribute("data-app");
+    var app = appById[id];
+    if (!app) return;
+    ev.preventDefault();
+    var href = link.getAttribute("href") || app.url;
+    var existing = windows[id];
+    openWindow({ id: app.id, title: app.title, url: href, icon: app.icon });
+    if (existing && existing.iframe && href.indexOf("#") >= 0) {
+      try { existing.iframe.contentWindow.location.hash = href.slice(href.indexOf("#")); } catch (e) {}
+    }
+  });
+  launchpad.addEventListener("pointerdown", function (ev) {
+    if (ev.target === launchpad || ev.target.classList.contains("zd-lp-scroll")) toggleLaunchpad(false);
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") {
+      if (!launchpad.classList.contains("hidden")) { toggleLaunchpad(false); return; }
+      closeMenus();
+    }
+  });
+
+  window.addEventListener("resize", function () {
+    Object.keys(windows).forEach(function (id) {
+      var w = windows[id];
+      if (w.max) applyGeometry(w);
+      else {
+        w.x = Math.min(w.x, Math.max(0, (area.clientWidth || window.innerWidth) - 60));
+        w.y = Math.min(w.y, Math.max(0, (area.clientHeight || window.innerHeight - MENUBAR) - 36));
+        applyGeometry(w);
+      }
+    });
+  });
+})();

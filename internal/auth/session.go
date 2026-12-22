@@ -22,16 +22,16 @@ import (
 // Session is one signed-in browser. The raw token is only in the cookie; the
 // store keeps its SHA-256 as the map key.
 type Session struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"` // device or admin
-	Created   time.Time `json:"created"`
-	LastSeen  time.Time `json:"last_seen"`
-	IdleUntil time.Time `json:"idle_until"`
-	AbsUntil  time.Time `json:"abs_until"`
-	IP        string    `json:"ip"`
-	UserAgent string    `json:"user_agent,omitempty"`
-	CSRF      string    `json:"csrf"`
-	tokenHash string    `json:"-"`
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"` // pair
+	Created    time.Time `json:"created"`
+	LastSeen   time.Time `json:"last_seen"`
+	AbsUntil   time.Time `json:"abs_until"`
+	IP         string    `json:"ip"`
+	UserAgent  string    `json:"user_agent,omitempty"`
+	CSRF       string    `json:"csrf"`
+	Persistent bool      `json:"persistent,omitempty"`
+	tokenHash  string    `json:"-"`
 }
 
 // Store is a concurrency-safe, file-backed session store.
@@ -39,15 +39,13 @@ type Store struct {
 	mu     sync.Mutex
 	path   string
 	byHash map[string]*Session
-	idle   time.Duration
-	abs    time.Duration
 	dirty  bool
 }
 
 // NewStore loads persisted sessions (if any) from path. Missing or corrupt
 // files start empty rather than failing the daemon.
-func NewStore(path string, idle, abs time.Duration) *Store {
-	s := &Store{path: path, byHash: map[string]*Session{}, idle: idle, abs: abs}
+func NewStore(path string) *Store {
+	s := &Store{path: path, byHash: map[string]*Session{}}
 	if data, err := os.ReadFile(path); err == nil {
 		var saved []struct {
 			Hash string `json:"hash"`
@@ -62,13 +60,6 @@ func NewStore(path string, idle, abs time.Duration) *Store {
 		}
 	}
 	return s
-}
-
-// SetLifetimes updates idle/absolute lifetimes (used when config is reloaded).
-func (s *Store) SetLifetimes(idle, abs time.Duration) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.idle, s.abs = idle, abs
 }
 
 func randomToken(n int) (string, error) {
@@ -93,9 +84,13 @@ func newID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// Create starts a session for kind ("device" or "admin") and returns the raw
-// cookie token and the session record (including its CSRF token).
-func (s *Store) Create(kind, ip, ua string, now time.Time) (string, *Session, error) {
+// Create starts a session for kind ("pair") lasting lifetime. Persistent
+// sessions are kept in the session store and last until lifetime (or logout);
+// temporary sessions have the same absolute deadline and are marked separately.
+func (s *Store) Create(kind, ip, ua string, now time.Time, lifetime time.Duration, persistent bool) (string, *Session, error) {
+	if lifetime <= 0 {
+		return "", nil, errors.New("session lifetime must be positive")
+	}
 	token, err := randomToken(32)
 	if err != nil {
 		return "", nil, err
@@ -113,7 +108,8 @@ func (s *Store) Create(kind, ip, ua string, now time.Time) (string, *Session, er
 	}
 	rec := &Session{
 		ID: id, Kind: kind, Created: now, LastSeen: now,
-		IdleUntil: now.Add(s.idle), AbsUntil: now.Add(s.abs), IP: ip, UserAgent: ua, CSRF: csrf,
+		AbsUntil: now.Add(lifetime), IP: ip, UserAgent: ua, CSRF: csrf,
+		Persistent: persistent,
 	}
 	hash := HashToken(token)
 	rec.tokenHash = hash
@@ -130,8 +126,8 @@ func (s *Store) Create(kind, ip, ua string, now time.Time) (string, *Session, er
 	return token, &cp, nil
 }
 
-// Lookup returns the session for a raw token, sliding its idle deadline
-// forward if needed. Expired sessions are removed.
+// Lookup returns the session for a raw token, refreshing LastSeen in memory at
+// most once per minute, and removes sessions past their absolute deadline.
 func (s *Store) Lookup(token string, now time.Time) (*Session, bool) {
 	if token == "" {
 		return nil, false
@@ -143,33 +139,23 @@ func (s *Store) Lookup(token string, now time.Time) (*Session, bool) {
 	if !ok {
 		return nil, false
 	}
-	if !now.Before(rec.IdleUntil) || !now.Before(rec.AbsUntil) {
+	if !now.Before(rec.AbsUntil) {
 		delete(s.byHash, hash)
 		s.dirty = true
 		_ = s.saveLocked()
 		return nil, false
 	}
-	// Throttle writes: slide idle expiry at most once per minute.
 	if now.Sub(rec.LastSeen) > time.Minute {
 		rec.LastSeen = now
-		if next := now.Add(s.idle); next.Before(rec.AbsUntil) {
-			rec.IdleUntil = next
-		} else {
-			rec.IdleUntil = rec.AbsUntil
-		}
-		s.dirty = true
-		if err := s.saveLocked(); err != nil {
-			return nil, true
-		}
 	}
 	cp := *rec
 	cp.tokenHash = ""
 	return &cp, true
 }
 
-// Valid reports whether the session still exists and is within its idle and
-// absolute deadlines without extending the idle deadline. It is used by
-// long-lived connections (the web terminal) to notice revocation or expiry.
+// Valid reports whether the session still exists and is within its absolute
+// deadline without changing it. It is used by long-lived connections (the web
+// terminal) to notice revocation or expiry.
 func (s *Store) Valid(token string, now time.Time) bool {
 	if token == "" {
 		return false
@@ -178,10 +164,7 @@ func (s *Store) Valid(token string, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, ok := s.byHash[hash]
-	if !ok {
-		return false
-	}
-	return now.Before(rec.IdleUntil) && now.Before(rec.AbsUntil)
+	return ok && now.Before(rec.AbsUntil)
 }
 
 // Revoke deletes the session with the given raw token.
@@ -257,7 +240,7 @@ func (s *Store) List(now time.Time) []Session {
 
 func (s *Store) purgeLocked(now time.Time) {
 	for h, rec := range s.byHash {
-		if !now.Before(rec.IdleUntil) || !now.Before(rec.AbsUntil) {
+		if !now.Before(rec.AbsUntil) {
 			delete(s.byHash, h)
 			s.dirty = true
 		}

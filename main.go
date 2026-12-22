@@ -1,6 +1,6 @@
-// wisputer is a self-hosted web + terminal admin panel for Gh0st OS on the
-// M5Stack Cardputer Zero. One binary provides the daemon (`serve`), the
-// device/SSH terminal UI (`tui`) and setup helpers.
+// wisputer is a self-hosted web + terminal admin panel for Cardputer Zero and
+// generic Linux (Ubuntu/Debian) servers. One binary provides the daemon
+// (`serve`), the device/SSH terminal UI (`tui`) and setup helpers.
 package main
 
 import (
@@ -29,7 +29,7 @@ import (
 
 var version = "dev"
 
-const usage = `wisputer - Gh0st OS web + terminal admin panel
+const usage = `wisputer - Cardputer Zero / Linux web + terminal admin panel
 
 Usage:
   wisputer serve [--config FILE]                 run the daemon (systemd)
@@ -431,7 +431,7 @@ func cmdDoctor(args []string) error {
 		fmt.Println("config: ERROR:", err)
 		return err
 	}
-	fmt.Printf("config: ok (%s) listen=%s lan_only=%v tls=%v idle=%dm abs=%dh\n", *cfgPath, cfg.Listen, cfg.LanOnly, cfg.TLS.Enabled, cfg.Session.IdleMinutes, cfg.Session.AbsoluteHours)
+	fmt.Printf("config: ok (%s) listen=%s lan_only=%v tls=%v remember=%dd temp=%dh\n", *cfgPath, cfg.Listen, cfg.LanOnly, cfg.TLS.Enabled, cfg.Session.RememberDays, cfg.Session.TemporaryHours)
 	if cfg.TLS.Enabled {
 		fmt.Printf("tls: cert=%s key=%s tailscale=%v renew_before=%s\n", cfg.TLS.Cert, cfg.TLS.Key, cfg.TLS.Tailscale, cfg.TLS.MinValidity())
 	}
@@ -458,12 +458,6 @@ func cmdDoctor(args []string) error {
 	check("pinned", paths.Pins)
 	check("unsandboxed", paths.Unsandboxed)
 	check("store catalog", filepath.Join(paths.StoreDir, "catalog"))
-	ctl := gh0st.ShellCtlSocket()
-	if _, err := os.Stat(ctl); err == nil {
-		fmt.Printf("shell ctl:         %s (available)\n", ctl)
-	} else {
-		fmt.Printf("shell ctl:         %s (not installed: app open/stop read-only)\n", ctl)
-	}
 	if out, err := exec.Command(paths.Gh0stBin, "--version").Output(); err == nil {
 		fmt.Printf("gh0st:             %s\n", strings.TrimSpace(string(out)))
 	}

@@ -6,13 +6,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"wisputer/internal/gh0st"
 )
 
 type loginData struct {
-	PlainHTTP bool
-	Next      string
+	PlainHTTP     bool
+	Next          string
+	Temporary     bool
+	TemporaryNote string
 }
 
 func safeNext(next string) string {
@@ -24,12 +27,22 @@ func safeNext(next string) string {
 }
 
 func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, status int, errMsg, next string) {
+	s.renderLoginWithState(w, r, status, errMsg, next, false)
+}
+
+func (s *Server) renderLoginWithState(w http.ResponseWriter, r *http.Request, status int, errMsg, next string, temporary bool) {
 	tr := s.langForReq(r)
+	cfg := s.Config()
 	p := Page{
 		Translator: tr,
 		Title:      tr.T("浏览器配对", "Browser pairing"), Hostname: s.hostname(), Version: s.Version, Error: errMsg,
 		Path: "/login", IsLogin: true,
-		Data: loginData{PlainHTTP: r.TLS == nil, Next: safeNext(next)},
+		Data: loginData{
+			PlainHTTP: r.TLS == nil, Next: safeNext(next), Temporary: temporary,
+			TemporaryNote: tr.Tf("临时会话（%d 小时后自动退出；不勾选则在此浏览器保持登录 %d 天，直到主动退出）",
+				"Temporary session (signs out after %d hours; leave unchecked to stay signed in on this browser for %d days until you sign out)",
+				cfg.Session.TemporaryHours, cfg.Session.RememberDays),
+		},
 	}
 	t, ok := s.Pages["login.html"]
 	if !ok {
@@ -70,6 +83,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	}
 	next := safeNext(r.PostForm.Get("next"))
 	code := strings.TrimSpace(r.PostForm.Get("code"))
+	temporary := r.PostForm.Get("temporary") != ""
 	now := s.nowTime()
 	ip := "unknown"
 	if pip := clientIP(r); pip != nil {
@@ -82,24 +96,26 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 			secs = 1
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		s.renderLogin(w, r, http.StatusTooManyRequests, tr.Tf("尝试次数过多，%d 秒后重试", "Too many attempts; retry in %d s", secs), next)
+		s.renderLoginWithState(w, r, http.StatusTooManyRequests, tr.Tf("尝试次数过多，%d 秒后重试", "Too many attempts; retry in %d s", secs), next, temporary)
 		return
 	}
 	if !s.Pairs.Consume(code, now) {
 		s.LoginLim.Fail(key, now)
-		s.renderLogin(w, r, http.StatusUnauthorized, tr.T("配对码无效或已过期", "The pairing code is invalid or expired"), next)
+		s.renderLoginWithState(w, r, http.StatusUnauthorized, tr.T("配对码无效或已过期", "The pairing code is invalid or expired"), next, temporary)
 		return
 	}
 	s.LoginLim.Success(key)
 	cfg := s.Config()
-	maxAge := -1
-	if cfg.Session.AbsoluteHours > 0 {
-		maxAge = cfg.Session.AbsoluteHours * 3600
+	lifetime := time.Duration(cfg.Session.RememberDays) * 24 * time.Hour
+	persistent := !temporary
+	if temporary {
+		lifetime = time.Duration(cfg.Session.TemporaryHours) * time.Hour
 	}
-	token, sess, err := s.Sessions.Create("pair", ip, r.UserAgent(), now)
+	maxAge := int(lifetime.Seconds())
+	token, sess, err := s.Sessions.Create("pair", ip, r.UserAgent(), now, lifetime, persistent)
 	if err != nil {
 		s.log.Error("create session", "err", err)
-		s.renderLogin(w, r, http.StatusInternalServerError, tr.T("无法创建会话", "Could not create a session"), next)
+		s.renderLoginWithState(w, r, http.StatusInternalServerError, tr.T("无法创建会话", "Could not create a session"), next, temporary)
 		return
 	}
 	setSessionCookie(w, r, token, maxAge)

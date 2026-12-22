@@ -303,10 +303,12 @@ func TestAppActionsAndPrivileges(t *testing.T) {
 	if res.code != 400 {
 		t.Errorf("built-in isolation status = %d %s", res.code, res.body)
 	}
-	// Open/stop without the shell ctl patch return a clear 409.
-	res = apiPost("/api/apps/zerodesk/action", `{"action":"open"}`)
-	if res.code != 409 || !strings.Contains(res.body, "shell_ctl_unavailable") {
-		t.Errorf("open without ctl = %d %s", res.code, res.body)
+	// App start/stop has no public Gh0st interface and returns a clear 409.
+	for _, action := range []string{"open", "stop"} {
+		res = apiPost("/api/apps/zerodesk/action", `{"action":"`+action+`"}`)
+		if res.code != 409 || !strings.Contains(res.body, "app_control_unavailable") {
+			t.Errorf("%s without app control = %d %s", action, res.code, res.body)
+		}
 	}
 	// Root access helper verb.
 	res = apiPost("/api/apps/zerodesk/action", `{"action":"root","value":"always","password":"`+testPassword+`"}`)

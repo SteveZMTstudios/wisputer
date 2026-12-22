@@ -38,6 +38,10 @@
             <input type="text" class="form-control form-control-lg text-center text-uppercase small-mono" id="code" name="code" placeholder="XXXX-XXXX" inputmode="latin" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" maxlength="12" required autofocus>
             <span class="form-hint mt-2 d-block">{{.T "配对码 10 分钟内有效，仅可使用一次；生成新码会使旧码失效。" "The code is valid for 10 minutes and works once; generating a new one invalidates the old code."}}</span>
           </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" value="1" id="temporary" name="temporary"{{if .Data.Temporary}} checked{{end}}>
+            <label class="form-check-label small" for="temporary">{{.Data.TemporaryNote}}</label>
+          </div>
           <div class="form-footer">
             <button type="submit" class="btn btn-primary w-100">{{.T "配对并登录" "Pair and sign in"}}</button>
           </div>

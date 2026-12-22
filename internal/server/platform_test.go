@@ -125,6 +125,7 @@ func TestStockCardputerZeroMode(t *testing.T) {
 		{"/api/apps/zerodesk/action", `{"action":"isolation","value":"off","password":"x"}`, "only on Gh0st OS"},
 		{"/api/apps/zerodesk/action", `{"action":"folder","value":"X"}`, "only on Gh0st OS"},
 		{"/api/apps/zerodesk/action", `{"action":"open"}`, "requires Gh0st OS"},
+		{"/api/apps/zerodesk/action", `{"action":"stop"}`, "requires Gh0st OS"},
 		{"/api/apps/reload", `{}`, "only on Gh0st OS"},
 		{"/api/store/action", `{"action":"refresh"}`, "only on Gh0st OS"},
 		{"/api/system/update/action", `{"action":"check"}`, "only on Gh0st OS"},

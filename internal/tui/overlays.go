@@ -47,7 +47,7 @@ func (v *rootView) label(m *Model, s sectionKind) (string, string) {
 	case secLogs:
 		return m.T("日志", "Logs"), m.T("Gh0st 用户日志 / 系统日志", "Gh0st user journal / system journal")
 	default:
-		return m.T("关于", "About"), m.T("版本、监听地址、shell 控制补丁、语言", "version, listen address, shell ctl patch, language")
+		return m.T("关于", "About"), m.T("版本、监听地址、语言", "version, listen address, language")
 	}
 }
 

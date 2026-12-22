@@ -255,7 +255,6 @@ func newTestEnvAt(t *testing.T, env *testEnv) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Ctl = env.srv.Ctl
 	out := &testEnv{t: t, srv: srv, run: env.run, root: env.root, home: env.home, paths: env.paths, now: env.now}
 	t.Cleanup(func() { srv.Close() })
 	out.handler = srv.Handler()

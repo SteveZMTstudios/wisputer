@@ -80,42 +80,21 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 	if !ok {
 		return "", errNotFound(tr)
 	}
-	if !s.P.IsGh0stOS() {
-		switch action {
-		case "open", "stop", "home":
-			return "", &svcErr{Status: http.StatusConflict, Code: "shell_ctl_unavailable",
-				Message: tr.T("原厂 Cardputer Zero 系统不提供在此打开或停止应用的接口；使用设备上的 APPLaunch 操作。",
+	if action == "open" || action == "stop" {
+		if !s.P.IsGh0stOS() {
+			return "", &svcErr{Status: http.StatusConflict, Code: "requires_gh0st_os",
+				Message: tr.T("原厂 Cardputer Zero 系统不提供在此打开或停止应用的接口；请使用设备上的 APPLaunch。",
 					"Opening or stopping apps from wisputer requires Gh0st OS; use APPLaunch on the stock Cardputer Zero system.")}
-		default:
-			return "", errBad(tr.T("该设置仅适用于 Gh0st OS", "This setting is available only on Gh0st OS"))
 		}
+		return "", &svcErr{Status: http.StatusConflict, Code: "app_control_unavailable",
+			Message: tr.T("Gh0st shell 没有公开的外部启停接口；请在设备主屏幕或多任务切换器中操作应用。置顶、文件夹、后台运行和权限设置可在此修改。",
+				"The Gh0st shell exposes no external app start/stop interface; use the device home screen or app switcher. Pinning, folders, background and permission settings can be changed here.")}
+	}
+	if !s.P.IsGh0stOS() {
+		return "", errBad(tr.T("此设置仅适用于 Gh0st OS", "This setting is available only on Gh0st OS"))
 	}
 	limKey := s.privKey(r)
 	switch action {
-	case "open", "stop", "home":
-		if action == "home" {
-			if _, err := s.Ctl.Home(ctx); err != nil {
-				return "", &svcErr{Status: http.StatusConflict, Code: "shell_ctl_unavailable", Message: tr.T("Gh0st shell 控制接口不可用（未启用或 shell 未运行）", "The Gh0st shell control socket is unavailable (not enabled or the shell is not running)")}
-			}
-			return tr.T("已请求 Gh0st shell 返回主屏", "Asked the Gh0st shell to go home"), nil
-		}
-		if !gh0st.ValidStem(app.Stem) {
-			return "", errBad(tr.T("无效的应用名", "Invalid app name"))
-		}
-		if action == "open" {
-			_, err = s.Ctl.Open(ctx, app.Stem)
-		} else {
-			_, err = s.Ctl.Stop(ctx, app.Stem)
-		}
-		if err != nil {
-			msg := tr.T("Gh0st shell 控制接口不可用（未启用或 shell 未运行）", "The Gh0st shell control socket is unavailable (not enabled or the shell is not running)")
-			return "", &svcErr{Status: http.StatusConflict, Code: "shell_ctl_unavailable", Message: msg}
-		}
-		if action == "open" {
-			return tr.Tf("已请求开启 %s", "Asked the shell to open %s", app.Name), nil
-		}
-		return tr.Tf("已请求关闭 %s", "Asked the shell to close %s", app.Name), nil
-
 	case "pin", "unpin":
 		var msg string
 		err := gh0st.ModifyPins(s.P, func(pins []string) ([]string, error) {

@@ -1,15 +1,12 @@
 package gh0st
 
 import (
-	"bufio"
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"wisputer/internal/runner"
 )
@@ -842,46 +839,6 @@ func TestSudoerSimulateAndVerify(t *testing.T) {
 	last = calls[len(calls)-1]
 	if last.Path != "/usr/bin/sudo" || strings.Join(last.Args, " ") != "-K" {
 		t.Errorf("sudo -K not called: %+v", last)
-	}
-}
-
-func TestShellCtlClient(t *testing.T) {
-	// Pipe-backed fake sockets verify the newline-delimited JSON protocol
-	// without depending on Unix sockets on the test host. Every dial returns a
-	// fresh connection, like the real Unix socket would.
-	c := &ShellCtl{Path: "fake.sock", Timeout: 2 * time.Second, Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
-		cc, sc := net.Pipe()
-		go func() {
-			defer sc.Close()
-			rd := bufio.NewReader(sc)
-			line, err := rd.ReadString('\n')
-			if err != nil {
-				return
-			}
-			resp := `{"ok":true,"screen":"home"}`
-			switch {
-			case strings.Contains(line, `"cmd":"open"`):
-				resp = `{"ok":true,"front":"zero-weather.desktop"}`
-			case strings.Contains(line, `"cmd":"stop"`):
-				resp = `{"ok":false,"error":"not_running"}`
-			}
-			_, _ = sc.Write([]byte(resp + "\n"))
-		}()
-		return cc, nil
-	}}
-	resp, err := c.Status(context.Background())
-	if err != nil || resp.Screen != "home" {
-		t.Fatalf("status = %+v %v", resp, err)
-	}
-	resp, err = c.Open(context.Background(), "zero-weather")
-	if err != nil || resp.Front != "zero-weather.desktop" {
-		t.Fatalf("open = %+v %v", resp, err)
-	}
-	if _, err := c.Stop(context.Background(), "zero-weather"); err == nil || !strings.Contains(err.Error(), "not_running") {
-		t.Fatalf("stop error = %v", err)
-	}
-	if _, err := c.Send(context.Background(), "open", "../evil"); err == nil {
-		t.Error("invalid stem accepted")
 	}
 }
 

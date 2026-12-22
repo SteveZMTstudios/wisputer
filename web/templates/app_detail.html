@@ -26,23 +26,6 @@
             </div>
           </div>
           <div class="btn-list">
-            {{if .Gh0stOS}}
-              {{if .Ctl}}
-                {{if or (eq .St.Running "stopped") (eq .St.Running "unknown")}}
-                <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="open"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
-                  <button class="btn btn-primary" type="submit">{{icon "player-play"}} {{.T "启动 / 聚焦" "Open / focus"}}</button>
-                </form>
-                {{else}}
-                <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="stop"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
-                  <button class="btn btn-outline-danger" type="submit">{{icon "player-stop"}} {{.T "关闭应用" "Stop app"}}</button>
-                </form>
-                {{end}}
-              {{else}}
-                <button class="btn btn-primary" type="button" disabled title="{{.T "需要 gh0st-shell 控制补丁" "uses the Gh0st shell control socket"}}">{{icon "player-play"}} {{.T "启动 / 聚焦" "Open / focus"}}</button>
-              {{end}}
-            {{end}}
             <a href="/apps" class="btn btn-outline-secondary">{{icon "arrow-left"}} {{.T "返回" "Back"}}</a>
           </div>
         </div>

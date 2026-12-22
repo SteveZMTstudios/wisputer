@@ -102,8 +102,8 @@ func (f *fakeDaemon) fixtureSystem() apiSystem {
 			Services: []system.ServiceStatus{{Name: "gh0st.service", Active: "active"}},
 		},
 		Update:     gh0st.UpdateState{Outcome: "ok", Channel: "stable", Packages: []gh0st.UpdatePackage{{Name: "libc6", From: "2.40", To: "2.41"}}},
-		UpdateText: "2 updates", CtlAvailable: false, CtlPath: "/run/user/1000/gh0st-shell-ctl.sock",
-		Listen: "0.0.0.0:8080", Lang: "en",
+		UpdateText: "2 updates",
+		Listen:     "0.0.0.0:8080", Lang: "en",
 	}
 }
 
@@ -136,9 +136,7 @@ func (f *fakeDaemon) fixtureServices() system.UnitSnapshot {
 
 func (f *fakeDaemon) fixtureApps() apiApps {
 	return apiApps{
-		CtlAvailable: true,
-		Gh0stOS:      !f.stock,
-		CtlPath:      "/run/user/1000/gh0st-shell-ctl.sock",
+		Gh0stOS: !f.stock,
 		Snapshot: gh0st.Snapshot{
 			Apps: []gh0st.App{
 				{Stem: "store", File: "store.desktop", Ours: true, Name: "Store", Exec: "/usr/bin/gh0st-store", IconKind: "symbol", Permissions: []string{"nettools"}},
@@ -849,7 +847,7 @@ func TestConfirmKeysAndMenuDirectShortcut(t *testing.T) {
 		t.Fatalf("top = %T, want menu", m.top())
 	}
 	text := plain(m.View())
-	for _, want := range []string{"Details", "Open / focus", "Pin / unpin", "Reload shell config", "Back"} {
+	for _, want := range []string{"Details", "Pin / unpin", "Reload shell config", "Back"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("apps menu missing %q:\n%s", want, text)
 		}
@@ -1074,7 +1072,7 @@ func TestAboutAndEnglishHasNoUntranslatedChinese(t *testing.T) {
 	zh.stack = []view{newAppsView()}
 	drain(t, zh, zh.top().Init(zh))
 	zt := plain(zh.View())
-	for _, want := range []string{"打开", "停止", "置顶", "应用"} {
+	for _, want := range []string{"置顶", "应用"} {
 		if !strings.Contains(zt, want) {
 			t.Errorf("Chinese apps view missing %q:\n%s", want, zt)
 		}
@@ -1259,7 +1257,7 @@ func TestStockSystemHidesGh0stControls(t *testing.T) {
 	if strings.Contains(text, "Check") || strings.Contains(text, "Install") {
 		t.Errorf("stock packages view shows update chips:\n%s", text)
 	}
-	// About shows the stock platform, not the Gh0st shell ctl row.
+	// About shows the stock platform, not the removed Gh0st shell control row.
 	press(t, m, "4")
 	press(t, m, "down")
 	press(t, m, "down")
@@ -1268,7 +1266,7 @@ func TestStockSystemHidesGh0stControls(t *testing.T) {
 	if !strings.Contains(text, "Stock Cardputer Zero system") {
 		t.Errorf("stock about missing platform:\n%s", text)
 	}
-	if strings.Contains(text, "Shell ctl") || strings.Contains(text, "Updates") {
+	if strings.Contains(text, "Shell control") || strings.Contains(text, "Updates") {
 		t.Errorf("stock about shows Gh0st rows:\n%s", text)
 	}
 }
@@ -1347,8 +1345,8 @@ func TestAboutWebPanelSwitch(t *testing.T) {
 func TestAboutCertAdminPasswordAndSessions(t *testing.T) {
 	f := &fakeDaemon{
 		sessions: []apiSession{
-			{ID: "sess0001", Kind: "device", IP: "192.168.1.9", UserAgent: "BrowserA", LastSeen: time.Date(2026, 12, 22, 1, 2, 3, 0, time.UTC)},
-			{ID: "sess0002", Kind: "admin", IP: "192.168.1.10", UserAgent: "BrowserB", LastSeen: time.Date(2026, 12, 22, 1, 3, 4, 0, time.UTC)},
+			{ID: "sess0001", Kind: "pair", Persistent: true, IP: "192.168.1.9", UserAgent: "BrowserA", LastSeen: time.Date(2026, 12, 22, 1, 2, 3, 0, time.UTC)},
+			{ID: "sess0002", Kind: "pair", IP: "192.168.1.10", UserAgent: "BrowserB", LastSeen: time.Date(2026, 12, 22, 1, 3, 4, 0, time.UTC)},
 		},
 	}
 	m := newTestModel(t, i18n.EN, true, f)
@@ -1386,7 +1384,7 @@ func TestAboutCertAdminPasswordAndSessions(t *testing.T) {
 		t.Fatalf("m did not open sessions: %T", m.top())
 	}
 	text = plain(m.View())
-	if !strings.Contains(text, "192.168.1.9") || !strings.Contains(text, "BrowserA") || !strings.Contains(text, "device") {
+	if !strings.Contains(text, "192.168.1.9") || !strings.Contains(text, "BrowserA") || !strings.Contains(text, "long") || !strings.Contains(text, "temp") {
 		t.Errorf("sessions view missing rows:\n%s", text)
 	}
 	press(t, m, "d")

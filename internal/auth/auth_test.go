@@ -10,17 +10,16 @@ import (
 func TestSessionLifecycleAndPersistence(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sessions.json")
-	st := NewStore(path, 30*time.Minute, 12*time.Hour)
+	st := NewStore(path)
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	tok, sess, err := st.Create("device", "192.168.1.9", "UA", now)
+	tok, sess, err := st.Create("pair", "192.168.1.9", "UA", now, 12*time.Hour, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tok == "" || sess.ID == "" || sess.CSRF == "" || sess.Kind != "device" {
+	if tok == "" || sess.ID == "" || sess.CSRF == "" || sess.Kind != "pair" {
 		t.Fatalf("session = %+v", sess)
 	}
-	// File must not contain the raw token or csrf? CSRF is stored by design;
-	// raw session token must never be on disk.
+	// File must not contain the raw token; CSRF is stored by design.
 	raw, _ := os.ReadFile(path)
 	if string(raw) == "" || len(tok) < 20 {
 		t.Fatal("sessions file not written")
@@ -33,6 +32,10 @@ func TestSessionLifecycleAndPersistence(t *testing.T) {
 	if got, ok := st.Lookup(tok, now.Add(time.Minute)); !ok || got.ID != sess.ID {
 		t.Fatalf("lookup failed")
 	}
+	// LastSeen refreshes in memory without extending the absolute deadline.
+	if got, ok := st.Lookup(tok, now.Add(2*time.Minute)); !ok || !got.LastSeen.Equal(now.Add(2*time.Minute)) {
+		t.Fatalf("last seen not refreshed: %+v ok=%v", got, ok)
+	}
 	if err := CheckCSRF(sess, sess.CSRF); err != nil {
 		t.Errorf("csrf mismatch: %v", err)
 	}
@@ -43,29 +46,17 @@ func TestSessionLifecycleAndPersistence(t *testing.T) {
 		t.Error("empty csrf accepted")
 	}
 	// Reload from disk: session survives a daemon restart.
-	st2 := NewStore(path, 30*time.Minute, 12*time.Hour)
+	st2 := NewStore(path)
 	if got, ok := st2.Lookup(tok, now.Add(10*time.Minute)); !ok || got.ID != sess.ID || got.CSRF != sess.CSRF {
 		t.Fatalf("persisted session lost")
 	}
-	// Idle expiry: the lookup at +10m slid the idle deadline to +40m; +45m is
-	// idle-expired even though the absolute expiry is 12h away.
-	if _, ok := st2.Lookup(tok, now.Add(45*time.Minute)); ok {
-		t.Error("idle-expired session accepted")
+	// The absolute deadline is not slid by use.
+	if _, ok := st2.Lookup(tok, now.Add(12*time.Hour)); ok {
+		t.Error("session accepted past its absolute deadline")
 	}
-	// Absolute expiry with a long idle timeout: repeated use keeps the idle
-	// deadline alive but cannot pass the absolute one.
-	st3 := NewStore("", 24*time.Hour, 2*time.Hour)
-	tok3, s3, err := st3.Create("device", "ip", "ua", now)
-	if err != nil {
-		t.Fatal(err)
+	if _, _, err := st.Create("pair", "ip", "ua", now, 0, false); err == nil {
+		t.Error("zero session lifetime accepted")
 	}
-	if _, ok := st3.Lookup(tok3, now.Add(time.Hour)); !ok {
-		t.Fatal("session should be alive after 1h")
-	}
-	if _, ok := st3.Lookup(tok3, now.Add(2*time.Hour+time.Minute)); ok {
-		t.Error("absolute expiry ignored")
-	}
-	_ = s3
 }
 
 func contains(s, sub string) bool {
@@ -80,11 +71,11 @@ func contains(s, sub string) bool {
 }
 
 func TestSessionRevocation(t *testing.T) {
-	st := NewStore("", time.Hour, 2*time.Hour)
+	st := NewStore("")
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	t1, s1, _ := st.Create("device", "1.1.1.1", "a", now)
-	t2, s2, _ := st.Create("admin", "1.1.1.2", "b", now)
-	t3, _, _ := st.Create("device", "1.1.1.3", "c", now)
+	t1, s1, _ := st.Create("pair", "1.1.1.1", "a", now, 2*time.Hour, false)
+	t2, s2, _ := st.Create("pair", "1.1.1.2", "b", now, 2*time.Hour, false)
+	t3, _, _ := st.Create("pair", "1.1.1.3", "c", now, 2*time.Hour, false)
 	if st.Count(now) != 3 {
 		t.Fatalf("count = %d", st.Count(now))
 	}
@@ -115,9 +106,9 @@ func TestSessionRevocation(t *testing.T) {
 }
 
 func TestSessionExpiryPurges(t *testing.T) {
-	st := NewStore("", time.Minute, 2*time.Minute)
+	st := NewStore("")
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	tok, _, _ := st.Create("device", "ip", "ua", now)
+	tok, _, _ := st.Create("pair", "ip", "ua", now, 2*time.Minute, false)
 	if n := st.Count(now.Add(2 * time.Minute)); n != 0 {
 		t.Errorf("expired sessions counted: %d", n)
 	}
@@ -167,19 +158,62 @@ func TestLimiterBackoff(t *testing.T) {
 	}
 }
 
-func TestSessionValidDoesNotSlide(t *testing.T) {
-	st := NewStore("", 30*time.Minute, 2*time.Hour)
+func TestPersistentAndTemporarySessions(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	tok, _, _ := st.Create("device", "1.1.1.1", "ua", now)
-	if !st.Valid(tok, now.Add(29*time.Minute)) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+
+	// Persistent sessions last until their absolute deadline and survive a
+	// store reload (daemon restart).
+	st := NewStore(path)
+	tok, sess, err := st.Create("pair", "ip", "ua", now, 48*time.Hour, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sess.Persistent {
+		t.Fatal("persistent session not marked persistent")
+	}
+	if _, ok := st.Lookup(tok, now.Add(24*time.Hour)); !ok {
+		t.Error("persistent session expired before its deadline")
+	}
+	reloaded := NewStore(path)
+	got, ok := reloaded.Lookup(tok, now.Add(24*time.Hour))
+	if !ok || !got.Persistent {
+		t.Errorf("persistent session lost on reload: %+v ok=%v", got, ok)
+	}
+	if !reloaded.Valid(tok, now.Add(24*time.Hour)) {
+		t.Error("persistent session reported invalid")
+	}
+	if _, ok := reloaded.Lookup(tok, now.Add(48*time.Hour)); ok {
+		t.Error("persistent session accepted past absolute expiry")
+	}
+
+	// Temporary sessions expire after their lifetime (3 hours by default in
+	// the server) and are not marked persistent.
+	st2 := NewStore("")
+	tok2, sess2, err := st2.Create("pair", "ip", "ua", now, 3*time.Hour, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess2.Persistent {
+		t.Error("temporary session marked persistent")
+	}
+	if _, ok := st2.Lookup(tok2, now.Add(2*time.Hour+59*time.Minute)); !ok {
+		t.Error("temporary session expired before 3 hours")
+	}
+	if _, ok := st2.Lookup(tok2, now.Add(3*time.Hour)); ok {
+		t.Error("temporary session accepted past 3 hours")
+	}
+}
+
+func TestSessionValidDoesNotSlide(t *testing.T) {
+	st := NewStore("")
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	tok, _, _ := st.Create("pair", "1.1.1.1", "ua", now, 2*time.Hour, false)
+	if !st.Valid(tok, now.Add(time.Hour)) {
 		t.Error("live session reported invalid")
 	}
-	if st.Valid(tok, now.Add(31*time.Minute)) {
-		t.Error("idle-expired session reported valid")
-	}
-	// Valid must not have extended the deadline.
-	if st.Valid(tok, now.Add(31*time.Minute)) {
-		t.Error("Valid slid the idle deadline")
+	if st.Valid(tok, now.Add(2*time.Hour)) {
+		t.Error("expired session reported valid")
 	}
 	if st.Valid("unknown", now) || st.Valid("", now) {
 		t.Error("unknown/empty token valid")

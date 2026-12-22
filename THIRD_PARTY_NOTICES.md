@@ -80,8 +80,9 @@ TUI 的布局、底部动作条（键 4–8）、按键语义与 16 色索引约
 
 ## 明确排除
 
-`richardhxwang/ZeroDesk` 与 `r-morato/zerodesk`：未使用、未引用、未复制其任何代码或资源。
-详见 `PLAN.md` 附录 B。
+`r-morato/zerodesk`：未使用、未引用、未复制其任何代码或资源。
+`richardhxwang/ZeroDesk`（CP0）仅复用浏览器桌面 UI 外壳与壁纸（见下节），
+未复制其应用控制或后端代码。
 
 
 ## noVNC (browser VNC client)
@@ -89,3 +90,10 @@ TUI 的布局、底部动作条（键 4–8）、按键语义与 16 色索引约
 - Version: @novnc/novnc 1.6.0 (vendored under `web/static/vendor/novnc/`, copied from the ZeroDesk CP0 Linux desktop integration).
 - License: MPL-2.0 (core library); see `web/static/vendor/novnc/LICENSE.txt` and `AUTHORS`.
 - Source: https://github.com/novnc/noVNC
+
+
+## ZeroDesk CP0 desktop (adapted)
+
+- The browser desktop shell (`web/templates/desktop.html`, `web/static/zerodesk.css`, `web/static/zerodesk.js`) adapts the layout, Dock magnification/traffic-light window behavior, Launchpad, top bar and theme tokens from ZeroDesk CP0 (`richardhxwang/ZeroDesk`, MIT).
+- Wallpapers `web/static/wallpapers/{ridges,dunes}-{light,dark}.svg` are copied from ZeroDesk CP0 (`ui/public/wallpapers`, MIT).
+- Only the desktop UI shell is reused; no ZeroDesk control/backend code is copied.

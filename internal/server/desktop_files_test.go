@@ -16,14 +16,24 @@ func TestDesktopFilesAndVdeskPages(t *testing.T) {
 	env.assist()
 	cookies, csrf := env.login(testPassword)
 	for _, tc := range []struct{ path, want string }{
-		{"/desktop", "wisdesk"},
-		{"/desktop", "desk-dock"},
+		{"/desktop", `id="zd"`},
+		{"/desktop", `id="zd-dock"`},
 		{"/files", `data-confirm`},
 		{"/virtual-desktop", "vdesk-host"},
 	} {
 		rec := env.do("GET", tc.path, nil, nil, cookies...)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tc.want) {
 			t.Errorf("GET %s = %d body missing %q", tc.path, rec.Code, tc.want)
+		}
+	}
+
+	for _, path := range []string{
+		"/static/zerodesk.css", "/static/zerodesk.js", "/static/wallpapers/ridges-light.svg",
+		"/static/vendor/novnc/lib/rfb.js",
+	} {
+		rec := env.do("GET", path, nil, nil)
+		if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+			t.Errorf("GET %s = %d (len %d)", path, rec.Code, rec.Body.Len())
 		}
 	}
 

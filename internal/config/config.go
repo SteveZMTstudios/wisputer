@@ -89,9 +89,16 @@ type AuthConfig struct {
 	AllowDevicePassword bool   `json:"allow_device_password"`
 }
 
+const (
+	DefaultRememberDays   = 60
+	MinRememberDays       = 30
+	MaxRememberDays       = 90
+	DefaultTemporaryHours = 3
+)
+
 type SessionConfig struct {
-	IdleMinutes   int `json:"idle_minutes"`
-	AbsoluteHours int `json:"absolute_hours"`
+	RememberDays   int `json:"remember_days"`
+	TemporaryHours int `json:"temporary_hours"`
 }
 
 type LimitsConfig struct {
@@ -135,7 +142,7 @@ func Default() *Config {
 			DeviceUser:          "steve",
 			AllowDevicePassword: true,
 		},
-		Session: SessionConfig{IdleMinutes: 30, AbsoluteHours: 12},
+		Session: SessionConfig{RememberDays: DefaultRememberDays, TemporaryHours: DefaultTemporaryHours},
 		Limits: LimitsConfig{
 			MaxUploadMB:         256,
 			MaxTerminalSessions: 4,
@@ -176,8 +183,20 @@ func (c *Config) Validate() error {
 	if c.Auth.DeviceUser == "" || strings.ContainsAny(c.Auth.DeviceUser, ":/ \t\n") {
 		return errors.New("auth.device_user is invalid")
 	}
-	if c.Session.IdleMinutes <= 0 || c.Session.AbsoluteHours <= 0 {
-		return errors.New("session timeouts must be positive")
+	if c.Session.RememberDays == 0 {
+		c.Session.RememberDays = DefaultRememberDays
+	}
+	if c.Session.RememberDays < MinRememberDays {
+		c.Session.RememberDays = MinRememberDays
+	}
+	if c.Session.RememberDays > MaxRememberDays {
+		c.Session.RememberDays = MaxRememberDays
+	}
+	if c.Session.TemporaryHours <= 0 {
+		c.Session.TemporaryHours = DefaultTemporaryHours
+	}
+	if maxTemporary := c.Session.RememberDays * 24; c.Session.TemporaryHours > maxTemporary {
+		c.Session.TemporaryHours = maxTemporary
 	}
 	if c.Limits.MaxUploadMB <= 0 || c.Limits.MaxTerminalSessions <= 0 {
 		return errors.New("limits must be positive")

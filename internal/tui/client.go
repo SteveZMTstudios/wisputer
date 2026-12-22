@@ -160,18 +160,14 @@ type apiSystem struct {
 	UpdateText   string            `json:"update_text"`
 	UpdateTone   string            `json:"update_tone"`
 	Progress     *gh0st.Progress   `json:"progress"`
-	CtlAvailable bool              `json:"ctl_available"`
-	CtlPath      string            `json:"ctl_path"`
 	Listen       string            `json:"listen"`
 	TLS          bool              `json:"tls"`
 	Lang         string            `json:"lang"`
 }
 
 type apiApps struct {
-	Snapshot     gh0st.Snapshot `json:"snapshot"`
-	CtlAvailable bool           `json:"ctl_available"`
-	CtlPath      string         `json:"ctl_path"`
-	Gh0stOS      bool           `json:"gh0st_os"`
+	Snapshot gh0st.Snapshot `json:"snapshot"`
+	Gh0stOS  bool           `json:"gh0st_os"`
 }
 
 type apiStore struct {
@@ -205,12 +201,13 @@ type apiJob struct {
 }
 
 type apiSession struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	IP        string    `json:"ip"`
-	UserAgent string    `json:"user_agent"`
-	Created   time.Time `json:"created"`
-	LastSeen  time.Time `json:"last_seen"`
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	Persistent bool      `json:"persistent"`
+	IP         string    `json:"ip"`
+	UserAgent  string    `json:"user_agent"`
+	Created    time.Time `json:"created"`
+	LastSeen   time.Time `json:"last_seen"`
 }
 
 type apiPackages struct {

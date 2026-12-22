@@ -132,8 +132,8 @@ func (s *Server) apiSystem(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{
 		"hostname": s.hostname(), "version": s.Version, "root_mode": gh0st.IsRoot(),
 		"overview": d.O, "update": d.Update, "update_text": d.UpdateText, "update_tone": d.UpdateTone,
-		"progress": d.Progress, "ctl_available": d.Ctl, "ctl_path": gh0st.ShellCtlSocket(),
-		"listen": s.Config().Listen, "tls": s.Config().TLS.Enabled,
+		"progress": d.Progress,
+		"listen":   s.Config().Listen, "tls": s.Config().TLS.Enabled,
 		"tls_tailscale": s.Config().TLS.Tailscale, "tls_cert": s.certStatus(),
 		"sessions": s.Sessions.Count(s.nowTime()),
 		"gh0st_os": s.P.IsGh0stOS(), "device_user": s.Config().Auth.DeviceUser,
@@ -186,19 +186,20 @@ func (s *Server) apiCertRefresh(w http.ResponseWriter, r *http.Request) {
 }
 
 type apiSession struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	IP        string    `json:"ip"`
-	UserAgent string    `json:"user_agent,omitempty"`
-	Created   time.Time `json:"created"`
-	LastSeen  time.Time `json:"last_seen"`
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	Persistent bool      `json:"persistent"`
+	IP         string    `json:"ip"`
+	UserAgent  string    `json:"user_agent,omitempty"`
+	Created    time.Time `json:"created"`
+	LastSeen   time.Time `json:"last_seen"`
 }
 
 func (s *Server) apiSessions(w http.ResponseWriter, r *http.Request) {
 	list := s.Sessions.List(s.nowTime())
 	out := make([]apiSession, 0, len(list))
 	for _, sn := range list {
-		out = append(out, apiSession{ID: sn.ID, Kind: sn.Kind, IP: sn.IP, UserAgent: sn.UserAgent, Created: sn.Created, LastSeen: sn.LastSeen})
+		out = append(out, apiSession{ID: sn.ID, Kind: sn.Kind, Persistent: sn.Persistent, IP: sn.IP, UserAgent: sn.UserAgent, Created: sn.Created, LastSeen: sn.LastSeen})
 	}
 	s.writeData(w, http.StatusOK, map[string]any{"sessions": out, "count": len(out)})
 }
@@ -229,7 +230,7 @@ func (s *Server) apiApps(w http.ResponseWriter, r *http.Request) {
 	}
 	snap.Apps = apps
 	data := map[string]any{
-		"snapshot": snap, "ctl_available": s.ctlAvailable(), "ctl_path": gh0st.ShellCtlSocket(),
+		"snapshot": snap,
 		"gh0st_os": snap.Gh0stOS,
 	}
 	s.writeData(w, http.StatusOK, data)

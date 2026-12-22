@@ -66,22 +66,7 @@
             {{if .St.MemoryBytes}}<div class="small text-secondary">{{humanBytes .St.MemoryBytes}}</div>{{end}}
           </td>
           <td class="text-end">
-            <div class="btn-list justify-content-end">
-              <a href="/apps/{{.App.Stem}}" class="btn btn-sm btn-outline-primary">{{$.T "详情" "Details"}}</a>
-              {{if and $.Data.Gh0stOS $.Data.Ctl}}
-                {{if or (eq .St.Running "stopped") (eq .St.Running "unknown")}}
-                <form hx-post="/apps/{{.App.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="open"><input type="hidden" name="back" value="/apps">
-                  <button class="btn btn-sm btn-primary" type="submit">{{icon "player-play"}} {{$.T "打开" "Open"}}</button>
-                </form>
-                {{else}}
-                <form hx-post="/apps/{{.App.Stem}}/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="stop"><input type="hidden" name="back" value="/apps">
-                  <button class="btn btn-sm btn-outline-danger" type="submit">{{icon "player-stop"}} {{$.T "关闭" "Stop"}}</button>
-                </form>
-                {{end}}
-              {{end}}
-            </div>
+            <a href="/apps/{{.App.Stem}}" class="btn btn-sm btn-outline-primary">{{$.T "详情" "Details"}}</a>
           </td>
         </tr>
       {{end}}

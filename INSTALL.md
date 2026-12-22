@@ -14,23 +14,23 @@ wisputer 提供 Cardputer Zero 的 Web 管理面板、浏览器桌面、虚拟�
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.4.1
+.\scripts\build.ps1 -Version 0.5.0
 ```
 
 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.4.1
+bash scripts/build.sh 0.5.0
 ```
 
-产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.4.1_arm64.deb`。
+产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.5.0_arm64.deb`。
 
 ## 3 安装
 
 ```sh
-scp dist/wisputer_0.4.1_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.5.0_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.4.1_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.5.0_arm64.deb
 systemctl status wisputer
 ```
 
@@ -56,16 +56,16 @@ systemctl status wisputer
    # 或在设备 TUI 的关于页按 p
    ```
 
-   将输出的一次性 `XXXX-XXXX` 配对码输入登录页（10 分钟内有效，仅可使用一次）。
+   将输出的一次性 `XXXX-XXXX` 配对码输入登录页（10 分钟内有效，仅可使用一次）。默认会话在此浏览器保持登录 60 天（30–90 天可配）直到主动退出；如使用公共设备，勾选“临时会话”可让登录在 3 小时后自动失效。
 
 3. 登录后进入仪表盘；打开 **桌面** 进入窗口化 Web 桌面，Dock 中包括仪表盘、文件、终端、应用、M5 Store、软件包与更新、服务、进程、日志、虚拟桌面和设置。
 4. 设备端可打开 **Wisputer** 应用进入 TUI，或 `ssh cardputer.lan` 后运行 `wisputer tui`。
 
 ### Web 桌面与虚拟桌面
 
-- **桌面** `/desktop`：窗口可拖动、缩放与最大化；手机上窗口自动铺满可视区域，Dock 可横向滚动。每个窗口是同一登录会话下的管理页面。
+- **桌面** `/desktop`：使用改造自 ZeroDesk CP0 的桌面实现——顶部菜单栏与状态栏（电量、网络、时间、语言）、macOS 风格红黄绿窗口按钮（拖动、八向缩放、最小化、最大化和双击标题栏）、随指针放大的 Dock 与全屏 Launchpad。每个窗口是同一登录会话下的管理页面；手机上窗口自动铺满可视区域，Dock 可横向滚动。
 - **文件** `/files`：浏览设备文件；上传、新建文件夹、重命名、删除限制在设备用户主目录内，下载可读取服务账户有权限的文件。
-- **终端** `/terminal`：浏览器中的登录 shell；活动刷新会话空闲时间，注销或会话过期终止 PTY。
+- **终端** `/terminal`：浏览器中的登录 shell；注销或会话过期终止 PTY。
 - **虚拟桌面** `/virtual-desktop`：优先接入已运行的 Wayland 桌面（例如 Gh0st OS 在 HDMI 上运行的 sway 桌面）；否则使用 `/dev/dri/card0` 启动 HDMI/DRM 输出的 sway，HDMI 没有可用输出时回退无头 sway。`wayvnc` 仅监听 `127.0.0.1` 的随机端口，Go 服务通过已登录 WebSocket 转发 RFB，浏览器使用从 ZeroDesk CP0 引入的 noVNC 客户端显示画面与键盘鼠标。最后一个查看者断开后自动回收。
 - 若设备没有安装 `sway` / `wayvnc` / `foot`，虚拟桌面页面会返回启动失败信息；可执行 `sudo apt-get install sway wayvnc foot`。
 
@@ -110,7 +110,7 @@ systemctl restart wisputer   # 或在设备上重启
                     "fc00::/7", "fe80::/10"],
   "tls": { "enabled": true, "tailscale": true, "tailscale_min_validity_hours": 720 },
   "auth": { "device_user": "steve", "allow_device_password": true },
-  "session": { "idle_minutes": 30, "absolute_hours": 12 },
+  "session": { "remember_days": 60, "temporary_hours": 3 },
   "limits": { "max_upload_mb": 256, "max_terminal_sessions": 4,
               "login_failures": 3, "login_backoff_seconds": 5,
               "login_backoff_max_seconds": 300, "max_body_kb": 64 },
@@ -131,11 +131,11 @@ HTTP 8080 或自有证书：关闭 `tls.enabled`（或设置 `tls.tailscale=fals
 同一个 `.deb` 可以安装在普通 Ubuntu/Debian 服务器（不要求 Gh0st OS 或 Cardputer 硬件）：
 
 ```sh
-sudo dpkg -i wisputer_0.4.1_arm64.deb   # 架构与主机一致时
+sudo dpkg -i wisputer_0.5.0_arm64.deb   # 架构与主机一致时
 ```
 
 - `postinst` 选择 UID 1000 账户（不存在时选择第一个普通登录用户），为该用户创建 `~/.config/wisputer/config.json` 和 `~/.local/state/wisputer`。
 - 未运行 Tailscale 的主机自动使用 `http://<host>:8080`；有 Tailscale 运行时使用 443/HTTPS。
-- 登录使用一次性配对码：在该服务器上运行 `wisputer pair` 生成配对码，在浏览器登录页输入；不需要账户密码。
+- 登录使用一次性配对码：在该服务器上运行 `wisputer pair` 生成配对码，在浏览器登录页输入；不需要账户密码。默认长期会话 60 天，可勾选 3 小时临时会话。
 - 特权操作（进程信号、服务、`.deb` 安装/移除）通过该账户的 `sudo` 执行；请确保该用户在 `sudo` 组。Gh0st 专用功能（M5 Store、应用隔离、Gh0st 更新引擎）在普通 Ubuntu 上不可用，其它仪表盘、进程、服务、日志、终端、文件、软件包、桌面和虚拟桌面功能均可用。
 - 虚拟桌面需要安装 `sway wayvnc foot`（Debian/Ubuntu 软件源提供）；不安装不影响其余功能。

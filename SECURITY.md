@@ -4,8 +4,8 @@ wisputer 是 Cardputer Zero 的系统管理面板，提供登录认证、系统/
 
 ## 1 认证与授权
 
-- **浏览器配对**：浏览器登录只接受一次性配对码。配对码由本机 `wisputer pair`（经 0600 本地 Unix socket）或 TUI 关于页按 `p` 生成，8 位随机字符、10 分钟有效、仅可使用一次；新码使旧码失效，错误尝试沿用按 IP 退避的限速（默认 3 次后 5 秒起指数增长到 300 秒）。不接受账户密码，也不保存管理员密码哈希。
-- **会话**：`wisputer_session` Cookie 为 `HttpOnly`、`SameSite=Strict`、`Path=/`，TLS 下加 `Secure`；服务端仅保存令牌的 SHA-256 摘要。默认空闲 30 分钟、绝对 12 小时，可在设置页查看与吊销会话。
+- **浏览器配对**：浏览器登录只接受一次性配对码。配对码由本机 `wisputer pair`（经 0600 本地 Unix socket）或 TUI 关于页按 `p` 生成，8 位随机字符、10 分钟有效、仅可使用一次；新码使旧码失效，错误尝试沿用按 IP 退避的限速（默认 3 次后 5 秒起指数增长到 300 秒）。不接受账户或管理员密码，也不保存密码哈希。
+- **会话**：`wisputer_session` Cookie 为 `HttpOnly`、`SameSite=Strict`、`Path=/`，TLS 下加 `Secure`；服务端仅保存令牌的 SHA-256 摘要。配对登录默认创建长期会话：保持登录 60 天（`remember_days`，限制在 30–90 天），忽略空闲超时，直到主动退出或绝对期限到期；登录页勾选“临时会话”则 3 小时后到期（`temporary_hours`）。Cookie `Max-Age` 与对应期限一致；设置页与 TUI 可查看并吊销会话。
 - **CSRF / 同源**：所有状态变更请求需要会话绑定 CSRF 令牌（表单 `_csrf` 或 `X-CSRF-Token`），并拒绝跨站 `Origin` 与 `Sec-Fetch-Site: cross-site`。WebSocket 终端与虚拟桌面在握手后第一帧校验会话与 CSRF。
 - **特权操作确认**：系统认证不用于浏览器登录；特权操作确认使用设备用户密码，Gh0st OS 上调用 `pkexec /usr/libexec/gh0st-helper <固定动词>`（由 helper 通过 `unix_chkpwd` 校验、限次与计时），其它系统命令通过 `sudo` 执行固定 argv。设备密码只在当前请求内以字节切片存在，经 stdin 传给系统工具，使用后清零，不写入日志、配置或命令行参数。
 - **会话级授权**：gh0st-helper 提供 5 分钟宽限；sudo 命令完成后立即执行 `sudo -K` 清除时间戳。
