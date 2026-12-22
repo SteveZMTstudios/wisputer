@@ -72,7 +72,7 @@ func TestPrefsPersistenceAndLanguage(t *testing.T) {
 		t.Fatalf("lang switch = %d", rec.Code)
 	}
 	rec = env.do("GET", "/login", nil, func(r *http.Request) { r.Header.Set("Accept-Language", "zh-CN") })
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Sign in") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Pair this browser") {
 		t.Fatalf("web language switch not persisted: %d", rec.Code)
 	}
 	// Invalid language is rejected through the JSON API.

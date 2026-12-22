@@ -9,20 +9,19 @@
   </div>
   <div class="card-body">
     <div class="alert alert-info small">
-      {{.T "在浏览器中运行一个独立的无头 sway 虚拟桌面（由 sway + wayvnc 在本机启动，仅监听 127.0.0.1 并通过已登录的 WebSocket 转发）。断开后 90 秒无客户端自动退出；不占用 HDMI 桌面。" "Runs a private headless sway virtual desktop (sway + wayvnc on localhost, forwarded through this signed-in WebSocket). It stops 90 seconds after the last client disconnects and does not touch the HDMI desktop."}}
+      {{.T "在浏览器中查看并控制 Linux 桌面。优先使用已连接的 HDMI 屏幕/现有 Wayland 会话；没有时自动启动一个独立的无头 sway（sway + wayvnc 仅监听本机，通过已登录的 WebSocket 转发，使用 noVNC 客户端）。最后一个查看者断开后自动停止。" "View and control the Linux desktop in the browser. Prefers a connected HDMI screen or existing Wayland session; otherwise starts a private headless sway (sway + wayvnc bound to localhost, forwarded through this signed-in WebSocket with the noVNC client). It stops after the last viewer disconnects."}}
     </div>
     <div id="vdesk-root" data-csrf="{{.CSRF}}"
          data-s-connecting="{{.T "正在启动虚拟桌面…" "Starting the virtual desktop…"}}"
-         data-s-ready="{{.T "已连接。点击画面以输入。" "Connected. Click the screen to send input."}}"
+         data-s-ready="{{.T "已连接" "Connected"}}"
          data-s-closed="{{.T "连接已断开" "Connection closed"}}"
          data-s-error="{{.T "连接失败" "Connection failed"}}">
       <div class="d-flex align-items-center gap-2 mb-2">
         <span id="vdesk-status" class="badge bg-secondary-lt">{{.T "未连接" "Disconnected"}}</span>
-        <span class="small text-secondary">{{.T "键盘与鼠标会发送到虚拟桌面；请先点击画面获取焦点。" "Keyboard and pointer input goes to the virtual desktop; click the screen first for focus."}}</span>
+        <span class="small text-secondary">{{.T "点击画面以发送键盘和鼠标输入；可用全屏按钮放大。" "Click the screen to send keyboard and mouse input; use fullscreen to enlarge it."}}</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="vdesk-fullscreen">{{.T "全屏" "Fullscreen"}}</button>
       </div>
-      <div class="vdesk-wrap">
-        <canvas id="vdesk-canvas" tabindex="0" aria-label="{{.T "虚拟桌面画面" "Virtual desktop screen"}}"></canvas>
-      </div>
+      <div id="vdesk-host" class="vdesk-host" tabindex="0" aria-label="{{.T "虚拟桌面画面" "Virtual desktop screen"}}"></div>
     </div>
   </div>
 </div>

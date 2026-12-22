@@ -4,17 +4,17 @@ wisputer 是 Cardputer Zero 的系统管理面板，提供登录认证、系统/
 
 ## 1 认证与授权
 
-- **浏览器登录**：支持设备用户密码（`unix_chkpwd` / PAM 校验）或可选独立管理员密码（Argon2id 哈希，保存在 `~/.config/wisputer/config.json` 或 `~/.local/state/wisputer/admin.json`，文件 `0600`）。登录失败按 IP 退避（默认 3 次后从 5 秒指数增长到 300 秒）。
+- **浏览器配对**：浏览器登录只接受一次性配对码。配对码由本机 `wisputer pair`（经 0600 本地 Unix socket）或 TUI 关于页按 `p` 生成，8 位随机字符、10 分钟有效、仅可使用一次；新码使旧码失效，错误尝试沿用按 IP 退避的限速（默认 3 次后 5 秒起指数增长到 300 秒）。不接受账户密码，也不保存管理员密码哈希。
 - **会话**：`wisputer_session` Cookie 为 `HttpOnly`、`SameSite=Strict`、`Path=/`，TLS 下加 `Secure`；服务端仅保存令牌的 SHA-256 摘要。默认空闲 30 分钟、绝对 12 小时，可在设置页查看与吊销会话。
 - **CSRF / 同源**：所有状态变更请求需要会话绑定 CSRF 令牌（表单 `_csrf` 或 `X-CSRF-Token`），并拒绝跨站 `Origin` 与 `Sec-Fetch-Site: cross-site`。WebSocket 终端与虚拟桌面在握手后第一帧校验会话与 CSRF。
-- **系统认证入口**：特权操作不依赖面板自己的密码校验；Gh0st OS 上调用 `pkexec /usr/libexec/gh0st-helper <固定动词>`（由 helper 通过 `unix_chkpwd` 校验、限次与计时），其它系统命令通过 `sudo` 执行固定 argv。设备密码只在当前请求内以字节切片存在，经 stdin 传给系统工具，使用后清零，不写入日志、配置或命令行参数。
+- **特权操作确认**：系统认证不用于浏览器登录；特权操作确认使用设备用户密码，Gh0st OS 上调用 `pkexec /usr/libexec/gh0st-helper <固定动词>`（由 helper 通过 `unix_chkpwd` 校验、限次与计时），其它系统命令通过 `sudo` 执行固定 argv。设备密码只在当前请求内以字节切片存在，经 stdin 传给系统工具，使用后清零，不写入日志、配置或命令行参数。
 - **会话级授权**：gh0st-helper 提供 5 分钟宽限；sudo 命令完成后立即执行 `sudo -K` 清除时间戳。
 
 ## 2 外部命令
 
 - 所有外部命令使用固定 argv、无 shell 拼接与超时；输入经过校验（应用 stem、包名、systemd unit 名、PID、文件路径等）。
 - Gh0st OS：`gh0st-helper`、`pkexec`、`unix_chkpwd`、`journalctl`、`dpkg-query`、`dpkg-deb`、`apt-get`（模拟）、`systemctl`、`tailscale`。
-- 虚拟桌面：按需启动 `sway`（`WLR_BACKENDS=headless`、私有 `XDG_RUNTIME_DIR`）与 `wayvnc`（绑定 `127.0.0.1` 随机端口、`enable_auth=false`、由已认证 WebSocket 转发）；退出时终止进程组，闲置 90 秒自动回收。
+- 虚拟桌面：优先连接到已运行的 Wayland/HDMI 桌面；否则以 `LIBSEAT_BACKEND=noop`、`WLR_DRM_DEVICES=/dev/dri/card0`、pixman 软件渲染在 HDMI 上启动 sway，无 DRM 时回退无头 sway。`wayvnc` 仅监听 `127.0.0.1` 随机端口并禁用 VNC 认证（`enable_auth=false`），由已登录 WebSocket + CSRF 查询参数保护并用 noVNC（MPL-2.0，来自 ZeroDesk CP0 集成）显示；WebSocket 断开后 90 秒回收进程组。
 
 ## 3 文件与内容
 
@@ -26,12 +26,12 @@ wisputer 是 Cardputer Zero 的系统管理面板，提供登录认证、系统/
 ## 4 文件位置
 
 - 配置：`~/.config/wisputer/config.json`（可选）。
-- 状态：`~/.local/state/wisputer/`（`0700`）：`sessions.json`、`web.json`、`ui.json`、`admin.json`、`tls/`、`uploads/`、`jobs/`、`vdesk/`、`run/`。私钥、会话与上传文件权限 `0600`/`0700`。
+- 状态：`~/.local/state/wisputer/`（`0700`）：`sessions.json`、`web.json`、`ui.json`、`tls/`、`uploads/`、`jobs/`、`vdesk/`、`run/`。私钥、会话与上传文件权限 `0600`/`0700`。
 - 应用用户配置：`~/.config/gh0st/settings.json`、`~/.config/cardputerzero/config.json`、`~/.local/state/gh0st/pinned`。根拥有的权限列表 `/etc/gh0st/*` 仅通过 helper 修改。
 
 ## 5 日志纪律
 
-- 记录时间、动作、结果、退出码与错误摘要；不记录设备密码、管理员密码、cookie、会话令牌、CSRF 令牌、请求体、终端输入/输出或上传文件内容。
+- 记录时间、动作、结果、退出码与错误摘要；不记录设备密码、配对码、cookie、会话令牌、CSRF 令牌、请求体、终端输入/输出或上传文件内容。
 - 错误消息经控制字符清洗并限制长度；`wisputer doctor` 只显示路径与权限状态。
 
 ## 6 资源与已知限制

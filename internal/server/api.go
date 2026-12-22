@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -39,7 +40,6 @@ func (s *Server) apiRoutes(mux *http.ServeMux, protected bool) {
 	mux.HandleFunc("POST /api/services/action", wrapPost(s.apiServiceAction))
 	mux.HandleFunc("GET /api/web", wrapGet(s.apiWeb))
 	mux.HandleFunc("POST /api/web/toggle", wrapPost(s.apiWebToggle))
-	mux.HandleFunc("POST /api/admin-password", wrapPost(s.apiAdminPassword))
 	mux.HandleFunc("POST /api/cert/refresh", wrapPost(s.apiCertRefresh))
 	mux.HandleFunc("GET /api/sessions", wrapGet(s.apiSessions))
 	mux.HandleFunc("POST /api/sessions/{id}/revoke", wrapPost(s.apiRevokeSession))
@@ -75,6 +75,53 @@ func (s *Server) failSvc(w http.ResponseWriter, e *svcErr) {
 		status = http.StatusBadRequest
 	}
 	s.writeJSON(w, status, apiEnvelope{OK: false, Error: &apiError{Code: e.Code, Message: e.Message, RetryIn: e.RetryIn}})
+}
+
+// apiPairNew issues a one-time browser pairing code. It is registered only on
+// the local Unix socket (LocalHandler), so only the device user who can reach
+// the 0600 socket or the TUI/CLI can create one.
+func (s *Server) apiPairNew(w http.ResponseWriter, r *http.Request) {
+	tr := s.apiLang(r)
+	code, exp, err := s.Pairs.Issue(s.nowTime(), 10*time.Minute)
+	if err != nil {
+		s.writeError(w, r, http.StatusInternalServerError, "failed", err.Error(), 0)
+		return
+	}
+	secs := int(time.Until(exp).Seconds())
+	if secs < 0 {
+		secs = 0
+	}
+	s.writeData(w, http.StatusOK, map[string]any{
+		"code": code, "expires_at": exp.Unix(), "expires_in": secs,
+		"login_url": s.pairBaseURL() + "/login?code=" + code,
+		"message":   tr.T("配对码已生成，请在浏览器登录页输入。", "Pairing code created; enter it on the browser login page."),
+	})
+}
+
+// pairBaseURL is a best-effort user-facing base URL for pairing links.
+func (s *Server) pairBaseURL() string {
+	cfg := s.Config()
+	scheme := "http"
+	if cfg.TLS.Enabled {
+		scheme = "https"
+	}
+	host, port, err := net.SplitHostPort(cfg.Listen)
+	if err != nil {
+		host, port = cfg.Listen, ""
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" || host == "[::]" {
+		host, _ = os.Hostname()
+	}
+	if cfg.TLS.Enabled {
+		if info, err := config.CertDetails(cfg.TLS.Cert); err == nil && len(info.DNSNames) > 0 {
+			host = info.DNSNames[0]
+		}
+	}
+	portSuffix := ""
+	if port != "" && !((scheme == "https" && port == "443") || (scheme == "http" && port == "80")) {
+		portSuffix = ":" + port
+	}
+	return scheme + "://" + host + portSuffix
 }
 
 func (s *Server) apiSystem(w http.ResponseWriter, r *http.Request) {

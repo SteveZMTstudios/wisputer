@@ -2365,15 +2365,6 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 	if d.TLS {
 		tls = m.T("开启 (HTTPS)", "on (HTTPS)")
 	}
-	admin := m.T("未配置", "not configured")
-	if d.AdminEnabled {
-		admin = m.T("已配置", "configured")
-		if d.AdminSource == "web" {
-			admin += " (" + m.T("Web 设置页", "web settings") + ")"
-		} else if d.AdminSource == "config" {
-			admin += " (" + m.T("配置文件", "config file") + ")"
-		}
-	}
 	lang := "中文"
 	if m.lang != "zh" {
 		lang = "English"
@@ -2418,7 +2409,7 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 		}
 		pairs = append(pairs, [2]string{m.T("TLS 证书", "TLS cert"), cert + " · " + source})
 	}
-	pairs = append(pairs, [2]string{m.T("管理员", "Admin"), admin + " · " + m.T("按 a 设置", "press a to set")})
+	pairs = append(pairs, [2]string{m.T("浏览器配对", "Browser pairing"), m.T("wisputer pair 或在 TUI 按 p", "wisputer pair or press p in TUI")})
 	pairs = append(pairs, [2]string{m.T("会话", "Sessions"), fmt.Sprintf("%d · %s", d.Sessions, m.T("按 m 管理", "press m to manage"))})
 	pairs = append(pairs, [2]string{m.T("界面语言", "Language"), lang})
 	if d.Gh0stOS {
@@ -2433,8 +2424,8 @@ func (v *aboutView) Body(m *Model, w, h int) []row {
 	}
 	rows := kvRows(m, pairs, w, labelW)
 	rows = append(rows, row{bg: cNone})
-	for _, l := range wrapText(m.T("TUI 通过本机 Unix socket 连接 daemon，不依赖 Web 面板。按 7 或 w 开关 Web 面板；按 c 续期 Tailscale 证书；按 a 设置或更换管理员密码；按 d 清除管理员密码；按 m 查看并吊销浏览器会话。以上操作都在 TUI 内完成密码确认或确认对话框，不依赖命令行。",
-		"The TUI talks to the daemon over the local Unix socket and does not depend on the web panel. Press 7 or w to switch the web panel; press c to renew the Tailscale certificate; press a to set or change the admin password; press d to clear it; press m to view and revoke browser sessions. These flows complete confirmation or password prompts inside the TUI without the CLI."), w-2) {
+	for _, l := range wrapText(m.T("TUI 通过本机 Unix socket 连接 daemon，不依赖 Web 面板。按 p 生成一次性浏览器配对码；按 7 或 w 开关 Web 面板；按 c 续期 Tailscale 证书；按 m 查看并吊销浏览器会话。",
+		"The TUI talks to the daemon over the local Unix socket and does not depend on the web panel. Press p to create a one-time browser pairing code; press 7 or w to switch the web panel; press c to renew the Tailscale certificate; press m to view and revoke browser sessions."), w-2) {
 		rows = append(rows, textRow(" "+l, cGrey, cNone))
 	}
 	if v.scroll > len(rows)-h {
@@ -2510,64 +2501,14 @@ func (v *aboutView) renewCert(m *Model) tea.Cmd {
 
 // adminPrompt collects a new admin password twice and then asks for the
 // device password through the shared password prompt.
-func (v *aboutView) adminPrompt(m *Model, errMsg string) *inputView {
-	iv := &inputView{
-		title:  m.T("独立管理员密码", "Standalone admin password"),
-		prompt: m.T("输入新的管理员密码（至少 8 个字符，最多 128 个字符）。", "Enter the new admin password (8 to 128 characters)."),
-		mask:   true,
-		errMsg: errMsg,
-	}
-	iv.onSubmit = func(m *Model, np string) tea.Cmd {
-		if len(np) < 8 {
-			return m.push(v.adminPrompt(m, m.T("密码至少需要 8 个字符", "The password needs at least 8 characters")))
-		}
-		if len(np) > 128 {
-			return m.push(v.adminPrompt(m, m.T("密码过长", "The password is too long")))
-		}
-		second := &inputView{
-			title:  m.T("再次输入新密码", "Repeat the new password"),
-			prompt: m.T("再次输入新密码以确认。", "Enter the new password again to confirm."),
-			mask:   true,
-		}
-		second.onSubmit = func(m *Model, np2 string) tea.Cmd {
-			if np != np2 {
-				return m.push(v.adminPrompt(m, m.T("两次输入的密码不一致，重新输入。", "The passwords do not match; enter them again.")))
-			}
-			pa := &pendingAction{Path: "/api/admin-password", Body: map[string]any{"new_password": np}, Tool: "account",
-				Reason: m.T("修改管理员密码需要设备密码；成功后全部浏览器会话被吊销（TUI 本地连接不受影响）。",
-					"Changing the admin password requires the device password; after success all browser sessions are revoked (the local TUI stays connected).")}
-			return m.push(newPasswordView(pa, ""))
-		}
-		return m.push(second)
-	}
-	return iv
-}
-
-func (v *aboutView) clearAdmin(m *Model) tea.Cmd {
-	if v.data == nil || !v.data.AdminEnabled {
-		return m.setFlash(m.T("独立管理员密码未配置", "No standalone admin password is configured"), cYellow)
-	}
-	pa := &pendingAction{Path: "/api/admin-password", Body: map[string]any{"clear": true}, Tool: "account",
-		Reason: m.T("清除管理员密码需要设备密码；成功后全部浏览器会话被吊销（TUI 本地连接不受影响）。",
-			"Clearing the admin password requires the device password; after success all browser sessions are revoked (the local TUI stays connected).")}
-	return m.push(newPasswordView(pa, ""))
-}
-
 func (v *aboutView) menu(m *Model) []menuItem {
 	items := []menuItem{
 		{Label: m.T("刷新", "Refresh"), Hint: "r", Action: func(m *Model) tea.Cmd { return v.Refresh(m) }},
 		{Label: v.webToggleLabel(m) + m.T("（Web 面板开关）", " (web panel switch)"), Hint: "w", Action: func(m *Model) tea.Cmd { return v.toggleWeb(m) }},
+		{Label: m.T("生成浏览器配对码", "Create browser pairing code"), Hint: "p", Action: func(m *Model) tea.Cmd { return v.pairBrowser(m) }},
 	}
 	if v.data != nil && v.data.TLS && v.data.TLSTailscale {
 		items = append(items, menuItem{Label: m.T("续期 TLS 证书 (Tailscale)", "Renew TLS certificate (Tailscale)"), Hint: "c", Action: func(m *Model) tea.Cmd { return v.renewCert(m) }})
-	}
-	if v.data != nil && v.data.AdminEnabled {
-		items = append(items,
-			menuItem{Label: m.T("更换管理员密码", "Change admin password"), Hint: "a", Action: func(m *Model) tea.Cmd { return m.push(v.adminPrompt(m, "")) }},
-			menuItem{Label: m.T("清除管理员密码", "Clear admin password"), Hint: "d", Action: func(m *Model) tea.Cmd { return v.clearAdmin(m) }},
-		)
-	} else {
-		items = append(items, menuItem{Label: m.T("设置管理员密码", "Set admin password"), Hint: "a", Action: func(m *Model) tea.Cmd { return m.push(v.adminPrompt(m, "")) }})
 	}
 	items = append(items,
 		menuItem{Label: m.T("管理浏览器会话", "Manage browser sessions"), Hint: "m", Action: func(m *Model) tea.Cmd { return m.push(newSessionsView()) }},
@@ -2575,6 +2516,25 @@ func (v *aboutView) menu(m *Model) []menuItem {
 		menuItem{Label: m.T("帮助", "Help"), Hint: "?", Action: func(m *Model) tea.Cmd { return m.push(newHelpView()) }},
 	)
 	return items
+}
+
+// pairBrowser asks the local daemon for a one-time browser pairing code.
+func (v *aboutView) pairBrowser(m *Model) tea.Cmd {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	var out struct {
+		Code      string `json:"code"`
+		ExpiresIn int    `json:"expires_in"`
+		LoginURL  string `json:"login_url"`
+	}
+	if err := m.client.Post(ctx, "/api/pair/new", string(m.lang), map[string]any{}, &out); err != nil {
+		return m.push(newNoticeView(m.T("配对失败", "Pairing failed"), err.Error()))
+	}
+	mins := (out.ExpiresIn + 59) / 60
+	msg := m.T("在浏览器打开登录页，输入以下一次性配对码：", "Open the login page in a browser and enter this one-time pairing code:") +
+		"\n\n" + out.Code + "\n\n" + m.T("登录地址：", "Login URL: ") + out.LoginURL +
+		"\n" + m.Tf("有效期 %d 分钟，仅可使用一次。", "Valid for %d minutes, single use.", mins)
+	return m.push(newNoticeView(m.T("浏览器配对码", "Browser pairing code"), msg))
 }
 
 func (v *aboutView) Chips(m *Model) []chip {
@@ -2612,10 +2572,8 @@ func (v *aboutView) Keys(m *Model, k string) (bool, tea.Cmd) {
 		return true, v.toggleWeb(m)
 	case "c":
 		return true, v.renewCert(m)
-	case "a":
-		return true, m.push(v.adminPrompt(m, ""))
-	case "d":
-		return true, v.clearAdmin(m)
+	case "p":
+		return true, v.pairBrowser(m)
 	case "m":
 		return true, m.push(newSessionsView())
 	case "l", "L":

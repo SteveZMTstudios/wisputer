@@ -48,23 +48,25 @@ systemctl status wisputer
 
 ## 4 首次使用
 
-1. 打开 `https://cardputer.tail02c4c8.ts.net/`（或配置的监听地址）。
-2. 使用设备用户（默认 `steve`）密码或已设置的独立管理员密码登录。管理员密码可用以下命令管理：
+1. 打开 `https://cardputer.tail02c4c8.ts.net/`（或配置的监听地址，Ubuntu 无 Tailscale 时为 `http://<host>:8080/`）。
+2. 浏览器配对（不使用账户密码）：
 
    ```sh
-   wisputer passwd --config ~/.config/wisputer/config.json
-   wisputer passwd --stdin --clear
+   wisputer pair
+   # 或在设备 TUI 的关于页按 p
    ```
+
+   将输出的一次性 `XXXX-XXXX` 配对码输入登录页（10 分钟内有效，仅可使用一次）。
 
 3. 登录后进入仪表盘；打开 **桌面** 进入窗口化 Web 桌面，Dock 中包括仪表盘、文件、终端、应用、M5 Store、软件包与更新、服务、进程、日志、虚拟桌面和设置。
 4. 设备端可打开 **Wisputer** 应用进入 TUI，或 `ssh cardputer.lan` 后运行 `wisputer tui`。
 
 ### Web 桌面与虚拟桌面
 
-- **桌面** `/desktop`：窗口可拖动、缩放（拖拽边缘）与双击标题栏最大化；每个窗口是同一登录会话下的管理页面，可同时打开多个窗口。
+- **桌面** `/desktop`：窗口可拖动、缩放与最大化；手机上窗口自动铺满可视区域，Dock 可横向滚动。每个窗口是同一登录会话下的管理页面。
 - **文件** `/files`：浏览设备文件；上传、新建文件夹、重命名、删除限制在设备用户主目录内，下载可读取服务账户有权限的文件。
-- **终端** `/terminal`：在浏览器中运行登录 shell；活动会刷新会话空闲时间，注销或会话过期会终止 PTY。
-- **虚拟桌面** `/virtual-desktop`：首次连接时在后台启动独立的无头 `sway` 与 `wayvnc`（仅监听 `127.0.0.1` 的随机本地端口，无 VNC 认证依赖），Go 服务通过已认证的 WebSocket 转发 RFB 流量；浏览器内置的 RFB 客户端显示画面并发送键鼠事件。最后一个客户端断开 90 秒后自动停止。该桌面与 HDMI 桌面互不影响。
+- **终端** `/terminal`：浏览器中的登录 shell；活动刷新会话空闲时间，注销或会话过期终止 PTY。
+- **虚拟桌面** `/virtual-desktop`：优先接入已运行的 Wayland 桌面（例如 Gh0st OS 在 HDMI 上运行的 sway 桌面）；否则使用 `/dev/dri/card0` 启动 HDMI/DRM 输出的 sway，HDMI 没有可用输出时回退无头 sway。`wayvnc` 仅监听 `127.0.0.1` 的随机端口，Go 服务通过已登录 WebSocket 转发 RFB，浏览器使用从 ZeroDesk CP0 引入的 noVNC 客户端显示画面与键盘鼠标。最后一个查看者断开后自动回收。
 - 若设备没有安装 `sway` / `wayvnc` / `foot`，虚拟桌面页面会返回启动失败信息；可执行 `sudo apt-get install sway wayvnc foot`。
 
 ### 特权操作与认证
@@ -134,12 +136,6 @@ sudo dpkg -i wisputer_0.3.0_arm64.deb   # 架构与主机一致时
 
 - `postinst` 选择 UID 1000 账户（不存在时选择第一个普通登录用户），为该用户创建 `~/.config/wisputer/config.json` 和 `~/.local/state/wisputer`。
 - 未运行 Tailscale 的主机自动使用 `http://<host>:8080`；有 Tailscale 运行时使用 443/HTTPS。
-- 登录用户名默认为该服务器账户；若账户未设置登录密码，可设置独立管理员密码：
-
-  ```sh
-  wisputer passwd --config ~/.config/wisputer/config.json --stdin < new-password.txt
-  ```
-
-  或在终端交互运行 `wisputer passwd`。
+- 登录使用一次性配对码：在该服务器上运行 `wisputer pair` 生成配对码，在浏览器登录页输入；不需要账户密码。
 - 特权操作（进程信号、服务、`.deb` 安装/移除）通过该账户的 `sudo` 执行；请确保该用户在 `sudo` 组。Gh0st 专用功能（M5 Store、应用隔离、Gh0st 更新引擎）在普通 Ubuntu 上不可用，其它仪表盘、进程、服务、日志、终端、文件、软件包、桌面和虚拟桌面功能均可用。
 - 虚拟桌面需要安装 `sway wayvnc foot`（Debian/Ubuntu 软件源提供）；不安装不影响其余功能。

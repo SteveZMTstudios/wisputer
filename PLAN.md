@@ -17,8 +17,8 @@ wisputer 是面向 **Cardputer Zero** 的自托管管理面板、浏览器桌面
   8. 日志：用户与系统 journal、过滤、分页、横向滚动（TUI `z`/`c`、`b`、`g`）。
   9. Web 终端：多标签、窗口尺寸、复制粘贴、活动刷新会话。
   10. 文件管理器：浏览/下载/上传/新建目录/重命名/删除。
-  11. 浏览器桌面与虚拟桌面。
-- **认证**：设备密码（`unix_chkpwd`）或管理员密码（Argon2id）登录、会话/CSRF/Origin/登录限速；特权操作经 Gh0st helper（`pkexec`）或 `sudo` 完成，密码不落盘、不进日志。
+  11. 浏览器桌面（移动端自适应）与虚拟桌面（优先 HDMI/现有 Wayland，回退无头 sway，noVNC 显示）。
+- **认证**：一次性浏览器配对码（`wisputer pair` / TUI 按 `p`）登录、会话/CSRF/Origin/登录限速；特权操作经 Gh0st helper（`pkexec`）或 `sudo` 完成，密码不落盘、不进日志。
 - **客户端**：TUI（Bubble Tea，参照 M5Stack Peers 布局/动作条/按键，语言偏好持久化）与 Web 共享后端 API；Web 桌面窗口复用同一套管理页面。
 - **部署**：`DEBIAN/control`、systemd 单元、`/usr/share/APPLaunch/applications/wisputer.desktop`、postinst/prerm/postrm、构建与部署脚本、文档与测试。
 
@@ -40,4 +40,4 @@ packaging/               systemd、launcher、图标、deb 维护脚本
 ## 验证
 
 - `go vet ./...`、`go test ./... -count=1`、WSL `go test -race ./internal/...`。
-- 设备端：服务启动、登录、管理操作（需设备密码授权）、浏览器桌面与虚拟桌面。
+- 设备端：服务启动、登录、管理操作（需设备密码授权）、浏览器桌面（移动端自适应）与虚拟桌面（优先 HDMI/现有 Wayland，回退无头 sway，noVNC 显示）。

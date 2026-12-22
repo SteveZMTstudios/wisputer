@@ -946,8 +946,8 @@ func serviceActionItems(m *Model, u system.UnitInfo) []menuItem {
 		{"stop", "t", "停止", "Stop"},
 		{"restart", "r", "重启", "Restart"},
 		{"reload", "l", "重载配置", "Reload"},
-		{"enable", "e", "启用开机启动", "Enable at boot"},
-		{"disable", "d", "禁用开机启动", "Disable at boot"},
+		{"enable", "e", "启动类型：自动", "Startup type: Automatic"},
+		{"disable", "d", "启动类型：手动", "Startup type: Manual"},
 	}
 	items := make([]menuItem, 0, len(actions))
 	for _, a := range actions {
@@ -1065,7 +1065,7 @@ func (v *serviceDetailView) Body(m *Model, w, h int) []row {
 	rows := kvRows(m, pairs, w, 12)
 	rows = append(rows, row{bg: cNone})
 	for _, l := range wrapText(m.T("按 a 打开服务操作菜单（启动、停止、重启、重载、启用/禁用开机启动）；系统服务需要设备密码。按 r 刷新状态。",
-		"Press a for the action menu (start, stop, restart, reload, enable/disable at boot); system units require the device password. Press r to refresh."), w-2) {
+		"Press a for the action menu (start, stop, restart, reload, startup type automatic/manual); system units require the device password. Press r to refresh."), w-2) {
 		rows = append(rows, textRow(" "+l, cGrey, cNone))
 	}
 	if v.scroll > len(rows)-h {

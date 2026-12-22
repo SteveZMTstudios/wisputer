@@ -246,9 +246,13 @@ func (e *testEnv) do(method, path string, body io.Reader, mod func(*http.Request
 	return rec
 }
 
-func (e *testEnv) login(password string) ([]*http.Cookie, string) {
+func (e *testEnv) login(_ string) ([]*http.Cookie, string) {
 	e.t.Helper()
-	form := url.Values{"password": {password}}
+	code, _, err := e.srv.Pairs.Issue(e.srv.nowTime(), 10*time.Minute)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	form := url.Values{"code": {code}}
 	rec := e.do("POST", "/login", strings.NewReader(form.Encode()), func(r *http.Request) {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	})

@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>{{.T "登录" "Sign in"}} · wisputer</title>
+  <title>{{.T "浏览器配对" "Browser pairing"}} · wisputer</title>
   <link rel="stylesheet" href="/static/vendor/tabler/tabler.min.css">
   <link rel="stylesheet" href="/static/app.css">
 </head>
-<body class="d-flex flex-column">
+<body class="d-flex flex-column login-page">
 <div class="page page-center">
   <div class="container container-tight py-4">
     <div class="text-end mb-2 small">
@@ -23,34 +23,29 @@
     </div>
     <div class="card card-md">
       <div class="card-body">
-        <h2 class="h2 text-center mb-3">{{.T "登录" "Sign in"}}</h2>
+        <h2 class="h2 text-center mb-2">{{.T "浏览器配对" "Pair this browser"}}</h2>
+        <p class="text-secondary text-center small mb-3">{{.T "此面板不接受账户密码。请在设备上运行 wisputer pair，或在 TUI 关于页按 p 生成一次性配对码，然后在此输入。" "This panel does not accept account passwords. On the device run wisputer pair, or press p on the TUI About page to generate a one-time pairing code, then enter it here."}}</p>
         {{if .Error}}<div class="alert alert-danger" role="alert">{{.Error}}</div>{{end}}
         {{if .Data.PlainHTTP}}
         <div class="alert alert-warning" role="alert">
-          {{.T "此连接使用明文 HTTP，密码与 Cookie 在局域网内未加密传输。远程访问使用 HTTPS 或 Tailscale。" "This page is served over plain HTTP; the password and cookies are not encrypted on the LAN. Use HTTPS or Tailscale for remote access."}}
+          {{.T "当前为明文 HTTP，配对码与 Cookie 在局域网中未加密。远程访问请使用 HTTPS 或 Tailscale。" "This page is served over plain HTTP; the pairing code and cookies are not encrypted on the LAN. Use HTTPS or Tailscale for remote access."}}
         </div>
         {{end}}
         <form method="post" action="/login" autocomplete="off">
           <input type="hidden" name="next" value="{{.Data.Next}}">
           <div class="mb-3">
-            <label class="form-label" for="password">{{.T "设备密码" "Device password"}}</label>
-            <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" required autofocus>
-            <span class="form-hint">
-              {{if .Data.AllowAdmin}}
-              {{.Tf "使用设备用户 %s 的密码，或已配置的独立管理员密码。" "Use the password of device user %s, or the configured standalone admin password." .Data.DeviceUser}}
-              {{else}}
-              {{.Tf "使用设备用户 %s 的密码。" "Use the password of device user %s." .Data.DeviceUser}}
-              {{end}}
-            </span>
+            <label class="form-label" for="code">{{.T "配对码" "Pairing code"}}</label>
+            <input type="text" class="form-control form-control-lg text-center text-uppercase small-mono" id="code" name="code" value="{{.Data.Code}}" placeholder="XXXX-XXXX" inputmode="latin" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" maxlength="12" required autofocus>
+            <span class="form-hint mt-2 d-block">{{.T "配对码 10 分钟内有效，仅可使用一次；生成新码会使旧码失效。" "The code is valid for 10 minutes and works once; generating a new one invalidates the old code."}}</span>
           </div>
           <div class="form-footer">
-            <button type="submit" class="btn btn-primary w-100">{{.T "登录" "Sign in"}}</button>
+            <button type="submit" class="btn btn-primary w-100">{{.T "配对并登录" "Pair and sign in"}}</button>
           </div>
         </form>
       </div>
     </div>
     <div class="text-center text-secondary mt-3 small">
-      wisputer {{.Version}} · {{.T "特权操作仍需输入设备密码" "Privileged actions still require the device password"}}
+      wisputer {{.Version}} · {{.T "浏览器使用一次性配对码，不使用账户密码" "Browsers sign in with a one-time pairing code, not an account password"}}
     </div>
   </div>
 </div>

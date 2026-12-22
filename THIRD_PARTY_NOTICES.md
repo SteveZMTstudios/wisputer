@@ -82,3 +82,10 @@ TUI 的布局、底部动作条（键 4–8）、按键语义与 16 色索引约
 
 `richardhxwang/ZeroDesk` 与 `r-morato/zerodesk`：未使用、未引用、未复制其任何代码或资源。
 详见 `PLAN.md` 附录 B。
+
+
+## noVNC (browser VNC client)
+
+- Version: @novnc/novnc 1.6.0 (vendored under `web/static/vendor/novnc/`, copied from the ZeroDesk CP0 Linux desktop integration).
+- License: MPL-2.0 (core library); see `web/static/vendor/novnc/LICENSE.txt` and `AUTHORS`.
+- Source: https://github.com/novnc/noVNC

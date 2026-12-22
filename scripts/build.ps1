@@ -25,7 +25,7 @@ Set-Location $root
 
 if (-not $Version) {
     $vf = Join-Path $root 'VERSION'
-    if (Test-Path $vf) { $Version = (Get-Content $vf -Raw).Trim() } else { $Version = '0.3.0' }
+    if (Test-Path $vf) { $Version = (Get-Content $vf -Raw).Trim() } else { $Version = '0.4.0' }
 }
 $Version = $Version.TrimStart('v')
 

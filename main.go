@@ -37,8 +37,7 @@ Usage:
   wisputer serve [--config FILE]                 run the daemon (systemd)
   wisputer tui   [--socket PATH] [--lang zh|en] [--compact]
                                                  terminal UI (device or SSH)
-  wisputer passwd [--config FILE] [--stdin] [--clear]
-                                                 set/clear the standalone admin password
+  wisputer pair   [--socket PATH]                 create a one-time browser pairing code
   wisputer gen-cert [--host a,b] [--cert FILE] [--key FILE]
                                                  generate a self-signed TLS certificate
   wisputer cert  [--tailscale] [--domain NAME] [--cert FILE] [--key FILE] [--force]
@@ -65,8 +64,8 @@ func run(args []string) error {
 		return cmdServe(args[1:])
 	case "tui":
 		return cmdTUI(args[1:])
-	case "passwd":
-		return cmdPasswd(args[1:])
+	case "pair":
+		return cmdPair(args[1:])
 	case "gen-cert":
 		return cmdGenCert(args[1:])
 	case "cert":
@@ -300,6 +299,30 @@ func cmdTUI(args []string) error {
 	p := tea.NewProgram(model, tea.WithAltScreen())
 	_, err := p.Run()
 	return err
+}
+
+func cmdPair(args []string) error {
+	fs := flag.NewFlagSet("pair", flag.ContinueOnError)
+	paths := gh0st.DefaultPaths()
+	socket := fs.String("socket", paths.SocketPath(), "daemon control socket")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	client := tui.NewClient(*socket)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var out struct {
+		Code      string `json:"code"`
+		ExpiresIn int    `json:"expires_in"`
+		LoginURL  string `json:"login_url"`
+		Message   string `json:"message"`
+	}
+	if err := client.Post(ctx, "/api/pair/new", "", map[string]any{}, &out); err != nil {
+		return fmt.Errorf("ask the daemon for a pairing code: %w", err)
+	}
+	mins := (out.ExpiresIn + 59) / 60
+	fmt.Printf("Browser pairing code: %s\nValid for: %d min (one use)\nOpen: %s\n", out.Code, mins, out.LoginURL)
+	return nil
 }
 
 func cmdPasswd(args []string) error {

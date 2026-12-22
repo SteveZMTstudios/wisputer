@@ -29,7 +29,11 @@ var processSignals = map[string]signalSpec{
 }
 
 func (s *Server) apiProcesses(w http.ResponseWriter, r *http.Request) {
-	s.writeData(w, http.StatusOK, s.Sys.Processes())
+	snap := s.Sys.Processes()
+	if q := r.URL.Query().Get("sort"); q != "" {
+		sortProcessRows(snap.Processes, validProcessSort(q))
+	}
+	s.writeData(w, http.StatusOK, snap)
 }
 
 func (s *Server) apiProcessSignal(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +167,7 @@ func (s *Server) serviceAction(ctx context.Context, r *http.Request, tr i18n.Tra
 	}
 	if !system.ValidUnitAction(action) {
 		return "", errBad(tr.T("无效的服务操作（start、stop、restart、reload、enable、disable）",
-			"Invalid service action (start, stop, restart, reload, enable, disable)"))
+			"Invalid service action (start, stop, restart, reload, enable=automatic, disable=manual)"))
 	}
 	systemctl := s.P.Systemctl
 	if systemctl == "" {
@@ -222,9 +226,9 @@ func (s *Server) serviceAction(ctx context.Context, r *http.Request, tr i18n.Tra
 	case "reload":
 		return tr.Tf("已重新加载 %s", "Reloaded %s", unit), nil
 	case "enable":
-		return tr.Tf("已设置开机启用 %s", "Enabled %s", unit), nil
+		return tr.Tf("已将 %s 的启动类型设为自动", "Set %s startup type to Automatic", unit), nil
 	case "disable":
-		return tr.Tf("已设置开机禁用 %s", "Disabled %s", unit), nil
+		return tr.Tf("已将 %s 的启动类型设为手动", "Set %s startup type to Manual", unit), nil
 	default:
 		return tr.Tf("已对 %s 执行 %s", "Ran %s on %s", action, unit), nil
 	}

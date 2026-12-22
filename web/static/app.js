@@ -31,6 +31,11 @@
     initTerminalIfNeeded();
   });
 
+  document.addEventListener("change", function (ev) {
+    var el = ev.target;
+    if (el && el.id === "proc-sort" && el.form) el.form.submit();
+  });
+
   document.addEventListener("submit", function (ev) {
     var f = ev.target;
     if (f && f.getAttribute && f.getAttribute("data-confirm")) {

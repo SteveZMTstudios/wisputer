@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"net/http"
 	"strconv"
@@ -127,7 +126,6 @@ func (s *Server) handleVdeskPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleVdeskWS(w http.ResponseWriter, r *http.Request) {
-	tr := s.langForReq(r)
 	var sess *auth.Session
 	if c, err := r.Cookie(cookieName); err == nil {
 		if rec, ok := s.Sessions.Lookup(c.Value, s.nowTime()); ok {
@@ -142,36 +140,14 @@ func (s *Server) handleVdeskWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad origin", http.StatusForbidden)
 		return
 	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
-	if err != nil {
+	if err := auth.CheckCSRF(sess, r.URL.Query().Get("csrf")); err != nil {
+		http.Error(w, "bad csrf token", http.StatusForbidden)
 		return
 	}
-	defer ws.Close(websocket.StatusNormalClosure, "bye")
-	ws.SetReadLimit(16 << 20)
-
-	readCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	_, data, err := ws.Read(readCtx)
-	cancel()
-	if err != nil {
-		return
-	}
-	var first struct {
-		Type      string `json:"type"`
-		CSRFToken string `json:"csrf_token"`
-	}
-	if err := json.Unmarshal(data, &first); err != nil || first.Type != "open" {
-		_ = ws.Close(websocket.StatusPolicyViolation, "expected open message")
-		return
-	}
-	if err := auth.CheckCSRF(sess, first.CSRFToken); err != nil {
-		_ = ws.Close(websocket.StatusPolicyViolation, "bad csrf token")
-		return
-	}
-
 	ctx := r.Context()
 	port, err := s.vdesk.acquire(ctx)
 	if err != nil {
-		_ = s.sendWSJSON(ctx, ws, wsServerMsg{Type: "error", Message: tr.T("虚拟桌面启动失败：", "Failed to start the virtual desktop: ") + err.Error()})
+		http.Error(w, "virtual desktop unavailable: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
 	defer s.vdesk.release()
@@ -180,20 +156,29 @@ func (s *Server) handleVdeskWS(w http.ResponseWriter, r *http.Request) {
 	d.Timeout = 5 * time.Second
 	conn, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(port))
 	if err != nil {
-		_ = s.sendWSJSON(ctx, ws, wsServerMsg{Type: "error", Message: tr.T("虚拟桌面连接失败：", "Cannot connect to the virtual desktop: ") + err.Error()})
+		http.Error(w, "virtual desktop connection failed", http.StatusBadGateway)
 		return
 	}
 	defer conn.Close()
-	_ = s.sendWSJSON(ctx, ws, wsServerMsg{Type: "ready"})
 
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true, Subprotocols: []string{"binary"}})
+	if err != nil {
+		return
+	}
+	defer ws.Close(websocket.StatusNormalClosure, "bye")
+	ws.SetReadLimit(16 << 20)
+
+	watchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer cancel()
 		buf := make([]byte, 64*1024)
 		for {
 			n, rerr := conn.Read(buf)
 			if n > 0 {
-				wctx, wcancel := context.WithTimeout(context.Background(), 10*time.Second)
+				wctx, wcancel := context.WithTimeout(watchCtx, 10*time.Second)
 				werr := ws.Write(wctx, websocket.MessageBinary, buf[:n])
 				wcancel()
 				if werr != nil {
@@ -207,7 +192,7 @@ func (s *Server) handleVdeskWS(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	for {
-		typ, msg, rerr := ws.Read(ctx)
+		typ, msg, rerr := ws.Read(watchCtx)
 		if rerr != nil {
 			break
 		}
@@ -218,9 +203,6 @@ func (s *Server) handleVdeskWS(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	_ = ws.Close(websocket.StatusNormalClosure, "bye")
-	select {
-	case <-done:
-	case <-time.After(500 * time.Millisecond):
-	}
+	cancel()
+	<-done
 }

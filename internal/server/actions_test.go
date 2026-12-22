@@ -37,16 +37,20 @@ func (e *testEnv) assist() {
 func TestLoginRateLimitAndCookieFlags(t *testing.T) {
 	env := newTestEnv(t)
 	env.assist()
+	code, _, err := env.srv.Pairs.Issue(env.now, 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 3; i++ {
-		rec := env.do("POST", "/login", strings.NewReader(url.Values{"password": {"wrong"}}.Encode()), func(r *http.Request) {
+		rec := env.do("POST", "/login", strings.NewReader(url.Values{"code": {"WRNG-CODE"}}.Encode()), func(r *http.Request) {
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		})
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("attempt %d status = %d, want 401", i+1, rec.Code)
 		}
 	}
-	// 4th attempt is locked for 5 seconds even with the right password.
-	rec := env.do("POST", "/login", strings.NewReader(url.Values{"password": {testPassword}}.Encode()), func(r *http.Request) {
+	// 4th attempt is locked for 5 seconds even with the right code.
+	rec := env.do("POST", "/login", strings.NewReader(url.Values{"code": {code}}.Encode()), func(r *http.Request) {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	})
 	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "5" {
@@ -55,13 +59,13 @@ func TestLoginRateLimitAndCookieFlags(t *testing.T) {
 	if got := len(rec.Result().Cookies()); got != 0 {
 		t.Fatalf("cookie issued while locked")
 	}
-	// After the backoff, the right password works.
+	// After the backoff, the same unused pairing code works.
 	env.now = env.now.Add(6 * time.Second)
-	rec = env.do("POST", "/login", strings.NewReader(url.Values{"password": {testPassword}, "next": {"/apps"}}.Encode()), func(r *http.Request) {
+	rec = env.do("POST", "/login", strings.NewReader(url.Values{"code": {code}, "next": {"/apps"}}.Encode()), func(r *http.Request) {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/apps" {
-		t.Fatalf("login after wait = %d loc=%q", rec.Code, rec.Header().Get("Location"))
+		t.Fatalf("login after wait = %d loc=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
 	sc := rec.Header().Get("Set-Cookie")
 	if !strings.Contains(sc, "wisputer_session=") || !strings.Contains(sc, "HttpOnly") || !strings.Contains(sc, "SameSite=Strict") || !strings.Contains(sc, "Path=/") {
@@ -70,15 +74,23 @@ func TestLoginRateLimitAndCookieFlags(t *testing.T) {
 	if strings.Contains(sc, "Secure") {
 		t.Errorf("plain-HTTP login must not set Secure cookie")
 	}
-	// Unsafe next target is neutralised.
-	rec = env.do("POST", "/login", strings.NewReader(url.Values{"password": {testPassword}, "next": {"//evil.example/"}}.Encode()), func(r *http.Request) {
+	// The code is single-use.
+	rec = env.do("POST", "/login", strings.NewReader(url.Values{"code": {code}}.Encode()), func(r *http.Request) {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	})
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("reused pairing code = %d, want 401", rec.Code)
+	}
+	// Unsafe next target is neutralised with a fresh code.
+	code2, _, _ := env.srv.Pairs.Issue(env.now, 10*time.Minute)
+	rec = env.do("POST", "/login", strings.NewReader(url.Values{"code": {code2}, "next": {"//evil.example/"}}.Encode()), func(r *http.Request) {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
 		t.Fatalf("open redirect via next: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 	// Cross-site login POST is refused.
-	rec = env.do("POST", "/login", strings.NewReader(url.Values{"password": {testPassword}}.Encode()), func(r *http.Request) {
+	rec = env.do("POST", "/login", strings.NewReader(url.Values{"code": {"ABCD-EFGH"}}.Encode()), func(r *http.Request) {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Origin", "http://evil.example")
 	})
@@ -762,145 +774,6 @@ func TestUploadInstallPolicy(t *testing.T) {
 	}
 	if _, ok := env.srv.Uploads.Get(id2); ok {
 		t.Errorf("upload not discarded")
-	}
-}
-
-func TestAdminPasswordWebFlowAndSessions(t *testing.T) {
-	env := newTestEnv(t)
-	env.assist()
-	cookies, csrf := env.login(testPassword)
-	// Second browser session.
-	c2, _ := env.login(testPassword)
-	if n := env.srv.Sessions.Count(env.now); n != 2 {
-		t.Fatalf("session count = %d, want 2", n)
-	}
-	// Wrong device password is rejected and changes nothing.
-	form := url.Values{"_csrf": {csrf}, "password": {"wrong"}, "new_password": {"admin-pass-1"}, "new_password2": {"admin-pass-1"}}
-	rec := env.do("POST", "/settings/admin-password", strings.NewReader(form.Encode()), func(r *http.Request) {
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r.Header.Set("X-CSRF-Token", csrf)
-	}, cookies...)
-	if rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "tone=danger") {
-		t.Errorf("wrong device password response = %d loc=%q", rec.Code, rec.Header().Get("Location"))
-	}
-	if _, err := os.Stat(filepath.Join(env.paths.StateDir, "admin.json")); err == nil {
-		t.Errorf("admin.json written despite wrong password")
-	}
-	// Mismatched / too short new passwords are rejected.
-	for _, pair := range [][2]string{{"short", "short"}, {"admin-pass-1", "admin-pass-2"}} {
-		f := url.Values{"_csrf": {csrf}, "password": {testPassword}, "new_password": {pair[0]}, "new_password2": {pair[1]}}
-		rec = env.do("POST", "/settings/admin-password", strings.NewReader(f.Encode()), func(r *http.Request) {
-			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			r.Header.Set("X-CSRF-Token", csrf)
-		}, cookies...)
-		if rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "tone=danger") {
-			t.Errorf("bad new password accepted: %v", pair)
-		}
-	}
-	// Good change: hash saved, other sessions revoked.
-	form = url.Values{"_csrf": {csrf}, "password": {testPassword}, "new_password": {"admin-pass-1"}, "new_password2": {"admin-pass-1"}}
-	rec = env.do("POST", "/settings/admin-password", strings.NewReader(form.Encode()), func(r *http.Request) {
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r.Header.Set("X-CSRF-Token", csrf)
-	}, cookies...)
-	if rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "tone=success") {
-		t.Fatalf("admin password change = %d loc=%q", rec.Code, rec.Header().Get("Location"))
-	}
-	raw, err := os.ReadFile(filepath.Join(env.paths.StateDir, "admin.json"))
-	if err != nil || !strings.Contains(string(raw), "$argon2id$") || strings.Contains(string(raw), "admin-pass-1") {
-		t.Fatalf("admin.json wrong: %v %s", err, raw)
-	}
-	if fi, _ := os.Stat(filepath.Join(env.paths.StateDir, "admin.json")); runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
-		t.Errorf("admin.json mode = %o", fi.Mode().Perm())
-	}
-	// The current session survives; the other one was revoked.
-	rec = env.do("GET", "/", nil, nil, cookies...)
-	if rec.Code != 200 {
-		t.Errorf("current session lost after admin password change")
-	}
-	rec = env.do("GET", "/", nil, nil, c2...)
-	if rec.Code != 303 {
-		t.Errorf("other session survived admin password change: %d", rec.Code)
-	}
-	// Admin password logs in as kind "admin"; device password still works.
-	rec = env.do("POST", "/login", strings.NewReader(url.Values{"password": {"admin-pass-1"}}.Encode()), func(r *http.Request) {
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	})
-	if rec.Code != 303 {
-		t.Fatalf("admin login = %d", rec.Code)
-	}
-	adminCookies := rec.Result().Cookies()
-	page := env.do("GET", "/settings", nil, nil, adminCookies...)
-	if !strings.Contains(page.Body.String(), "bg-purple-lt") && !strings.Contains(page.Body.String(), "admin") {
-		t.Errorf("settings page does not show admin session kind")
-	}
-	// Session revoke-others: create another session and revoke everything but
-	// the admin session.
-	c3, _ := env.login(testPassword)
-	csrfAdmin := extractCSRF(page.Body.String())
-	if csrfAdmin == "" {
-		t.Fatalf("no csrf token on admin settings page")
-	}
-	rec = env.do("POST", "/settings/sessions/revoke-others", strings.NewReader(url.Values{"_csrf": {csrfAdmin}}.Encode()), func(r *http.Request) {
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r.Header.Set("X-CSRF-Token", csrfAdmin)
-	}, adminCookies...)
-	if rec.Code != 303 {
-		t.Errorf("revoke others = %d", rec.Code)
-	}
-	if rec := env.do("GET", "/", nil, nil, adminCookies...); rec.Code != 200 {
-		t.Errorf("admin session lost after revoke-others: %d", rec.Code)
-	}
-	for _, other := range [][]*http.Cookie{cookies, c3} {
-		if rec := env.do("GET", "/", nil, nil, other...); rec.Code != http.StatusSeeOther {
-			t.Errorf("other session survived revoke-others: %d", rec.Code)
-		}
-	}
-}
-
-func TestAdminPasswordClearAndLogin(t *testing.T) {
-	env := newTestEnv(t)
-	env.assist()
-	cookies, csrf := env.login(testPassword)
-	// Set via API path (form).
-	setForm := func(path string, form url.Values) int {
-		form.Set("_csrf", csrf)
-		rec := env.do("POST", path, strings.NewReader(form.Encode()), func(r *http.Request) {
-			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			r.Header.Set("X-CSRF-Token", csrf)
-		}, cookies...)
-		return rec.Code
-	}
-	if code := setForm("/settings/admin-password", url.Values{"password": {testPassword}, "new_password": {"admin-pass-1"}, "new_password2": {"admin-pass-1"}}); code != 303 {
-		t.Fatalf("set admin password = %d", code)
-	}
-	// Login with admin password works.
-	rec := env.do("POST", "/login", strings.NewReader(url.Values{"password": {"admin-pass-1"}}.Encode()), func(r *http.Request) {
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	})
-	if rec.Code != 303 {
-		t.Fatalf("admin login failed: %d", rec.Code)
-	}
-	// Clear with device password.
-	if code := setForm("/settings/admin-password/clear", url.Values{"password": {testPassword}}); code != 303 {
-		t.Fatalf("clear admin password = %d", code)
-	}
-	rec = env.do("POST", "/login", strings.NewReader(url.Values{"password": {"admin-pass-1"}}.Encode()), func(r *http.Request) {
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	})
-	if rec.Code != 401 {
-		t.Errorf("cleared admin password still logs in: %d", rec.Code)
-	}
-	// Device password keeps working.
-	rec = env.do("POST", "/login", strings.NewReader(url.Values{"password": {testPassword}}.Encode()), func(r *http.Request) {
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	})
-	if rec.Code != 303 {
-		t.Errorf("device login after clear = %d", rec.Code)
-	}
-	// Clearing with wrong device password is refused.
-	if code := setForm("/settings/admin-password/clear", url.Values{"password": {"wrong"}}); code != 303 {
-		t.Errorf("clear with wrong password status = %d", code)
 	}
 }
 

@@ -39,8 +39,8 @@
           <div class="datagrid-item"><div class="datagrid-title">{{.T "监听地址" "Listen address"}}</div><div class="datagrid-content">{{.Config.Listen}}{{if .Config.TLSEnabled}} · HTTPS{{else}} · HTTP{{end}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "仅允许 LAN/Tailscale 来源" "LAN/Tailscale sources only"}}</div><div class="datagrid-content">{{if .Config.LanOnly}}{{.T "是" "yes"}} ({{.Config.AllowedCount}} CIDR){{else}}{{.T "否（允许任意来源）" "no (any source allowed)"}}{{end}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "运行身份" "Running as"}}</div><div class="datagrid-content">{{if .Config.RootMode}}root ({{.T "特权调用仍校验设备密码" "privileged calls still verify the device password"}}){{else}}{{.Config.DeviceUser}} ({{.T "非 root，经 pkexec/sudo 提权" "non-root, escalates with pkexec and sudo"}}){{end}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "设备密码登录" "Device password login"}}</div><div class="datagrid-content">{{if .Config.DeviceAuthOn}}{{.T "开启" "on"}}{{else}}{{.T "关闭" "off"}}{{end}}</div></div>
-          <div class="datagrid-item"><div class="datagrid-title">{{.T "独立管理员密码" "Standalone admin password"}}</div><div class="datagrid-content">{{if .AdminEnabled}}{{.T "已配置" "configured"}} ({{.AdminSource}}){{else}}{{.T "未配置" "not configured"}}{{end}}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{{.T "设备特权确认" "Privilege confirmation password"}}</div><div class="datagrid-content">{{if .Config.DeviceAuthOn}}{{.T "开启" "on"}}{{else}}{{.T "关闭" "off"}}{{end}}</div></div>
+          <div class="datagrid-item"><div class="datagrid-title">{{.T "浏览器登录方式" "Browser sign-in"}}</div><div class="datagrid-content">{{.T "一次性配对码" "One-time pairing code"}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "会话" "Sessions"}}</div><div class="datagrid-content">{{.Config.SessionCount}} · {{.Tf "空闲 %d 分钟 / 最长 %d 小时" "idle %d min / max %d h" .Config.IdleMinutes .Config.AbsHours}}</div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "Gh0st shell 控制" "Gh0st shell control"}}</div><div class="datagrid-content">{{if .Ctl}}{{.T "可用" "available"}}{{else}}{{.T "不可用" "not available"}}{{end}} <span class="small-mono text-secondary">{{.CtlPath}}</span></div></div>
           <div class="datagrid-item"><div class="datagrid-title">{{.T "配置 / 状态目录" "Config / state paths"}}</div><div class="datagrid-content small-mono">{{.ConfigPath}} · {{.StateDir}}</div></div>
@@ -54,26 +54,10 @@
 
   <div class="col-12 col-lg-6">
     <div class="card">
-      <div class="card-header"><h3 class="card-title">{{icon "key"}} {{.T "独立管理员密码" "Standalone admin password"}}</h3></div>
+      <div class="card-header"><h3 class="card-title">{{icon "lock-open"}} {{.T "浏览器配对" "Browser pairing"}}</h3></div>
       <div class="card-body">
-        <p class="text-secondary small">{{.T "可选：设置一个只用于浏览器登录的独立密码（至少 8 个字符）。特权操作（隔离、Store、apt 等）仍然需要上面的设备密码。修改或清除需要先验证设备密码，并使其他浏览器会话退出。" "Optional: set a separate password for signing in to the browser (at least 8 characters). Privileged actions (isolation, Store, apt, ...) still require the device password on this page. Changing or clearing it verifies the device password first and signs out other browser sessions."}}</p>
-        <form method="post" action="/settings/admin-password" class="mb-3">
-          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <div class="mb-2"><label class="form-label" for="admin-device-pw">{{.Tf "设备用户 %s 的密码" "Password for device user %s" .Config.DeviceUser}}</label><input class="form-control" id="admin-device-pw" type="password" name="password" autocomplete="current-password" required></div>
-          <div class="mb-2"><label class="form-label" for="admin-new-pw">{{.T "新管理员密码（至少 8 位）" "New admin password (at least 8 characters)"}}</label><input class="form-control" id="admin-new-pw" type="password" name="new_password" autocomplete="new-password" minlength="8" required></div>
-          <div class="mb-2"><label class="form-label" for="admin-new-pw2">{{.T "再次输入新密码" "Repeat new password"}}</label><input class="form-control" id="admin-new-pw2" type="password" name="new_password2" autocomplete="new-password" minlength="8" required></div>
-          <button class="btn btn-primary" type="submit">{{if .AdminEnabled}}{{.T "更换管理员密码" "Change admin password"}}{{else}}{{.T "设置管理员密码" "Set admin password"}}{{end}}</button>
-        </form>
-        {{if .AdminEnabled}}
-        <form method="post" action="/settings/admin-password/clear">
-          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <label class="form-label" for="admin-clear-pw">{{.T "清除管理员密码（需设备密码）" "Clear admin password (device password required)"}}</label>
-          <div class="d-flex gap-2">
-            <input class="form-control" id="admin-clear-pw" type="password" name="password" autocomplete="current-password" required>
-            <button class="btn btn-outline-danger" type="submit">{{.T "清除" "Clear"}}</button>
-          </div>
-        </form>
-        {{end}}
+        <p class="text-secondary small">{{.T "登录不使用账户密码。请在设备终端运行 wisputer pair，或在设备 TUI 的关于页按 p，生成 10 分钟有效的一次性配对码，然后在登录页输入。" "Sign-in does not use an account password. Run wisputer pair on the device, or press p on the TUI About page, to create a one-time code valid for 10 minutes, then enter it on the login page."}}</p>
+        <div class="small-mono">wisputer pair</div>
       </div>
     </div>
   </div>
@@ -121,9 +105,9 @@
     <div class="card">
       <div class="card-header"><h3 class="card-title">{{icon "device-desktop"}} {{.T "设备上的 TUI 与运维" "On-device TUI & operations"}}</h3></div>
       <div class="card-body">
-        <p class="small text-secondary mb-2">{{.T "在设备上（Gh0st 主屏的 Wisputer 应用，或在 SSH 中运行 wisputer tui）可以打开同一套管理功能的终端界面，外观与按键参照 Peers（4 返回 / 5-7 动作 / 8 菜单 / F X 移动 / Enter 打开），并提供进程 / 任务管理器、systemd 服务启停、日志左右滚动、证书续期、管理员密码与浏览器会话管理；语言选择保存在 /var/lib/wisputer/ui.json。" "On the device (the Wisputer app on the Gh0st home screen, or over SSH with wisputer tui) the same administration features are available as a terminal UI whose layout and keys follow Peers (4 back / 5-7 actions / 8 menu / F X move / Enter open), with a process/task manager, systemd service control, horizontal log scrolling, certificate renewal, admin password and browser session management; the language choice is saved in /var/lib/wisputer/ui.json."}}</p>
+        <p class="small text-secondary mb-2">{{.T "在设备上（Gh0st 主屏的 Wisputer 应用，或在 SSH 中运行 wisputer tui）可以打开同一套管理功能的终端界面，外观与按键参照 Peers（4 返回 / 5-7 动作 / 8 菜单 / F X 移动 / Enter 打开），并提供进程 / 任务管理器、systemd 服务启停、日志左右滚动、证书续期、管理员密码与浏览器会话管理；语言选择保存在 /var/lib/wisputer/ui.json。" "On the device (the Wisputer app on the Gh0st home screen, or over SSH with wisputer tui) the same administration features are available as a terminal UI whose layout and keys follow Peers (4 back / 5-7 actions / 8 menu / F X move / Enter open), with a process/task manager, systemd service control, horizontal log scrolling, certificate renewal, pairing code creation and browser session management; the language choice is saved in ~/.local/state/wisputer/ui.json."}}</p>
         <p class="small text-secondary mb-2">{{.T "部署 / 卸载：" "Deploy / uninstall:"}} <code>sudo apt-get install ./wisputer_&lt;ver&gt;_arm64.deb</code> · <code>sudo apt-get remove --purge wisputer</code></p>
-        <p class="small text-secondary mb-0">{{.T "服务日志：" "Service logs:"}} <code>journalctl -u wisputer</code> · {{.T "配置：" "config:"}} <code>/etc/wisputer/config.json</code></p>
+        <p class="small text-secondary mb-0">{{.T "服务日志：" "Service logs:"}} <code>journalctl -u wisputer</code> · {{.T "配置：" "config:"}} <code>~/.config/wisputer/config.json</code></p>
       </div>
     </div>
   </div>

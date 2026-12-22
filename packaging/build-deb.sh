@@ -53,6 +53,7 @@ install -m 0644 web/static/vendor/tabler/LICENSE "$PKG/usr/share/doc/wisputer/li
 install -m 0644 web/static/vendor/htmx/LICENSE "$PKG/usr/share/doc/wisputer/licenses/LICENSE.htmx"
 install -m 0644 web/static/vendor/xterm/LICENSE "$PKG/usr/share/doc/wisputer/licenses/LICENSE.xterm"
 install -m 0644 web/static/icons/LICENSE "$PKG/usr/share/doc/wisputer/licenses/LICENSE.tabler-icons"
+install -m 0644 web/static/vendor/novnc/LICENSE.txt "$PKG/usr/share/doc/wisputer/licenses/LICENSE.novnc"
 
 SIZE="$(du -sk "$PKG/usr" | cut -f1)"
 sed -e "s/@VERSION@/${VERSION}/g" -e "s/@SIZE@/${SIZE}/g" \

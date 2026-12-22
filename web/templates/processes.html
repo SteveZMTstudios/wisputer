@@ -45,13 +45,13 @@
     <table class="table table-sm table-vcenter card-table">
       <thead>
         <tr>
-          <th class="text-end">PID</th>
-          <th>{{.T "用户" "User"}}</th>
-          <th class="text-end">CPU%</th>
-          <th class="text-end">MEM%</th>
-          <th class="text-end">RSS</th>
-          <th>{{.T "状态" "State"}}</th>
-          <th>{{.T "命令" "Command"}}</th>
+          <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=pid&amp;q={{.Query}}">PID</a></th>
+          <th><a class="text-body text-decoration-none" href="/processes?sort=user&amp;q={{.Query}}">{{.T "用户" "User"}}</a></th>
+          <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=cpu&amp;q={{.Query}}">CPU%</a></th>
+          <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=mem&amp;q={{.Query}}">MEM%</a></th>
+          <th class="text-end"><a class="text-body text-decoration-none" href="/processes?sort=mem&amp;q={{.Query}}">RSS</a></th>
+          <th><a class="text-body text-decoration-none" href="/processes?sort=state&amp;q={{.Query}}">{{.T "状态" "State"}}</a></th>
+          <th><a class="text-body text-decoration-none" href="/processes?sort=name&amp;q={{.Query}}">{{.T "命令" "Command"}}</a></th>
           <th class="text-end">{{.T "操作" "Actions"}}</th>
         </tr>
       </thead>

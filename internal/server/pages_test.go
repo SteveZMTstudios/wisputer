@@ -31,11 +31,11 @@ func TestTemplatesParseAndPagesRender(t *testing.T) {
 func TestPagesEnglishAndChinese(t *testing.T) {
 	env := newTestEnv(t)
 	rec := env.do("GET", "/login", nil, func(r *http.Request) { r.Header.Set("Accept-Language", "en-US,en;q=0.9") })
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Sign in") || !strings.Contains(rec.Body.String(), "Device password") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "Pair this browser") || !strings.Contains(rec.Body.String(), "Pairing code") {
 		t.Fatalf("english login page missing strings: %d", rec.Code)
 	}
 	rec = env.do("GET", "/login", nil, func(r *http.Request) { r.Header.Set("Accept-Language", "zh-CN,zh;q=0.9") })
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "登录") || !strings.Contains(rec.Body.String(), "设备密码") {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "浏览器配对") || !strings.Contains(rec.Body.String(), "配对码") {
 		t.Fatalf("chinese login page missing strings")
 	}
 }
@@ -90,7 +90,7 @@ func TestLanguageCookieSwitch(t *testing.T) {
 		t.Fatalf("no wisputer_lang cookie set")
 	}
 	rec = env.do("GET", "/login", nil, nil, langCookie)
-	if !strings.Contains(rec.Body.String(), "Sign in") {
+	if !strings.Contains(rec.Body.String(), "Pair this browser") {
 		t.Fatalf("cookie language not applied")
 	}
 	// Unsafe next is neutralised.

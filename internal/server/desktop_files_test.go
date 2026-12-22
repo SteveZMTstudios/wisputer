@@ -19,7 +19,7 @@ func TestDesktopFilesAndVdeskPages(t *testing.T) {
 		{"/desktop", "wisdesk"},
 		{"/desktop", "desk-dock"},
 		{"/files", `data-confirm`},
-		{"/virtual-desktop", "vdesk-canvas"},
+		{"/virtual-desktop", "vdesk-host"},
 	} {
 		rec := env.do("GET", tc.path, nil, nil, cookies...)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tc.want) {

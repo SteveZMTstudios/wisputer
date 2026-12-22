@@ -46,7 +46,7 @@
           <th>{{.T "单元" "Unit"}}</th>
           <th>{{.T "范围" "Scope"}}</th>
           <th>{{.T "状态" "State"}}</th>
-          <th>{{.T "开机" "Boot"}}</th>
+          <th>{{.T "启动类型" "Startup type"}}</th>
           <th class="text-end">{{.T "操作" "Actions"}}</th>
         </tr>
       </thead>
@@ -63,8 +63,8 @@
             {{if .Sub}}<span class="small text-secondary ms-1">{{.Sub}}</span>{{end}}
           </td>
           <td>
-            {{if eq .UnitFileState "enabled"}}<span class="badge bg-green-lt">enabled</span>
-            {{else if eq .UnitFileState "disabled"}}<span class="badge bg-secondary-lt">disabled</span>
+            {{if eq .UnitFileState "enabled"}}<span class="badge bg-green-lt">{{$.T "自动" "Automatic"}}</span>
+            {{else if eq .UnitFileState "disabled"}}<span class="badge bg-secondary-lt">{{$.T "手动" "Manual"}}</span>
             {{else if eq .UnitFileState "masked"}}<span class="badge bg-red-lt">masked</span>
             {{else if .UnitFileState}}<span class="badge bg-secondary-lt">{{.UnitFileState}}</span>
             {{else}}<span class="text-secondary">-</span>{{end}}
@@ -112,7 +112,7 @@
               <input type="hidden" name="unit" value="{{.Name}}">
               <input type="hidden" name="action" value="disable">
               <input type="hidden" name="back" value="/services?scope={{$scope}}">
-              <button class="btn btn-sm btn-outline-secondary" type="submit">{{$.T "禁用开机" "Disable"}}</button>
+              <button class="btn btn-sm btn-outline-secondary" type="submit">{{$.T "设为手动" "Set to Manual"}}</button>
             </form>
             {{else if eq .UnitFileState "disabled"}}
             <form hx-post="/services/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
@@ -121,7 +121,7 @@
               <input type="hidden" name="unit" value="{{.Name}}">
               <input type="hidden" name="action" value="enable">
               <input type="hidden" name="back" value="/services?scope={{$scope}}">
-              <button class="btn btn-sm btn-outline-primary" type="submit">{{$.T "启用开机" "Enable"}}</button>
+              <button class="btn btn-sm btn-outline-primary" type="submit">{{$.T "设为自动" "Set to Automatic"}}</button>
             </form>
             {{end}}
           </td>

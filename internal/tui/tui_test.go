@@ -1071,7 +1071,7 @@ func TestAboutAndEnglishHasNoUntranslatedChinese(t *testing.T) {
 		t.Fatalf("top = %T, want aboutView", m.top())
 	}
 	text := plain(m.View())
-	for _, want := range []string{"About wisputer", "0.1.0-test", "cardputer", "0.0.0.0:8080", "Admin", "configured", "Language", "English"} {
+	for _, want := range []string{"About wisputer", "0.1.0-test", "cardputer", "0.0.0.0:8080", "Language", "English"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("about missing %q:\n%s", want, text)
 		}
@@ -1390,7 +1390,7 @@ func TestAboutCertAdminPasswordAndSessions(t *testing.T) {
 	text := plain(m.View())
 	// Certificate details are visible and the menu offers renewal.
 	wantExpiry := "valid until " + time.Date(2027, 3, 21, 17, 8, 32, 0, time.UTC).Local().Format("2006-01-02 15:04")
-	if !strings.Contains(text, wantExpiry) || !strings.Contains(text, "Tailscale") || !strings.Contains(text, "Admin") {
+	if !strings.Contains(text, wantExpiry) || !strings.Contains(text, "Tailscale") {
 		t.Errorf("about view missing certificate/admin details:\n%s", text)
 	}
 	press(t, m, "c")
@@ -1406,52 +1406,6 @@ func TestAboutCertAdminPasswordAndSessions(t *testing.T) {
 	}
 	if !strings.Contains(plain(m.View()), "TLS certificate renewed.") {
 		t.Errorf("cert renew flash missing:\n%s", plain(m.View()))
-	}
-
-	// Set the admin password: masked new password, repeat, then device password.
-	press(t, m, "a")
-	if _, ok := m.top().(*inputView); !ok {
-		t.Fatalf("a did not open the new admin password prompt: %T", m.top())
-	}
-	typeText(t, m, "newadmin1")
-	view := plain(m.View())
-	if strings.Contains(view, "newadmin1") || !strings.Contains(view, "*********") {
-		t.Errorf("new admin password is not masked:\n%s", view)
-	}
-	press(t, m, "enter")
-	if _, ok := m.top().(*inputView); !ok {
-		t.Fatalf("second admin password prompt missing: %T", m.top())
-	}
-	// Mismatch repeats the first prompt with an error.
-	typeText(t, m, "newadmin2")
-	press(t, m, "enter")
-	if pv, ok := m.top().(*inputView); !ok || pv.errMsg == "" {
-		t.Fatalf("mismatch should re-prompt with an error: %T", m.top())
-	}
-	typeText(t, m, "newadmin1")
-	press(t, m, "enter")
-	typeText(t, m, "newadmin1")
-	press(t, m, "enter")
-	if _, ok := m.top().(*passwordView); !ok {
-		t.Fatalf("device password prompt missing: %T", m.top())
-	}
-	typeText(t, m, "pass4")
-	press(t, m, "enter")
-	if _, ok := m.top().(*aboutView); !ok {
-		t.Fatalf("after admin password change top = %T", m.top())
-	}
-	call := f.lastCall()
-	if call.Path != "/api/admin-password" || call.Password != "pass4" {
-		t.Errorf("admin password call = %+v", call)
-	}
-	f.mu.Lock()
-	enabled := f.adminEnabled
-	f.mu.Unlock()
-	if !enabled {
-		t.Errorf("admin password not enabled in fake daemon")
-	}
-	if !strings.Contains(plain(m.View()), "configured (web settings)") {
-		t.Errorf("about view does not show configured admin password:\n%s", plain(m.View()))
 	}
 
 	// Browser sessions view: list, confirm, revoke through the API.
@@ -1471,7 +1425,7 @@ func TestAboutCertAdminPasswordAndSessions(t *testing.T) {
 	if _, ok := m.top().(*sessionsView); !ok {
 		t.Fatalf("after revoke top = %T", m.top())
 	}
-	call = f.lastCall()
+	call := f.lastCall()
 	if call.Path != "/api/sessions/sess0001/revoke" {
 		t.Errorf("revoke call = %+v", call)
 	}
@@ -1482,29 +1436,6 @@ func TestAboutCertAdminPasswordAndSessions(t *testing.T) {
 		t.Errorf("sessions list not refreshed after revoke:\n%s", text)
 	}
 
-	// Clear the admin password from About; d asks for the device password.
-	press(t, m, "4") // back to About
-	if _, ok := m.top().(*aboutView); !ok {
-		t.Fatalf("back from sessions = %T", m.top())
-	}
-	press(t, m, "d")
-	if _, ok := m.top().(*passwordView); !ok {
-		t.Fatalf("d did not ask for the device password: %T", m.top())
-	}
-	typeText(t, m, "pass4")
-	press(t, m, "enter")
-	if _, ok := m.top().(*aboutView); !ok {
-		t.Fatalf("after clear top = %T", m.top())
-	}
-	if call = f.lastCall(); call.Path != "/api/admin-password" {
-		t.Errorf("clear call = %+v", call)
-	}
-	f.mu.Lock()
-	enabled = f.adminEnabled
-	f.mu.Unlock()
-	if enabled {
-		t.Errorf("admin password not cleared in fake daemon")
-	}
 }
 
 func (f *fakeDaemon) sessionsLeft() int {
@@ -1803,7 +1734,7 @@ func TestServicesControllerFlow(t *testing.T) {
 	if _, ok := m2.top().(*menuView); !ok {
 		t.Fatalf("a did not open user service actions: %T", m2.top())
 	}
-	press(t, m2, "d") // hint d = disable at boot
+	press(t, m2, "d") // hint d = startup type manual
 	if _, ok := m2.top().(*confirmView); !ok {
 		t.Fatalf("disable did not confirm: %T", m2.top())
 	}

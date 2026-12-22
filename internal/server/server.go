@@ -44,6 +44,7 @@ type Server struct {
 	Sessions *auth.Store
 	LoginLim *auth.Limiter
 	PrivLim  *auth.Limiter
+	Pairs    *auth.Pairing
 	Jobs     *JobManager
 	Uploads  *UploadStore
 	Pages    map[string]*template.Template
@@ -112,6 +113,7 @@ func New(o Options) (*Server, error) {
 			time.Duration(cfg.Session.IdleMinutes)*time.Minute, time.Duration(cfg.Session.AbsoluteHours)*time.Hour),
 		LoginLim: auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
 		PrivLim:  auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
+		Pairs:    auth.NewPairing(),
 		Version:  o.Version, allowed: allowed, now: nowf, log: logger,
 		termSem: make(chan struct{}, cfg.Limits.MaxTerminalSessions),
 	}
@@ -232,8 +234,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings/web/toggle", s.requireAuth(s.requireCSRF(s.handleWebToggleForm)))
 	mux.HandleFunc("POST /settings/sessions/{id}/revoke", s.requireAuth(s.requireCSRF(s.handleRevokeSession)))
 	mux.HandleFunc("POST /settings/sessions/revoke-others", s.requireAuth(s.requireCSRF(s.handleRevokeOthers)))
-	mux.HandleFunc("POST /settings/admin-password", s.requireAuth(s.requireCSRF(s.handleAdminPasswordForm)))
-	mux.HandleFunc("POST /settings/admin-password/clear", s.requireAuth(s.requireCSRF(s.handleAdminPasswordClear)))
 
 	s.apiRoutes(mux, true)
 
@@ -245,6 +245,7 @@ func (s *Server) Handler() http.Handler {
 // restricted by the socket's 0600 mode and SO_PEERCRED uid check.
 func (s *Server) LocalHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/pair/new", s.apiPairNew)
 	s.apiRoutes(mux, false)
 	return mux
 }

@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"net"
@@ -10,35 +11,166 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"wisputer/internal/gh0st"
 )
 
-// startVirtualDesktop launches a private headless sway compositor and a
-// localhost-only wayvnc server without authentication. The browser client is
-// tunneled through the authenticated wisputer WebSocket.
+// detectWaylandDesktop looks for a running wlroots desktop session (for
+// example Gh0st OS's HDMI sway desktop) and returns its Wayland display and
+// first enabled output. A real HDMI output wins over a headless output.
+func detectWaylandDesktop(runtime string) (display, output string) {
+	ents, err := os.ReadDir(runtime)
+	if err != nil {
+		return "", ""
+	}
+	for _, e := range ents {
+		name := e.Name()
+		if !strings.HasPrefix(name, "wayland-") || strings.HasSuffix(name, ".lock") {
+			continue
+		}
+		cmd := exec.Command("wlr-randr")
+		cmd.Env = append(os.Environ(), "XDG_RUNTIME_DIR="+runtime, "WAYLAND_DISPLAY="+name)
+		out, err := cmd.Output()
+		if err != nil {
+			continue
+		}
+		var cur, best string
+		var curEnabled, bestHeadless bool
+		flush := func() {
+			if cur == "" || !curEnabled {
+				return
+			}
+			hl := strings.HasPrefix(cur, "NOOP") || strings.HasPrefix(cur, "HEADLESS")
+			if best == "" || (bestHeadless && !hl) {
+				best, bestHeadless = cur, hl
+			}
+		}
+		sc := bufio.NewScanner(strings.NewReader(string(out)))
+		for sc.Scan() {
+			line := sc.Text()
+			if line != "" && !strings.HasPrefix(line, " ") {
+				flush()
+				fields := strings.Fields(line)
+				if len(fields) > 0 {
+					cur = fields[0]
+					curEnabled = false
+				}
+				continue
+			}
+			if strings.TrimSpace(line) == "Enabled: yes" {
+				curEnabled = true
+			}
+		}
+		flush()
+		if best != "" {
+			return name, best
+		}
+	}
+	return "", ""
+}
+
+func startWayvnc(env []string, cfgPath string, port int, output string) (*exec.Cmd, chan struct{}, error) {
+	args := []string{"-C", cfgPath}
+	if output != "" {
+		args = append(args, "-o", output)
+	}
+	args = append(args, "127.0.0.1", strconv.Itoa(port))
+	cmd := exec.Command("wayvnc", args...)
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		return nil, nil, fmt.Errorf("start wayvnc: %w", err)
+	}
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	return cmd, done, nil
+}
+
+func stopGroup(cmd *exec.Cmd, done chan struct{}) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		<-done
+	}
+}
+
+func waitPort(port int, done chan struct{}, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	for {
+		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err == nil {
+			_ = c.Close()
+			return nil
+		}
+		select {
+		case <-done:
+			return errors.New("wayvnc exited before listening")
+		default:
+		}
+		if time.Now().After(deadline) {
+			return errors.New("timed out waiting for wayvnc")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func pickPort() (int, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	return port, nil
+}
+
+// startVirtualDesktop attaches to an existing HDMI/Wayland desktop when one
+// is running. Otherwise it starts sway on card0 (HDMI) with the Gh0st OS
+// seat-less settings; if no usable DRM output exists (for example on a server
+// without HDMI) it falls back to a private headless sway output.
 func startVirtualDesktop(p gh0st.Paths) (int, func(), error) {
+	port, err := pickPort()
+	if err != nil {
+		return 0, nil, err
+	}
 	base := filepath.Join(p.StateDir, "vdesk")
 	rt := filepath.Join(base, "runtime")
 	_ = os.RemoveAll(base)
 	if err := os.MkdirAll(rt, 0o700); err != nil {
 		return 0, nil, err
 	}
-	if err := os.Chmod(base, 0o700); err != nil {
-		return 0, nil, err
-	}
-
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, nil, err
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-
-	swayCfg := filepath.Join(base, "sway.conf")
+	_ = os.Chmod(base, 0o700)
 	wayvncCfg := filepath.Join(base, "wayvnc.conf")
+	if err := os.WriteFile(wayvncCfg, []byte(fmt.Sprintf("address=127.0.0.1\nport=%d\nenable_auth=false\n", port)), 0o600); err != nil {
+		return 0, nil, err
+	}
+
+	// 1. An existing Wayland desktop (e.g. HDMI sway) is used directly so the
+	// browser sees exactly the same windows as the HDMI screen.
+	if runtime := os.Getenv("XDG_RUNTIME_DIR"); runtime != "" {
+		if display, output := detectWaylandDesktop(runtime); display != "" {
+			env := append(os.Environ(), "XDG_RUNTIME_DIR="+runtime, "WAYLAND_DISPLAY="+display)
+			cmd, done, err := startWayvnc(env, wayvncCfg, port, output)
+			if err == nil {
+				if err := waitPort(port, done, 8*time.Second); err == nil {
+					return port, func() { stopGroup(cmd, done) }, nil
+				}
+				stopGroup(cmd, done)
+			}
+		}
+	}
+
+	// 2. Start our own sway. HDMI/DRM is tried first, then headless.
+	swayCfg := filepath.Join(base, "sway.conf")
 	cfg := "output * bg #1e1e2e solid_color\n" +
 		"default_border pixel 1\n" +
 		"gaps inner 6\n" +
@@ -46,110 +178,112 @@ func startVirtualDesktop(p gh0st.Paths) (int, func(), error) {
 	if err := os.WriteFile(swayCfg, []byte(cfg), 0o600); err != nil {
 		return 0, nil, err
 	}
-	vcfg := fmt.Sprintf("address=127.0.0.1\nport=%d\nenable_auth=false\n", port)
-	if err := os.WriteFile(wayvncCfg, []byte(vcfg), 0o600); err != nil {
-		return 0, nil, err
-	}
-
-	env := append(os.Environ(),
+	baseEnv := append(os.Environ(),
 		"XDG_RUNTIME_DIR="+rt,
 		"XDG_SESSION_TYPE=wayland",
-		"WLR_BACKENDS=headless",
-		"WLR_LIBINPUT_NO_DEVICES=1",
-		"WLR_RENDERER=pixman",
-		"WLR_HEADLESS_OUTPUTS=1",
-		"MOZ_ENABLE_WAYLAND=1",
 		"LANG=C.UTF-8",
+		"MOZ_ENABLE_WAYLAND=1",
+		"WLR_RENDERER=pixman",
+		"WLR_LIBINPUT_NO_DEVICES=1",
 	)
+	// Remove inherited variables that would force a different backend.
+	cleanEnv := func(extra ...string) []string {
+		out := make([]string, 0, len(baseEnv)+len(extra))
+		for _, e := range baseEnv {
+			k, _, _ := strings.Cut(e, "=")
+			switch k {
+			case "WLR_BACKENDS", "WLR_DRM_DEVICES", "LIBSEAT_BACKEND", "WAYLAND_DISPLAY", "DISPLAY", "WLR_HEADLESS_OUTPUTS":
+				continue
+			}
+			out = append(out, e)
+		}
+		return append(out, extra...)
+	}
 
-	swayPath := "/usr/bin/sway"
-	if _, err := os.Stat(swayPath); err != nil {
-		if found, lerr := exec.LookPath("sway"); lerr == nil {
-			swayPath = found
+	trySway := func(extra ...string) (*exec.Cmd, chan struct{}, string, error) {
+		// Use a clean runtime dir for each attempt so the socket is wayland-1.
+		for _, e := range mustReadDir(rt) {
+			_ = os.RemoveAll(filepath.Join(rt, e.Name()))
+		}
+		sway := exec.Command("/usr/bin/sway", "-c", swayCfg)
+		if _, err := os.Stat("/usr/bin/sway"); err != nil {
+			if path, lerr := exec.LookPath("sway"); lerr == nil {
+				sway = exec.Command(path, "-c", swayCfg)
+			}
+		}
+		sway.Env = cleanEnv(extra...)
+		sway.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := sway.Start(); err != nil {
+			return nil, nil, "", fmt.Errorf("start sway: %w", err)
+		}
+		done := make(chan struct{})
+		go func() { _ = sway.Wait(); close(done) }()
+		sock := filepath.Join(rt, "wayland-1")
+		deadline := time.Now().Add(6 * time.Second)
+		for {
+			if _, err := os.Stat(sock); err == nil {
+				return sway, done, "wayland-1", nil
+			}
+			select {
+			case <-done:
+				return nil, nil, "", errors.New("sway exited before creating the display")
+			default:
+			}
+			if time.Now().After(deadline) {
+				stopGroup(sway, done)
+				return nil, nil, "", errors.New("timed out waiting for sway")
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
 	}
-	sway := exec.Command(swayPath, "-c", swayCfg)
-	sway.Env = env
-	sway.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	sway.Stdout = nil
-	sway.Stderr = nil
-	if err := sway.Start(); err != nil {
-		return 0, nil, fmt.Errorf("start sway: %w", err)
-	}
-	swayDone := make(chan struct{})
-	go func() { _ = sway.Wait(); close(swayDone) }()
 
+	var sway *exec.Cmd
+	var swayDone chan struct{}
+	display := ""
+	// HDMI through vc4 DRM, with no seat/VT takeover (same environment as the
+	// Gh0st OS Desktop app).
+	if fi, err := os.Stat("/dev/dri/card0"); err == nil && !fi.IsDir() {
+		if c, d, disp, err := trySway("LIBSEAT_BACKEND=noop", "WLR_DRM_DEVICES=/dev/dri/card0"); err == nil {
+			sway, swayDone, display = c, d, disp
+		}
+	}
+	if sway == nil {
+		c, d, disp, err := trySway("WLR_BACKENDS=headless", "WLR_HEADLESS_OUTPUTS=1")
+		if err != nil {
+			return 0, nil, err
+		}
+		sway, swayDone, display = c, d, disp
+	}
+	stopAll := func() { stopGroup(sway, swayDone) }
+
+	venv := cleanEnv("WAYLAND_DISPLAY=" + display)
+	wayvnc, vdone, err := startWayvnc(venv, wayvncCfg, port, "")
+	if err != nil {
+		stopAll()
+		return 0, nil, err
+	}
+	if err := waitPort(port, vdone, 8*time.Second); err != nil {
+		stopGroup(wayvnc, vdone)
+		stopAll()
+		return 0, nil, err
+	}
 	stop := func() {
-		_ = syscall.Kill(-sway.Process.Pid, syscall.SIGTERM)
-		select {
-		case <-swayDone:
-		case <-time.After(2 * time.Second):
-			_ = syscall.Kill(-sway.Process.Pid, syscall.SIGKILL)
-			<-swayDone
-		}
+		stopGroup(wayvnc, vdone)
+		stopAll()
 	}
+	return port, stop, nil
+}
 
-	// Wait for the Wayland socket created by sway.
-	sock := filepath.Join(rt, "wayland-1")
-	deadline := time.Now().Add(8 * time.Second)
-	for {
-		if _, err := os.Stat(sock); err == nil {
-			break
-		}
-		select {
-		case <-swayDone:
-			stop()
-			return 0, nil, errors.New("sway exited before creating the virtual display")
-		default:
-		}
-		if time.Now().After(deadline) {
-			stop()
-			return 0, nil, errors.New("timed out waiting for the virtual display")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+type dirEnt interface{ Name() string }
 
-	venv := append(append([]string(nil), env...), "WAYLAND_DISPLAY=wayland-1")
-	wayvnc := exec.Command("wayvnc", "-C", wayvncCfg, "127.0.0.1", strconv.Itoa(port))
-	wayvnc.Env = venv
-	wayvnc.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := wayvnc.Start(); err != nil {
-		stop()
-		return 0, nil, fmt.Errorf("start wayvnc: %w", err)
+func mustReadDir(path string) []dirEnt {
+	ents, err := os.ReadDir(path)
+	if err != nil {
+		return nil
 	}
-	wayvncDone := make(chan struct{})
-	go func() { _ = wayvnc.Wait(); close(wayvncDone) }()
-
-	stopAll := func() {
-		_ = syscall.Kill(-wayvnc.Process.Pid, syscall.SIGTERM)
-		select {
-		case <-wayvncDone:
-		case <-time.After(2 * time.Second):
-			_ = syscall.Kill(-wayvnc.Process.Pid, syscall.SIGKILL)
-			<-wayvncDone
-		}
-		stop()
+	out := make([]dirEnt, 0, len(ents))
+	for _, e := range ents {
+		out = append(out, e)
 	}
-
-	deadline = time.Now().Add(8 * time.Second)
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	for {
-		c, derr := net.DialTimeout("tcp", addr, 300*time.Millisecond)
-		if derr == nil {
-			_ = c.Close()
-			break
-		}
-		select {
-		case <-wayvncDone:
-			stopAll()
-			return 0, nil, errors.New("wayvnc exited before listening")
-		default:
-		}
-		if time.Now().After(deadline) {
-			stopAll()
-			return 0, nil, errors.New("timed out waiting for wayvnc")
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return port, stopAll, nil
+	return out
 }
