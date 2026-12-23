@@ -1,9 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
 	"testing"
+
+	"wisputer/web"
 )
 
 func TestTemplatesParseAndPagesRender(t *testing.T) {
@@ -115,5 +118,18 @@ func TestStoreDetailGrantBackPath(t *testing.T) {
 	}
 	if strings.Contains(body, "\u007b\u007b.App.Package") || strings.Contains(body, "(printf") {
 		t.Errorf("template expression leaked into a grant back path")
+	}
+}
+
+func TestDashboardMemoryUsesKBConversion(t *testing.T) {
+	if got := humanBytes(uint64(208 * 1024 * 1024)); !strings.Contains(got, "208") || !strings.Contains(got, "MB") {
+		t.Errorf("memory formatting = %q, want 208 MB", got)
+	}
+	raw, err := web.FS.ReadFile("templates/dashboard.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte("humanBytes (mulKB .UsedKB)")) || !bytes.Contains(raw, []byte("humanBytes (mulKB .TotalKB)")) {
+		t.Errorf("dashboard memory template no longer converts KB to bytes")
 	}
 }

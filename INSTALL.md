@@ -14,23 +14,23 @@ wisputer 提供 Cardputer Zero 的 Web 管理面板、浏览器桌面、虚拟�
 Windows：
 
 ```powershell
-.\scripts\build.ps1 -Version 0.8.3
+.\scripts\build.ps1 -Version 0.8.4
 ```
 
 Linux / WSL：
 
 ```bash
-bash scripts/build.sh 0.8.3
+bash scripts/build.sh 0.8.4
 ```
 
-产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.8.3_arm64.deb`。
+产物：`bin/wisputer-linux-arm64` 与 `dist/wisputer_0.8.4_arm64.deb`。
 
 ## 3 安装
 
 ```sh
-scp dist/wisputer_0.8.3_arm64.deb cardputer.lan:/tmp/
+scp dist/wisputer_0.8.4_arm64.deb cardputer.lan:/tmp/
 ssh -t cardputer.lan
-sudo dpkg -i /tmp/wisputer_0.8.3_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.8.4_arm64.deb
 systemctl status wisputer
 ```
 
@@ -136,7 +136,7 @@ HTTP 8080 或自有证书：关闭 `tls.enabled`（或设置 `tls.tailscale=fals
 同一个 `.deb` 可以安装在普通 Ubuntu/Debian 服务器（不要求 Gh0st OS 或 Cardputer 硬件）：
 
 ```sh
-sudo dpkg -i wisputer_0.8.3_arm64.deb   # 架构与主机一致时
+sudo dpkg -i wisputer_0.8.4_arm64.deb   # 架构与主机一致时
 ```
 
 - `postinst` 选择 UID 1000 账户（不存在时选择第一个普通登录用户），为该用户创建 `~/.config/wisputer/config.json` 和 `~/.local/state/wisputer`。
@@ -156,7 +156,7 @@ sudo dpkg -i wisputer_0.8.3_arm64.deb   # 架构与主机一致时
 - **文件、日志、进程、终端**：文件菜单新增简易 UTF-8 文本编辑器（最多 2 MB、原子保存）；日志只在滚动到底部时自动刷新并固定显示最新行；进程页轮询只刷新表格区域，不重建排序菜单；终端 `^D` 退出后服务端发送退出消息并关闭会话/标签页，布局已修正。
 - **虚拟桌面**：补充 `vdesk-host` 画布容器尺寸（`72vh`），noVNC 客户端仍连接现有 HDMI/Wayland 桌面。
 
-## 0.8.3 修复
+## 0.8.4 修复
 
 - **虚拟桌面光标**：为 noVNC 增加可见的十字光标回退，并在全屏时铺满视口；连接重入时丢弃旧连接的 disconnect 事件，避免“Connection failed”闪烁。
 - **页面过渡**：修复 HTMX 轮询（仪表盘 2 秒、进程 3 秒、服务/商店 5 秒、任务日志）误触发整页变暗/禁用的问题；软导航支持排队、超时、Back 取消在途请求，日志页在软导航后重新固定到底部并恢复自动刷新。
@@ -165,7 +165,7 @@ sudo dpkg -i wisputer_0.8.3_arm64.deb   # 架构与主机一致时
 - **可靠性**：查找提示音重叠启动会先等待上一次音量恢复；摄像头首帧/后续帧有 10 秒读取超时，避免永久占用摄像头；终端会话按 SIGHUP/SIGTERM→SIGKILL 顺序释放 PTY；虚拟桌面在空闲停止期间会等待完成，并在 wayvnc 崩溃后自动重建。
 - **配置**：删除从未生效的 `allow_device_password` 设置及其 UI/文档字段。
 
-## 0.8.3 审计收口
+## 0.8.4 审计收口
 
 - 移除手写软导航路由，恢复原生文档导航，使用 Chromium 跨文档 View Transition + 顶部进度条；页面脚本、监听器、定时器和 socket 由浏览器卸载保证回收。HTMX 轮询继续绕过导航进度。
 - 增加 GitHub Actions CI（Linux）：`go vet ./...`、`go test ./... -count=1`、`go test -race ./internal/... -count=1`、所有前端 JS `node --check`。
@@ -173,7 +173,7 @@ sudo dpkg -i wisputer_0.8.3_arm64.deb   # 架构与主机一致时
 - 统一 sudo 特权管线（`prepareSudo`/`runSudo`/`startSudoJob`）；统一文件复制/移动；复用 `grant_row`；命名 `settingsConfig`；将 web.json 状态移入 `internal/config`；用 `system.Statfs` 替代重复实现。
 - 按页面加载 xterm，移除 213 KB 的 Tabler JS；修复受保护升级空列表文案、find 启动互斥/静音读取、vdesk 停止等待上限、Launcher 焦点和触摸放大。
 
-## 0.8.3 审计回归修复
+## 0.8.4 审计回归修复
 
 - 恢复移动端侧边栏折叠：移除 Tabler JS 后由 app.js 直接切换 `.navbar-collapse.show` 并更新 `aria-expanded`。
 - 恢复导航 watchdog：12 秒未完成时解除 `nav-busy` 和进度条，避免取消导航后页面不可点击。

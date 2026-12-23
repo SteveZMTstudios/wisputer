@@ -58,7 +58,7 @@
         {{with .O.Memory}}
         <div class="d-flex justify-content-between mb-1">
           <span>{{$.T "内存" "Memory"}}</span>
-          <span class="text-secondary">{{humanBytes .UsedKB}} / {{humanBytes .TotalKB}} ({{printf "%.1f" .UsedPercent}}%)</span>
+          <span class="text-secondary">{{humanBytes (mulKB .UsedKB)}} / {{humanBytes (mulKB .TotalKB)}} ({{printf "%.1f" .UsedPercent}}%)</span>
         </div>
         <div class="progress mb-3"><div class="progress-bar {{pctClass .UsedPercent}}" style="width: {{printf "%.0f" .UsedPercent}}%"></div></div>
         {{end}}
