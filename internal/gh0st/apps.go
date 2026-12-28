@@ -40,9 +40,10 @@ func (a App) Asks(name string) bool { return a.Entry.HasPermission(name) }
 func (a App) BuiltIn() bool { return a.Ours && a.Entry.NoSandbox }
 
 // ScanApps reads both desktop directories. Hidden entries, non-Application
-// entries, entries whose TryExec is missing and Terminal entries when no
-// terminal is installed are skipped, following gh0st_core::apps. Our own
-// directory comes first; duplicate file names keep the first (ours) entry.
+// entries and entries whose TryExec is missing are skipped, following
+// gh0st_core::apps. Gh0st OS also skips Terminal entries when gh0st-term is
+// missing; the stock APPLaunch draws terminal apps with its built-in PTY. Our
+// own directory comes first; duplicate file names keep the first (ours) entry.
 func ScanApps(p Paths) ([]App, error) {
 	seen := map[string]bool{}
 	var ours, stock []App
@@ -97,7 +98,7 @@ func makeApp(file, dir, path string, isOurs bool, e DesktopEntry, p Paths) (App,
 	if e.TryExec != "" && !tryExecFound(e.TryExec, p.TryExecDirs) {
 		return App{}, false
 	}
-	if e.Terminal && !regularFile(p.Terminal) {
+	if e.Terminal && p.IsGh0stOS() && !regularFile(p.Terminal) {
 		return App{}, false
 	}
 	app := App{

@@ -281,6 +281,31 @@ func TestScanAppsRules(t *testing.T) {
 	}
 }
 
+func TestScanAppsAllowsTerminalOnStock(t *testing.T) {
+	root := t.TempDir()
+	p := Paths{
+		AppsOurs:    filepath.Join(root, "gh0st-apps"),
+		AppsStock:   filepath.Join(root, "APPLaunch/applications"),
+		IconRoot:    filepath.Join(root, "APPLaunch"),
+		Terminal:    filepath.Join(root, "gh0st-term"),
+		TryExecDirs: []string{filepath.Join(root, "bin")},
+	}
+	writeApp(t, p.AppsStock, "wisputer.desktop", "[Desktop Entry]\nType=Application\nName=Wisputer\nExec=/usr/bin/wisputer tui\nIcon=share/images/wisputer.png\nTerminal=true\n")
+	_ = os.MkdirAll(filepath.Join(p.IconRoot, "share/images"), 0o755)
+	_ = os.WriteFile(filepath.Join(p.IconRoot, "share/images/wisputer.png"), []byte("\x89PNG\r\n\x1a\nxxxx"), 0o644)
+
+	apps, err := ScanApps(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(apps) != 1 {
+		t.Fatalf("got %d apps: %+v", len(apps), apps)
+	}
+	if apps[0].Stem != "wisputer" || !apps[0].Terminal || apps[0].IconKind != "png" || apps[0].IconPath == "" {
+		t.Errorf("stock terminal app wrong: %+v", apps[0])
+	}
+}
+
 func TestResolveIconPathRejectsEscapes(t *testing.T) {
 	p := scannerPaths(t)
 	if _, ok := ResolveIconPath(p.IconRoot, "share/images/a.png"); !ok {
