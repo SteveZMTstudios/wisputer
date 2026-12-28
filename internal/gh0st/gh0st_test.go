@@ -945,3 +945,24 @@ func TestDottedConfigEmptyObjectAndTrailingGarbage(t *testing.T) {
 		t.Fatalf("empty object lost on marshal: %s", out)
 	}
 }
+
+func TestResolveDeviceUserErrors(t *testing.T) {
+	if _, err := ResolveDeviceUser("no-such-wisputer-user-42"); err == nil {
+		t.Error("missing explicit device user accepted")
+	}
+	if _, err := ResolveDeviceUser("root"); err == nil {
+		t.Error("root device user accepted")
+	}
+	if _, err := DeviceUID(""); err == nil {
+		t.Error("empty device user accepted")
+	}
+	if _, err := DeviceUID("no-such-wisputer-user-42"); err == nil {
+		t.Error("missing device user accepted")
+	}
+	if _, err := DeviceUID("root"); err == nil {
+		t.Error("root DeviceUID accepted")
+	}
+	if u, err := ResolveDeviceUser("steve"); err != nil || u == "" || u == "root" {
+		t.Errorf("default fallback = %q err=%v", u, err)
+	}
+}

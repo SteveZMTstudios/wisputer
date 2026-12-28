@@ -123,13 +123,14 @@ func (u *UploadStore) SetMaxBytes(n int64) {
 // returned cleanup function's file by returning; Create itself copies from r.
 func (u *UploadStore) Create(r io.Reader, clientName string) (*Upload, error) {
 	id := newID(16)
+	maxBytes := u.MaxBytes()
 	path := filepath.Join(u.dir, id+".deb")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	h := sha256.New()
-	n, copyErr := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, u.maxBytes+1))
+	n, copyErr := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, maxBytes+1))
 	closeErr := f.Close()
 	if copyErr != nil || closeErr != nil {
 		_ = os.Remove(path)
@@ -138,7 +139,7 @@ func (u *UploadStore) Create(r io.Reader, clientName string) (*Upload, error) {
 		}
 		return nil, closeErr
 	}
-	if n > u.maxBytes {
+	if n > maxBytes {
 		_ = os.Remove(path)
 		return nil, errors.New("upload exceeds the configured maximum size")
 	}

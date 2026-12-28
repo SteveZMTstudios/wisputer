@@ -182,3 +182,43 @@ func TestFileLinksEscapeQueryValues(t *testing.T) {
 		t.Fatal("raw file path leaked into href query")
 	}
 }
+
+func TestLargeFileSaveRoundTrip(t *testing.T) {
+	e := newTestEnv(t)
+	path := filepath.Join(e.home, "large.txt")
+	if err := os.WriteFile(path, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cookies, csrf := e.login(testPassword)
+	content := strings.Repeat("line with some UTF-8 text\n", 12000) // > 256 KB encoded body
+	form := url.Values{"_csrf": {csrf}, "path": {path}, "content": {content}}
+	rec := e.do("POST", "/files/save", strings.NewReader(form.Encode()), func(r *http.Request) {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}, cookies...)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("large file save status = %d body=%s", rec.Code, rec.Body.String()[:min(rec.Body.Len(), 300)])
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != content {
+		t.Fatalf("saved content mismatch: got %d bytes want %d", len(got), len(content))
+	}
+}
+
+func TestPasskeyOptionsRateLimit(t *testing.T) {
+	e := newTestEnv(t)
+	for i := 0; i < 21; i++ {
+		rec := e.do("POST", "/passkeys/login/options", strings.NewReader("{}"), func(r *http.Request) {
+			r.Host = "localhost"
+			r.Header.Set("Content-Type", "application/json")
+		})
+		if i < 20 && rec.Code != http.StatusOK {
+			t.Fatalf("options request %d = %d", i, rec.Code)
+		}
+		if i == 20 && rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("21st options request = %d, want 429", rec.Code)
+		}
+	}
+}

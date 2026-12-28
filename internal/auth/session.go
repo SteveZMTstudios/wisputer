@@ -39,7 +39,6 @@ type Store struct {
 	mu     sync.Mutex
 	path   string
 	byHash map[string]*Session
-	dirty  bool
 }
 
 // NewStore loads persisted sessions (if any) from path. Missing or corrupt
@@ -126,7 +125,6 @@ func (s *Store) Create(kind, ip, ua string, now time.Time, lifetime time.Duratio
 		return "", nil, err
 	}
 	s.byHash = next
-	s.dirty = true
 	cp := *rec
 	cp.tokenHash = ""
 	return token, &cp, nil
@@ -147,7 +145,6 @@ func (s *Store) Lookup(token string, now time.Time) (*Session, bool) {
 	}
 	if !now.Before(rec.AbsUntil) {
 		delete(s.byHash, hash)
-		s.dirty = true
 		_ = s.saveLocked()
 		return nil, false
 	}
@@ -191,7 +188,6 @@ func (s *Store) Revoke(token string) error {
 		return err
 	}
 	s.byHash = next
-	s.dirty = true
 	return nil
 }
 
@@ -219,7 +215,6 @@ func (s *Store) RevokeAll(keepToken string) (int, error) {
 		return 0, err
 	}
 	s.byHash = next
-	s.dirty = true
 	return n, nil
 }
 
@@ -243,7 +238,6 @@ func (s *Store) RevokeID(id string) (bool, error) {
 		return false, err
 	}
 	s.byHash = next
-	s.dirty = true
 	return true, nil
 }
 
@@ -273,7 +267,6 @@ func (s *Store) purgeLocked(now time.Time) {
 	for h, rec := range s.byHash {
 		if !now.Before(rec.AbsUntil) {
 			delete(s.byHash, h)
-			s.dirty = true
 		}
 	}
 }

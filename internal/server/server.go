@@ -31,33 +31,34 @@ const cookieName = "wisputer_session"
 
 // Server owns all HTTP handlers and the shared services behind them.
 type Server struct {
-	cfgMu      sync.RWMutex
-	cfg        *config.Config
-	cfgPath    string
-	prefsMu    sync.RWMutex
-	prefLang   string
-	P          gh0st.Paths
-	Runner     runner.Runner
-	Helper     gh0st.Helper
-	Sudoer     gh0st.Sudoer
-	Sys        *system.Collector
-	Sessions   *auth.Store
-	LoginLim   *auth.Limiter
-	PrivLim    *auth.Limiter
-	Pairs      *auth.Pairing
-	Passkeys   *auth.PasskeyStore
-	webauthn   *webauthnManager
-	Jobs       *JobManager
-	Uploads    *UploadStore
-	Pages      map[string]*template.Template
-	Icons      map[string]template.HTML
-	Version    string
-	web        *webRuntime
-	vdesk      *vdeskManager
-	cam        webcamManager
-	find       findController
-	apt        aptCacheState
-	termActive atomic.Int32
+	cfgMu       sync.RWMutex
+	cfg         *config.Config
+	cfgPath     string
+	prefsMu     sync.RWMutex
+	prefLang    string
+	P           gh0st.Paths
+	Runner      runner.Runner
+	Helper      gh0st.Helper
+	Sudoer      gh0st.Sudoer
+	Sys         *system.Collector
+	Sessions    *auth.Store
+	LoginLim    *auth.Limiter
+	PrivLim     *auth.Limiter
+	Pairs       *auth.Pairing
+	Passkeys    *auth.PasskeyStore
+	webauthn    *webauthnManager
+	WebAuthnLim *auth.WindowLimiter
+	Jobs        *JobManager
+	Uploads     *UploadStore
+	Pages       map[string]*template.Template
+	Icons       map[string]template.HTML
+	Version     string
+	web         *webRuntime
+	vdesk       *vdeskManager
+	cam         webcamManager
+	find        findController
+	apt         aptCacheState
+	termActive  atomic.Int32
 
 	// fileRoots overrides the probed home/volume/system roots in tests.
 	fileRoots []allowedRoot
@@ -120,15 +121,16 @@ func New(o Options) (*Server, error) {
 	}
 	s := &Server{
 		cfg: cfg, cfgPath: o.ConfigPath, P: o.Paths, Runner: r,
-		Helper:   gh0st.Helper{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
-		Sudoer:   gh0st.Sudoer{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
-		Sessions: auth.NewStore(filepath.Join(o.Paths.StateDir, "sessions.json")),
-		LoginLim: auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
-		PrivLim:  auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
-		Pairs:    auth.NewPairing(),
-		Passkeys: auth.NewPasskeyStore(filepath.Join(o.Paths.StateDir, "passkeys.json")),
-		webauthn: newWebauthnManager(),
-		Version:  o.Version, allowed: allowed, trustedProxies: trusted, now: nowf, log: logger,
+		Helper:      gh0st.Helper{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
+		Sudoer:      gh0st.Sudoer{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
+		Sessions:    auth.NewStore(filepath.Join(o.Paths.StateDir, "sessions.json")),
+		LoginLim:    auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
+		PrivLim:     auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
+		Pairs:       auth.NewPairing(),
+		Passkeys:    auth.NewPasskeyStore(filepath.Join(o.Paths.StateDir, "passkeys.json")),
+		webauthn:    newWebauthnManager(),
+		WebAuthnLim: auth.NewWindowLimiter(20, time.Minute),
+		Version:     o.Version, allowed: allowed, trustedProxies: trusted, now: nowf, log: logger,
 		termSem: make(chan struct{}, cfg.Limits.MaxTerminalSessions),
 	}
 	s.Sys = &system.Collector{Runner: r, Paths: o.Paths}
@@ -150,7 +152,9 @@ func (s *Server) Config() *config.Config {
 	return s.cfg
 }
 
-// SetConfig replaces the configuration (tests and reloads).
+// SetConfig replaces dynamically-read configuration fields (used by tests).
+// Changing device_user or service-level limits requires a restart because
+// authentication helpers and the terminal semaphore are initialized at start.
 func (s *Server) SetConfig(cfg *config.Config) error {
 	if err := cfg.Validate(); err != nil {
 		return err
@@ -168,8 +172,6 @@ func (s *Server) SetConfig(cfg *config.Config) error {
 	s.allowed = allowed
 	s.trustedProxies = trusted
 	s.cfgMu.Unlock()
-	s.Helper.User = cfg.Auth.DeviceUser
-	s.Sudoer.User = cfg.Auth.DeviceUser
 	if s.Uploads != nil {
 		s.Uploads.SetMaxBytes(int64(cfg.Limits.MaxUploadMB) << 20)
 	}
@@ -571,7 +573,7 @@ func (s *Server) requireCSRF(next http.HandlerFunc) http.HandlerFunc {
 			case strings.HasPrefix(ct, "application/x-www-form-urlencoded"):
 				// Form encoding can expand a value several times over; the
 				// configured body limit still caps the raw request body.
-				r.Body = http.MaxBytesReader(w, r.Body, s.maxBodyBytes()*4)
+				r.Body = http.MaxBytesReader(w, r.Body, s.formBodyLimit(r.URL.Path))
 				_ = r.ParseForm()
 				tok = r.PostForm.Get("_csrf")
 			case strings.HasPrefix(ct, "multipart/form-data"):
@@ -715,6 +717,19 @@ func (s *Server) maxBodyBytes() int64 {
 		n = 64
 	}
 	return int64(n) << 10
+}
+
+// formBodyLimit accounts for URL-encoding expansion and the larger text-editor
+// and multi-select payloads that have their own documented limits.
+func (s *Server) formBodyLimit(path string) int64 {
+	switch path {
+	case "/files/save":
+		return maxEditBytes*6 + (64 << 10)
+	case "/files/batch":
+		return maxEditBytes * 4
+	default:
+		return s.maxBodyBytes() * 4
+	}
 }
 
 // findSessionToken returns the raw cookie token from r.

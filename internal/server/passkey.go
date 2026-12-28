@@ -415,8 +415,21 @@ func verifyAssertion(clientDataRaw, authData, sig []byte, ch webauthnChallenge, 
 
 // --- handlers -----------------------------------------------------------------
 
+func (s *Server) allowPasskeyOptions(r *http.Request) bool {
+	ip := "unknown"
+	if pip := s.clientIP(r); pip != nil {
+		ip = pip.String()
+	}
+	_, ok := s.WebAuthnLim.Allow("webauthn:"+ip, s.nowTime())
+	return ok
+}
+
 func (s *Server) handlePasskeyRegisterOptions(w http.ResponseWriter, r *http.Request) {
 	tr := s.apiLang(r)
+	if !s.allowPasskeyOptions(r) {
+		s.writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "too many passkey requests; retry shortly"})
+		return
+	}
 	rpID, origin, err := s.passkeyRP(r)
 	if err != nil {
 		s.writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
@@ -586,6 +599,10 @@ func (s *Server) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePasskeyLoginOptions(w http.ResponseWriter, r *http.Request) {
 	if !s.loginOriginAllowed(r) {
 		s.writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "cross-site login request refused"})
+		return
+	}
+	if !s.allowPasskeyOptions(r) {
+		s.writeJSON(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "too many passkey requests; retry shortly"})
 		return
 	}
 	rpID, origin, err := s.passkeyRP(r)
