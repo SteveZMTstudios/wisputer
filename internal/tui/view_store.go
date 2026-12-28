@@ -102,7 +102,7 @@ func (v *storeView) Body(m *Model, w, h int) []row {
 	d := v.data
 	// Status line + list.
 	var head string
-	state := gh0st.StoreOutcomeText(d.View.State.Outcome)
+	state := gh0st.StoreOutcomeTextFor(d.View.State.Outcome, m.lang)
 	if d.View.State.Outcome != "" && d.View.State.Outcome != "ok" {
 		head = m.T("状态", "state") + ": " + state
 		if d.View.State.Detail != "" {

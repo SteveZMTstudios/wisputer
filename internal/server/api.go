@@ -281,8 +281,9 @@ func (s *Server) apiStore(w http.ResponseWriter, r *http.Request) {
 	view := gh0st.LoadStoreView(s.P)
 	mirror := storeMirrorFromSettings(s.P)
 	snap := gh0st.LoadSnapshot(s.P)
+	tr := s.apiLang(r)
 	s.writeData(w, http.StatusOK, map[string]any{
-		"view": view, "mirror": mirror, "outcome_text": gh0st.StoreOutcomeText(view.State.Outcome),
+		"view": view, "mirror": mirror, "outcome_text": gh0st.StoreOutcomeTextFor(view.State.Outcome, tr.Lang),
 		"snapshot": snap, "gh0st_os": snap.Gh0stOS,
 	})
 }
@@ -335,7 +336,7 @@ func (s *Server) apiPackages(w http.ResponseWriter, r *http.Request) {
 	upd := gh0st.LoadUpdateState(s.P)
 	s.writeData(w, http.StatusOK, map[string]any{
 		"packages": out, "total_installed": len(rows), "update": upd,
-		"update_text": gh0st.UpdateOutcomeText(upd.Outcome, upd.Why),
+		"update_text": gh0st.UpdateOutcomeTextFor(upd.Outcome, upd.Why, tr.Lang),
 		"progress":    gh0st.UpdateProgress(s.P), "jobs": s.Jobs.Recent(5),
 		"gh0st_os": s.P.IsGh0stOS(),
 	})

@@ -1,6 +1,7 @@
 /* WebAuthn/FIDO2 passkeys: create from Settings, sign in from the login page. */
 (function () {
   "use strict";
+  function L(zh, en) { return (document.documentElement.lang || "").toLowerCase().indexOf("zh") === 0 ? zh : en; }
   var regBtn = document.getElementById("passkey-register");
   var loginBtn = document.getElementById("passkey-login");
   if (!regBtn && !loginBtn) return;
@@ -42,9 +43,9 @@
     return data;
   }
   function webAuthnError(e) {
-    if (e && e.name === "NotAllowedError") return "Passkey operation canceled or timed out.";
-    if (e && e.name === "InvalidStateError") return "This device already has this passkey.";
-    if (e && e.name === "SecurityError") return "Passkeys require HTTPS and a matching domain.";
+    if (e && e.name === "NotAllowedError") return L("Passkey 操作已取消或超时。", "Passkey operation canceled or timed out.");
+    if (e && e.name === "InvalidStateError") return L("此设备已注册该 Passkey。", "This device already has this passkey.");
+    if (e && e.name === "SecurityError") return L("Passkey 需要 HTTPS 和匹配的域名。", "Passkeys require HTTPS and a matching domain.");
     return (e && e.message) || String(e);
   }
   function available() {
@@ -55,11 +56,11 @@
     var regStatus = document.getElementById("passkey-register-status");
     regBtn.addEventListener("click", async function () {
       if (!available()) {
-        setStatus(regStatus, "Passkeys require HTTPS and a browser with WebAuthn support.", true);
+        setStatus(regStatus, L("Passkey 需要 HTTPS 和支持 WebAuthn 的浏览器。", "Passkeys require HTTPS and a browser with WebAuthn support."), true);
         return;
       }
       regBtn.disabled = true;
-      setStatus(regStatus, "Complete the passkey prompt.", false);
+      setStatus(regStatus, L("请完成 Passkey 验证提示。", "Complete the passkey prompt."), false);
       try {
         var begin = await postJSON("/passkeys/register/options", {});
         var opts = begin.options;
@@ -86,7 +87,7 @@
           }
         };
         await postJSON("/passkeys/register/verify", payload);
-        setStatus(regStatus, "Passkey created. Reloading.", false);
+        setStatus(regStatus, L("Passkey 已创建，正在刷新。", "Passkey created. Reloading."), false);
         window.location.reload();
       } catch (e) {
         setStatus(regStatus, webAuthnError(e), true);
@@ -99,11 +100,11 @@
     var loginStatus = document.getElementById("passkey-login-status");
     loginBtn.addEventListener("click", async function () {
       if (!available()) {
-        setStatus(loginStatus, "Passkeys require HTTPS and a browser with WebAuthn support.", true);
+        setStatus(loginStatus, L("Passkey 需要 HTTPS 和支持 WebAuthn 的浏览器。", "Passkeys require HTTPS and a browser with WebAuthn support."), true);
         return;
       }
       loginBtn.disabled = true;
-      setStatus(loginStatus, "Complete the passkey prompt.", false);
+      setStatus(loginStatus, L("请完成 Passkey 验证提示。", "Complete the passkey prompt."), false);
       try {
         var begin = await postJSON("/passkeys/login/options", {});
         var opts = begin.options;

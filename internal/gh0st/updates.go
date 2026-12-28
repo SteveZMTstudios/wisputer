@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"wisputer/internal/i18n"
 )
 
 // UpdatePackage is one line of /var/lib/gh0st/update/state "pkg\t...".
@@ -127,26 +128,27 @@ func UpdateProgress(p Paths) *Progress {
 	return ParseProgress(string(data))
 }
 
-// UpdateOutcomeText maps the update engine's outcome words to explanations.
-func UpdateOutcomeText(word, why string) string {
+// UpdateOutcomeTextFor maps the update engine's outcome words to explanations.
+func UpdateOutcomeTextFor(word, why string, lang i18n.Lang) string {
+	tr := i18n.New(lang)
 	var msg string
 	switch word {
 	case "", "none":
-		msg = "never checked"
+		msg = tr.T("从未检查", "never checked")
 	case "ok":
-		msg = "ok"
+		msg = tr.T("正常", "ok")
 	case "offline":
-		msg = "network is offline"
+		msg = tr.T("网络离线", "network is offline")
 	case "clock":
-		msg = "the clock is wrong"
+		msg = tr.T("时钟不正确", "the clock is wrong")
 	case "space":
-		msg = "not enough disk space"
+		msg = tr.T("磁盘空间不足", "not enough disk space")
 	case "battery":
-		msg = "battery is less than 30% and not charging"
+		msg = tr.T("电量低于 30% 且未充电", "battery is less than 30% and not charging")
 	case "battery-kernel", "batterykernel":
-		msg = "kernel update needs 30% battery or charger"
+		msg = tr.T("内核更新需要至少 30% 电量或连接充电器", "kernel update needs 30% battery or charger")
 	case "locked":
-		msg = "another update or install is running"
+		msg = tr.T("另一个更新或安装任务正在运行", "another update or install is running")
 	default:
 		msg = word
 	}
@@ -155,3 +157,6 @@ func UpdateOutcomeText(word, why string) string {
 	}
 	return msg
 }
+
+// UpdateOutcomeText returns the English update outcome explanation.
+func UpdateOutcomeText(word, why string) string { return UpdateOutcomeTextFor(word, why, i18n.EN) }

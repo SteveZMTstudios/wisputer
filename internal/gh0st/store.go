@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"wisputer/internal/i18n"
 )
 
 // StoreApp is one catalog record (14 tab-separated fields after "app").
@@ -282,39 +283,43 @@ func ParseStoreState(text string) StoreState {
 	return s
 }
 
-// StoreOutcomeText maps engine outcome words to short explanations. Unknown
-// words are returned unchanged.
-func StoreOutcomeText(word string) string {
+// StoreOutcomeTextFor maps engine outcome words to short explanations in the
+// selected language. Unknown words are returned unchanged.
+func StoreOutcomeTextFor(word string, lang i18n.Lang) string {
+	tr := i18n.New(lang)
 	switch word {
 	case "", "none":
-		return "never run"
+		return tr.T("从未运行", "never run")
 	case "ok":
-		return "ok"
+		return tr.T("正常", "ok")
 	case "offline":
-		return "network is offline"
+		return tr.T("网络离线", "network is offline")
 	case "bad_signature", "signature":
-		return "catalog signature check failed"
+		return tr.T("应用目录签名校验失败", "catalog signature check failed")
 	case "stale":
-		return "the app list expired; refresh it"
+		return tr.T("应用列表已过期，请刷新", "the app list expired; refresh it")
 	case "clock":
-		return "the clock is wrong"
+		return tr.T("时钟不正确", "the clock is wrong")
 	case "checksum":
-		return "downloaded package checksum mismatch"
+		return tr.T("下载的软件包校验和不匹配", "downloaded package checksum mismatch")
 	case "changed":
-		return "the app version changed on M5's server"
+		return tr.T("M5 服务器上的应用版本已变化", "the app version changed on M5's server")
 	case "depends":
-		return "dependencies cannot be satisfied"
+		return tr.T("无法满足依赖关系", "dependencies cannot be satisfied")
 	case "locked":
-		return "another install is running"
+		return tr.T("另一个安装任务正在运行", "another install is running")
 	case "space":
-		return "not enough disk space"
+		return tr.T("磁盘空间不足", "not enough disk space")
 	case "battery":
-		return "battery is too low; charge to at least 30%"
+		return tr.T("电量过低，请充电至至少 30%", "battery is too low; charge to at least 30%")
 	case "failed":
-		return "failed"
+		return tr.T("失败", "failed")
 	}
 	return word
 }
+
+// StoreOutcomeText returns the English outcome explanation.
+func StoreOutcomeText(word string) string { return StoreOutcomeTextFor(word, i18n.EN) }
 
 // Progress is the update engine's /run/*/progress line.
 type Progress struct {

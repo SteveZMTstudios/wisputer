@@ -691,7 +691,7 @@ func (s *Server) buildStoreData(r *http.Request) storeData {
 	if view.State.Refreshed > 0 {
 		d.UpdatedText = unixTime(view.State.Refreshed).Format("2006-01-02 15:04:05")
 	}
-	d.OutcomeText = gh0st.StoreOutcomeText(view.State.Outcome)
+	d.OutcomeText = gh0st.StoreOutcomeTextFor(view.State.Outcome, s.langForReq(r).Lang)
 	if view.State.Detail != "" {
 		d.OutcomeText += ": " + view.State.Detail
 	}

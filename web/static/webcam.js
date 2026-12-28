@@ -1,6 +1,7 @@
 /* Remote webcam page: MJPEG over a signed-in same-origin request. */
 (function () {
   "use strict";
+  function L(zh, en) { return (document.documentElement.lang || "").toLowerCase().indexOf("zh") === 0 ? zh : en; }
   var root = document.getElementById("webcam-root");
   if (!root) return;
   var img = document.getElementById("webcam-img");
@@ -43,8 +44,8 @@
       .then(function (r) { return r.arrayBuffer(); }).then(function () {
         var rtt = performance.now() - t0;
         var est = Math.round(rtt / 2 + (1000 / Number(selectedFps())) * 1.5);
-        latencyEl.textContent = "Latency: " + est + " ms";
-      }).catch(function () { latencyEl.textContent = "Latency: N/A"; });
+        latencyEl.textContent = L("延迟：", "Latency: ") + est + " ms";
+      }).catch(function () { latencyEl.textContent = L("延迟：不可用", "Latency: N/A"); });
   }
   function appendPcm(bytes) {
     // Decode little-endian s16 mono and append as float samples to the FIFO.
@@ -81,7 +82,7 @@
     stopAudio();
     if (!micToggle || !micToggle.checked) return;
     if (!(window.AudioContext || window.webkitAudioContext) || !window.fetch) {
-      setAudioStatus("Mic unavailable", "warn");
+      setAudioStatus(L("麦克风不可用", "Mic unavailable"), "warn");
       return;
     }
     try {
@@ -116,11 +117,11 @@
       };
       audioNode.connect(audioCtx.destination);
       audioNode.connect(audioDest);
-      setAudioStatus("Mic connecting", "warn");
+      setAudioStatus(L("麦克风连接中", "Mic connecting"), "warn");
       audioController = new AbortController();
       fetch("/webcam/audio?t=" + Date.now(), { credentials: "same-origin", signal: audioController.signal, cache: "no-store" }).then(function (r) {
         if (!r.ok || !r.body) throw new Error("audio HTTP " + r.status);
-        setAudioStatus("Mic on", "ok");
+        setAudioStatus(L("麦克风已开启", "Mic on"), "ok");
         var reader = r.body.getReader();
         function pump() {
           reader.read().then(function (res) {
@@ -132,9 +133,9 @@
         pump();
       }).catch(function (err) {
         if (err && err.name === "AbortError") return;
-        setAudioStatus("Mic unavailable", "err");
+        setAudioStatus(L("麦克风不可用", "Mic unavailable"), "err");
       });
-    } catch (e) { stopAudio(); setAudioStatus("Mic error", "err"); }
+    } catch (e) { stopAudio(); setAudioStatus(L("麦克风错误", "Mic error"), "err"); }
   }
   function start() {
     if (recorder && recorder.state !== "inactive") stopRecording();
@@ -194,7 +195,7 @@
   }
   function startRecording() {
     if (!streaming || !canvas || !canvas.captureStream || !window.MediaRecorder) {
-      setStatus("Start the live view in a browser with MediaRecorder support to record.", "err");
+      setStatus(L("请在支持 MediaRecorder 的浏览器中开始直播后再录制。", "Start the live view in a browser with MediaRecorder support to record."), "err");
       return;
     }
     var stream = canvas.captureStream(Number(selectedFps()) || 10);
@@ -221,15 +222,15 @@
     drawOverlay();
     recorder.start(1000);
     recordTimer = setInterval(drawOverlay, 100);
-    if (recordBtn) recordBtn.querySelector("span").textContent = "Stop recording";
+    if (recordBtn) recordBtn.querySelector("span").textContent = L("停止录制", "Stop recording");
     setStatus(t("recording", "Recording\u2026"), "ok");
-    if (window.wisputer && window.wisputer.addActivity) window.wisputer.addActivity("webcam-recording", "Webcam recording", "/webcam", 2 * 60 * 60 * 1000);
+    if (window.wisputer && window.wisputer.addActivity) window.wisputer.addActivity("webcam-recording", L("摄像头录制", "Webcam recording"), "/webcam", 2 * 60 * 60 * 1000);
   }
   function stopRecording() {
     if (recordTimer) { clearInterval(recordTimer); recordTimer = null; }
     if (recorder && recorder.state !== "inactive") recorder.stop();
     recorder = null;
-    if (recordBtn) recordBtn.querySelector("span").textContent = "Start recording";
+    if (recordBtn) recordBtn.querySelector("span").textContent = L("开始录制", "Start recording");
     if (streaming) setStatus(t("streaming", "Live"), "ok");
     if (window.wisputer && window.wisputer.removeActivity) window.wisputer.removeActivity("webcam-recording");
   }

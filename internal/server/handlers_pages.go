@@ -44,7 +44,7 @@ func (s *Server) buildDashboard(ctx http.Request) dashboardData {
 	if sess := sessionFrom(&ctx); sess != nil {
 		d.CSRF = sess.CSRF
 	}
-	d.UpdateText = gh0st.UpdateOutcomeText(d.Update.Outcome, d.Update.Why)
+	d.UpdateText = gh0st.UpdateOutcomeTextFor(d.Update.Outcome, d.Update.Why, d.Lang)
 	switch d.Update.Outcome {
 	case "ok":
 		d.UpdateTone = "green"

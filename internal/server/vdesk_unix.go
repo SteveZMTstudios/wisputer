@@ -195,7 +195,7 @@ func stopGroup(cmd *exec.Cmd, done chan struct{}) {
 	}
 }
 
-func waitPort(port int, done chan struct{}, timeout time.Duration) error {
+func waitPort(port int, pid int, done chan struct{}, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	for {
@@ -207,7 +207,9 @@ func waitPort(port int, done chan struct{}, timeout time.Duration) error {
 				return errors.New("wayvnc exited before listening")
 			default:
 			}
-			return nil
+			if portOwnedByPID(port, pid) {
+				return nil
+			}
 		}
 		select {
 		case <-done:
@@ -219,6 +221,51 @@ func waitPort(port int, done chan struct{}, timeout time.Duration) error {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+// portOwnedByPID verifies on Linux that the listening socket on port belongs
+// to pid, closing the bind race after pickPort closes its probe listener.
+func portOwnedByPID(port, pid int) bool {
+	if runtime.GOOS != "linux" {
+		return true
+	}
+	inode := listeningSocketInode(port)
+	if inode == "" {
+		return false
+	}
+	fdDir := fmt.Sprintf("/proc/%d/fd", pid)
+	ents, err := os.ReadDir(fdDir)
+	if err != nil {
+		return false
+	}
+	want := "socket:[" + inode + "]"
+	for _, e := range ents {
+		if link, err := os.Readlink(filepath.Join(fdDir, e.Name())); err == nil && link == want {
+			return true
+		}
+	}
+	return false
+}
+
+func listeningSocketInode(port int) string {
+	hexPort := fmt.Sprintf("%04X", port)
+	for _, name := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			f := strings.Fields(line)
+			if len(f) < 10 || f[3] != "0A" {
+				continue
+			}
+			local := f[1]
+			if i := strings.LastIndexByte(local, ':'); i >= 0 && strings.EqualFold(local[i+1:], hexPort) {
+				return f[9]
+			}
+		}
+	}
+	return ""
 }
 
 func pickPort() (int, error) {
@@ -266,7 +313,7 @@ func startVirtualDesktop(ctx context.Context, p gh0st.Paths) (int, func(), error
 			if err != nil {
 				continue
 			}
-			if err := waitPort(port, done, 8*time.Second); err == nil {
+			if err := waitPort(port, cmd.Process.Pid, done, 8*time.Second); err == nil {
 				return port, func() { stopGroup(cmd, done) }, nil
 			}
 			stopGroup(cmd, done)
@@ -372,7 +419,7 @@ func startVirtualDesktop(ctx context.Context, p gh0st.Paths) (int, func(), error
 		if err != nil {
 			continue
 		}
-		if err := waitPort(port, d, 8*time.Second); err == nil {
+		if err := waitPort(port, c.Process.Pid, d, 8*time.Second); err == nil {
 			wayvnc, vdone = c, d
 			break
 		}
