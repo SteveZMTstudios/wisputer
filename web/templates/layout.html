@@ -6,7 +6,8 @@
   <meta name="csrf-token" content="{{.CSRF}}">
   <meta name="color-scheme" content="light dark">
   <script data-core="1" src="/static/theme-init.js"></script>
-  <link rel="icon" href="/static/icons/device-desktop.svg" type="image/svg+xml">
+  <link rel="icon" href="/static/icons/wisputer.png" type="image/png">
+  <link rel="apple-touch-icon" href="/static/icons/wisputer.png">
   <title>{{.Title }} · wisputer</title>
   <link rel="stylesheet" href="/static/vendor/tabler/tabler.min.css">
   <link rel="stylesheet" href="/static/app.css">
@@ -34,7 +35,7 @@
       </button>
       <h1 class="navbar-brand navbar-brand-autodark">
         <a href="/" class="text-decoration-none text-white d-flex align-items-center gap-2">
-          {{icon "device-desktop"}} <span>wisputer</span>
+          <img src="/static/icons/wisputer.png" alt="" width="24" height="24" class="brand-icon"> <span>wisputer</span>
         </a>
       </h1>
       <div class="collapse navbar-collapse" id="sidebar-menu">

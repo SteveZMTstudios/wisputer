@@ -12,6 +12,8 @@ body.zd-mode > .page > .page-wrapper { margin-left: 0 !important; }
 body.zd-mode #activity-fab, body.zd-mode #activity-panel { display: none !important; }
 html, body { height: 100%; }
 .navbar-vertical .navbar-brand-image { height: 2rem; }
+.brand-icon { flex: none; border-radius: 6px; }
+.brand-icon-lg { border-radius: 8px; }
 .log-pre {
   max-height: 60vh;
   overflow: auto;
