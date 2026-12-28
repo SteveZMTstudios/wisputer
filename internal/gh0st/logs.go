@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,7 +23,7 @@ var SystemLogUnits = []string{
 
 // JournalArgs builds a safe journalctl argv. source is "user", "system", or
 // "dmesg" (handled directly by ReadLogs). For user logs unit defaults to
-// gh0st.service and may only be gh0st.service; for system logs unit must be in
+// gh0st.service or APPLaunch.service; for system logs unit must be in
 // SystemLogUnits or empty (all).
 func JournalArgs(source, unit string, lines int) ([]string, error) {
 	if lines <= 0 {
@@ -89,12 +88,10 @@ func ReadLogs(ctx context.Context, r runner.Runner, p Paths, source, unit string
 	if source == "dmesg" {
 		return ReadDmesg(ctx, r, lines)
 	}
-	if (source == "" || source == "user") && !p.IsGh0stOS() {
-		if fi, err := os.Stat(p.AppsStock); err != nil || !fi.IsDir() {
-			// A generic Linux system has no APPLaunch user unit: its daemon
-			// logs live in the system journal under wisputer.service.
-			source, unit = "system", "wisputer.service"
-		}
+	if (source == "" || source == "user") && p.Platform() == PlatformLinux {
+		// A generic Linux system has no launcher user unit: the daemon logs
+		// live in the system journal under wisputer.service.
+		source, unit = "system", "wisputer.service"
 	}
 	args, err := JournalArgs(source, unit, lines)
 	if err != nil {
@@ -104,7 +101,7 @@ func ReadLogs(ctx context.Context, r runner.Runner, p Paths, source, unit string
 		source = "user"
 	}
 	if source == "user" && unit == "" {
-		unit = "gh0st.service"
+		unit = p.UserJournalUnit()
 	}
 	jc := p.Journalctl
 	if jc == "" {

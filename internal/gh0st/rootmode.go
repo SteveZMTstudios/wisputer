@@ -1,6 +1,8 @@
 package gh0st
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/user"
 	"strconv"
@@ -13,16 +15,22 @@ import (
 // uid==0 shortcut.
 func IsRoot() bool { return os.Geteuid() == 0 }
 
-// DeviceUID resolves a login name to its numeric uid. Falls back to 1000 when
-// the account cannot be looked up (e.g. in host unit tests).
-func DeviceUID(name string) int {
+// DeviceUID resolves a login name to its numeric uid. It refuses root and
+// missing accounts instead of guessing an identity.
+func DeviceUID(name string) (int, error) {
 	if name == "" {
-		name = "steve"
+		return 0, errors.New("device user is empty")
 	}
-	if u, err := user.Lookup(name); err == nil {
-		if n, err := strconv.Atoi(u.Uid); err == nil {
-			return n
-		}
+	u, err := user.Lookup(name)
+	if err != nil {
+		return 0, fmt.Errorf("device user %q not found", name)
 	}
-	return 1000
+	uid, err := strconv.Atoi(u.Uid)
+	if err != nil || uid < 0 {
+		return 0, fmt.Errorf("device user %q has invalid uid %q", name, u.Uid)
+	}
+	if uid == 0 {
+		return 0, fmt.Errorf("device user %q must not be root", name)
+	}
+	return uid, nil
 }

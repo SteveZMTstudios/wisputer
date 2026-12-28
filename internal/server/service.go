@@ -575,7 +575,9 @@ func (s *Server) inspectUpload(ctx context.Context, tr i18n.Translator, up *Uplo
 	} else if err := gh0st.CheckInstallPlan(plan); err != nil {
 		planErr = err.Error()
 	}
-	s.Uploads.SetInspection(up.ID, ctrl, plan, planErr)
+	if err := s.Uploads.SetInspection(up.ID, ctrl, plan, planErr); err != nil {
+		return "", err
+	}
 	return planErr, nil
 }
 

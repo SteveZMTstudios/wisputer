@@ -103,3 +103,82 @@ func TestFileArchiveAndPreview(t *testing.T) {
 		t.Fatalf("preview missing CSP sandbox header: %q", csp)
 	}
 }
+
+func TestTrustedProxyHTTPS(t *testing.T) {
+	e := newTestEnv(t)
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	req := httptest.NewRequest("GET", "http://example.test/", nil)
+	req.RemoteAddr = "203.0.113.5:1234"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rec := httptest.NewRecorder()
+	e.srv.securityHeaders(next).ServeHTTP(rec, req)
+	if rec.Header().Get("Strict-Transport-Security") != "" {
+		t.Error("untrusted X-Forwarded-Proto enabled HSTS")
+	}
+	rec = httptest.NewRecorder()
+	e.srv.setSessionCookie(rec, req, "tok", 60)
+	if strings.Contains(rec.Header().Get("Set-Cookie"), "Secure") {
+		t.Error("untrusted X-Forwarded-Proto set Secure cookie")
+	}
+
+	cfg := config.Default()
+	cfg.TrustedProxies = []string{"127.0.0.1/32"}
+	if err := e.srv.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	req.RemoteAddr = "127.0.0.1:5555"
+	rec = httptest.NewRecorder()
+	e.srv.securityHeaders(next).ServeHTTP(rec, req)
+	if rec.Header().Get("Strict-Transport-Security") == "" {
+		t.Error("trusted proxy HTTPS did not enable HSTS")
+	}
+	rec = httptest.NewRecorder()
+	e.srv.setSessionCookie(rec, req, "tok", 60)
+	if !strings.Contains(rec.Header().Get("Set-Cookie"), "Secure") {
+		t.Error("trusted proxy HTTPS did not set Secure cookie")
+	}
+	if !e.srv.requestIsHTTPS(req) {
+		t.Error("trusted proxy HTTPS not detected")
+	}
+}
+
+func TestMaxBodyKBConfig(t *testing.T) {
+	e := newTestEnv(t)
+	cfg := config.Default()
+	cfg.Limits.MaxBodyKB = 1
+	if err := e.srv.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.srv.maxBodyBytes(); got != 1024 {
+		t.Fatalf("maxBodyBytes = %d, want 1024", got)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/prefs", strings.NewReader(`{"lang":"`+strings.Repeat("x", 2048)+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	var dst map[string]string
+	if e.srv.decodeJSONBody(rec, req, &dst) {
+		t.Fatal("oversized JSON body accepted")
+	}
+}
+
+func TestFileLinksEscapeQueryValues(t *testing.T) {
+	e := newTestEnv(t)
+	name := "a+b#c&d.txt"
+	full := filepath.Join(e.home, name)
+	if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cookies, _ := e.login("")
+	rec := e.do("GET", "/files?path="+url.QueryEscape(e.home), nil, nil, cookies...)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("files page = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	want := "/files/download?path=" + url.QueryEscape(full)
+	if !strings.Contains(body, want) {
+		t.Fatalf("download link not query-escaped; want %q in page", want)
+	}
+	if strings.Contains(body, "/files/download?path="+full) {
+		t.Fatal("raw file path leaked into href query")
+	}
+}

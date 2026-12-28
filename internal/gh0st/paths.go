@@ -19,11 +19,12 @@ type Paths struct {
 	Home string
 
 	// User desktop/app directories (read).
-	AppsOurs    string // /usr/share/gh0st/applications
-	AppsStock   string // /usr/share/APPLaunch/applications
-	IconRoot    string // /usr/share/APPLaunch
-	Terminal    string // gh0st-term executable (Terminal=true apps need it)
-	TryExecDirs []string
+	AppsOurs      string // /usr/share/gh0st/applications
+	AppsStock     string // /usr/share/APPLaunch/applications
+	StockLauncher string // stock Cardputer Zero APPLaunch binary
+	IconRoot      string // /usr/share/APPLaunch
+	Terminal      string // gh0st-term executable (Terminal=true apps need it)
+	TryExecDirs   []string
 
 	// User configuration (read/write).
 	Settings   string // ~/.config/gh0st/settings.json
@@ -90,12 +91,13 @@ func DefaultPaths() Paths {
 	}
 	stateDir := config.DefaultStateDir()
 	p := Paths{
-		Home:        home,
-		AppsOurs:    "/usr/share/gh0st/applications",
-		AppsStock:   "/usr/share/APPLaunch/applications",
-		IconRoot:    "/usr/share/APPLaunch",
-		Terminal:    "/usr/bin/gh0st-term",
-		TryExecDirs: []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"},
+		Home:          home,
+		AppsOurs:      "/usr/share/gh0st/applications",
+		AppsStock:     "/usr/share/APPLaunch/applications",
+		StockLauncher: "/usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch",
+		IconRoot:      "/usr/share/APPLaunch",
+		Terminal:      "/usr/bin/gh0st-term",
+		TryExecDirs:   []string{"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"},
 
 		Settings:   filepath.Join(home, ".config/gh0st/settings.json"),
 		Config:     filepath.Join(home, ".config/cardputerzero/config.json"),
@@ -145,6 +147,7 @@ func DefaultPaths() Paths {
 	}
 	override(&p.AppsOurs, "WISPUTER_APPS_OURS")
 	override(&p.AppsStock, "WISPUTER_APPS_STOCK")
+	override(&p.StockLauncher, "WISPUTER_STOCK_LAUNCHER")
 	override(&p.IconRoot, "WISPUTER_ICON_ROOT")
 	override(&p.Settings, "WISPUTER_SETTINGS")
 	override(&p.Config, "WISPUTER_GH0ST_CONFIG")

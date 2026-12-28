@@ -83,8 +83,8 @@ func TestSessionRevocation(t *testing.T) {
 	if _, ok := st.Lookup(t1, now); ok {
 		t.Error("revoked token still valid")
 	}
-	if n := st.RevokeAll(t2); n != 1 {
-		t.Errorf("RevokeAll removed %d, want 1", n)
+	if n, err := st.RevokeAll(t2); err != nil || n != 1 {
+		t.Errorf("RevokeAll removed %d, want 1 (err=%v)", n, err)
 	}
 	if _, ok := st.Lookup(t3, now); ok {
 		t.Error("RevokeAll kept other session")
@@ -92,11 +92,11 @@ func TestSessionRevocation(t *testing.T) {
 	if _, ok := st.Lookup(t2, now); !ok {
 		t.Error("RevokeAll removed kept session")
 	}
-	if st.RevokeID(s2.ID) != true {
-		t.Error("RevokeID failed")
+	if ok, err := st.RevokeID(s2.ID); err != nil || !ok {
+		t.Errorf("RevokeID failed: ok=%v err=%v", ok, err)
 	}
-	if st.RevokeID("nope") {
-		t.Error("RevokeID accepted unknown id")
+	if ok, err := st.RevokeID("nope"); err != nil || ok {
+		t.Errorf("RevokeID unknown id: ok=%v err=%v", ok, err)
 	}
 	_ = s1
 	list := st.List(now)
@@ -242,5 +242,68 @@ func TestSessionValidDoesNotSlide(t *testing.T) {
 	st.Revoke(tok)
 	if st.Valid(tok, now.Add(time.Minute)) {
 		t.Error("revoked session valid")
+	}
+}
+
+func TestStorePersistenceFailureKeepsState(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	blocker := filepath.Join(dir, "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := NewStore(filepath.Join(blocker, "sessions.json"))
+	if _, _, err := st.Create("pair", "1.1.1.1", "ua", now, time.Hour, true); err == nil {
+		t.Fatal("Create succeeded with an unwritable path")
+	}
+	if st.Count(now) != 0 {
+		t.Fatal("failed Create mutated the in-memory store")
+	}
+
+	goodDir := t.TempDir()
+	st = NewStore(filepath.Join(goodDir, "sessions.json"))
+	tok, _, err := st.Create("pair", "1.1.1.1", "ua", now, time.Hour, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(goodDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(goodDir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Revoke(tok); err == nil {
+		t.Fatal("Revoke succeeded with an unwritable path")
+	}
+	if !st.Valid(tok, now.Add(time.Minute)) {
+		t.Fatal("failed Revoke dropped the live session from memory")
+	}
+}
+
+func TestPasskeyStorePersistenceFailure(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "passkeys.json")
+	st := NewPasskeyStore(path)
+	c := PasskeyCredential{ID: "a", PublicKeyX: "x", PublicKeyY: "y"}
+	if err := st.Add(c); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := st.Remove("a"); err == nil || removed {
+		t.Fatalf("Remove succeeded on unwritable path: removed=%v err=%v", removed, err)
+	}
+	if _, ok := st.Find("a"); !ok {
+		t.Fatal("failed Remove dropped credential from memory")
+	}
+	if err := st.UpdateCounter("a", 9, time.Now()); err == nil {
+		t.Fatal("UpdateCounter succeeded on unwritable path")
+	}
+	if got, _ := st.Find("a"); got.SignCount != 0 {
+		t.Fatalf("failed UpdateCounter mutated memory: %+v", got)
 	}
 }

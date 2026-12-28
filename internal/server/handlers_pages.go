@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -225,7 +226,7 @@ func (s *Server) handleStoreDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	view := gh0st.LoadStoreView(s.P)
 	if view.Catalog == nil {
-		http.Redirect(w, r, "/store?msg="+tr.T("还没有 M5 应用列表，先刷新", "No M5 app list yet; refresh it first"), http.StatusSeeOther)
+		http.Redirect(w, r, "/store?msg="+url.QueryEscape(tr.T("还没有 M5 应用列表，先刷新", "No M5 app list yet; refresh it first")), http.StatusSeeOther)
 		return
 	}
 	app, ok := view.Catalog.Find(pkg)
@@ -436,13 +437,7 @@ func (s *Server) packageJobViewFor(r *http.Request, tr i18n.Translator, id strin
 	// Return the retained on-disk log as a terminal history record instead of
 	// leaving the HTMX poll stuck on a 404.
 	lines := []string{}
-	if data, err := os.ReadFile(filepath.Join(s.P.StateDir, "jobs", id+".log")); err == nil {
-		raw := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
-		if len(raw) > 300 {
-			raw = raw[len(raw)-300:]
-		}
-		lines = raw
-	}
+	lines = readJobLogTail(filepath.Join(s.P.StateDir, "jobs", id+".log"), 300, maxJobLogBytes)
 	v.Job = &Job{
 		ID: id, Kind: "history", State: "history",
 		Title: tr.T("服务重启前的软件包任务记录", "Package job record from before the service restart"),

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -170,12 +171,18 @@ func TestGh0stPlatformDetection(t *testing.T) {
 	if !env.paths.IsGh0stOS() {
 		t.Error("fixture with /usr/share/gh0st/applications should be Gh0st OS")
 	}
+	if env.paths.Platform() != gh0st.PlatformGh0st {
+		t.Errorf("platform = %q", env.paths.Platform())
+	}
 	if env.paths.UserJournalUnit() != "gh0st.service" {
 		t.Errorf("journal unit = %q", env.paths.UserJournalUnit())
 	}
 	env.simulateStock()
 	if env.paths.IsGh0stOS() {
-		t.Error("fixture without Gh0st files should be stock")
+		t.Error("fixture without Gh0st files should not be Gh0st OS")
+	}
+	if env.paths.Platform() != gh0st.PlatformStock {
+		t.Errorf("stock platform = %q", env.paths.Platform())
 	}
 	if env.paths.UserJournalUnit() != "APPLaunch.service" {
 		t.Errorf("stock journal unit = %q", env.paths.UserJournalUnit())
@@ -189,5 +196,33 @@ func TestGh0stPlatformDetection(t *testing.T) {
 		if st.Isolation != "" || st.Running != "unknown" || st.RootAccess != "" || st.Pinned || st.Background {
 			t.Errorf("stock state for %s = %+v", a.Stem, st)
 		}
+	}
+
+	env.simulateLinux()
+	if env.paths.Platform() != gh0st.PlatformLinux {
+		t.Errorf("generic Linux platform = %q", env.paths.Platform())
+	}
+	if env.paths.UserJournalUnit() != "wisputer.service" {
+		t.Errorf("Linux journal unit = %q", env.paths.UserJournalUnit())
+	}
+	caps := env.srv.Sys.DetectCapabilities(context.Background())
+	if caps.HasLauncher || caps.IsGh0stOS {
+		t.Errorf("generic Linux caps = %+v", caps)
+	}
+	cookies, _ := env.login(testPassword)
+	rec := env.do("GET", "/api/logs?source=user&lines=5", nil, func(r *http.Request) {
+		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	}, cookies...)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/logs on Linux = %d", rec.Code)
+	}
+	var logs struct {
+		Data gh0st.LogBatch `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &logs); err != nil {
+		t.Fatal(err)
+	}
+	if logs.Data.Source != "system" || logs.Data.Unit != "wisputer.service" {
+		t.Errorf("Linux logs source/unit = %q/%q, want system/wisputer.service", logs.Data.Source, logs.Data.Unit)
 	}
 }

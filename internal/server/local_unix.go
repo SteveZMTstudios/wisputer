@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -82,8 +83,15 @@ func (s *Server) ServeLocal(ctx context.Context) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	deviceUID := gh0st.DeviceUID(cfg.Auth.DeviceUser)
 	root := gh0st.IsRoot()
+	deviceUID := -1
+	if root {
+		uid, err := gh0st.DeviceUID(cfg.Auth.DeviceUser)
+		if err != nil {
+			return fmt.Errorf("resolve device user: %w", err)
+		}
+		deviceUID = uid
+	}
 	if root {
 		// The daemon is root but the TUI runs as the device user: the
 		// directory must be reachable and the socket owned by that user so
@@ -124,7 +132,7 @@ func (s *Server) ServeLocal(ctx context.Context) error {
 		Handler:           s.LocalHandler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		WriteTimeout:      120 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
 	go func() {

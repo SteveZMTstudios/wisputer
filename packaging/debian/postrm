@@ -1,6 +1,25 @@
 #!/bin/sh
 set -e
 
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    # Remove only the drop-in written by postinst; keep any admin overrides.
+    DROPIN=/etc/systemd/system/wisputer.service.d/10-device-user.conf
+    if [ -f "$DROPIN" ] || [ -L "$DROPIN" ]; then
+        unlink "$DROPIN"
+    fi
+    rmdir /etc/systemd/system/wisputer.service.d 2>/dev/null || true
+fi
+
+if [ "$1" = "purge" ]; then
+    # Remove state left by older versions that kept config/state outside
+    # $HOME. find is scoped to the two exact legacy directories.
+    for legacy in /etc/wisputer /var/lib/wisputer; do
+        if [ -d "$legacy" ] && [ ! -L "$legacy" ]; then
+            find "$legacy" -xdev -depth -delete 2>/dev/null || true
+        fi
+    done
+fi
+
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
 fi

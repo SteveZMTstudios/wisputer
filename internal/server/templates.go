@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -56,13 +57,11 @@ func (s *Server) langFor(r *http.Request) i18n.Lang {
 	return i18n.FromAcceptLanguage(r.Header.Get("Accept-Language"))
 }
 
-// apiLang picks the language for JSON calls: ?lang=, then Accept-Language.
+// apiLang picks the language for JSON calls: ?lang= override, then the same
+// cookie/persisted-preference/Accept-Language order as HTML pages.
 func (s *Server) apiLang(r *http.Request) i18n.Translator {
 	if l := i18n.Normalize(r.URL.Query().Get("lang")); l != "" {
 		return i18n.New(l)
-	}
-	if h := r.Header.Get("Accept-Language"); h != "" {
-		return i18n.New(i18n.FromAcceptLanguage(h))
 	}
 	return i18n.New(s.langFor(r))
 }
@@ -89,6 +88,7 @@ func (s *Server) handleLang(w http.ResponseWriter, r *http.Request) {
 func (s *Server) loadTemplates() error {
 	funcs := template.FuncMap{
 		"icon":       iconFunc,
+		"urlquery":   url.QueryEscape,
 		"humanBytes": humanBytes,
 		"mulKB": func(v any) uint64 {
 			switch x := v.(type) {
@@ -107,7 +107,6 @@ func (s *Server) loadTemplates() error {
 		},
 		"humanUptime": humanUptime,
 		"fmtTime":     func(sec int64) string { return unixTime(sec).Format("2006-01-02 15:04:05") },
-		"since":       func(sec int64) string { return humanAgo(time.Since(unixTime(sec))) },
 		"add":         func(a, b int) int { return a + b },
 		"sub":         func(a, b int) int { return a - b },
 		"sub64": func(a, b uint64) uint64 {
@@ -133,8 +132,12 @@ func (s *Server) loadTemplates() error {
 			return v
 		},
 		"short": func(s string, n int) string {
-			if len(s) > n {
-				return s[:n]
+			r := []rune(s)
+			if n < 0 {
+				return ""
+			}
+			if len(r) > n {
+				return string(r[:n])
 			}
 			return s
 		},
@@ -235,7 +238,7 @@ func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 	p := Page{
 		Translator: s.langForReq(r),
 		Title:      title, Nav: nav, Hostname: s.hostname(), Version: s.Version,
-		CSRF: csrf, Path: r.URL.Path, Session: sess, HTTPS: r.TLS != nil, Flash: flashFromQuery(r),
+		CSRF: csrf, Path: r.URL.Path, Session: sess, HTTPS: s.requestIsHTTPS(r), Flash: flashFromQuery(r),
 		Caps: s.Sys.DetectCapabilities(r.Context()), Data: data,
 	}
 	t, ok := s.Pages[pageFile]
@@ -305,22 +308,6 @@ func (s *Server) renderReauth(w http.ResponseWriter, r *http.Request, action str
 }
 
 func unixTime(sec int64) time.Time { return time.Unix(sec, 0) }
-
-func humanAgo(d time.Duration) string {
-	if d < 0 {
-		d = -d
-	}
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%d 秒前", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%d 分钟前", int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%d 小时前", int(d.Hours()))
-	default:
-		return fmt.Sprintf("%d 天前", int(d.Hours()/24))
-	}
-}
 
 func humanUptime(seconds float64) string {
 	s := int64(seconds)

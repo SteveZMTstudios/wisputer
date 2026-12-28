@@ -93,7 +93,11 @@ func (h Helper) Run(ctx context.Context, verb []string, password []byte) HelperR
 		// euid 0).
 		req.Path = helper
 		req.Args = append([]string(nil), verb...)
-		req.Env = append(runner.CleanEnv(h.P.Home), "PKEXEC_UID="+strconv.Itoa(DeviceUID(h.DeviceUser())))
+		deviceUID, err := DeviceUID(h.DeviceUser())
+		if err != nil {
+			return HelperResult{Code: HelperFailed, ExecErr: err.Error()}
+		}
+		req.Env = append(runner.CleanEnv(h.P.Home), "PKEXEC_UID="+strconv.Itoa(deviceUID))
 	} else {
 		req.Path = pkexec
 		req.Args = append([]string{helper}, verb...)

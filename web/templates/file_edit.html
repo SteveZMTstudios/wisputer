@@ -3,7 +3,7 @@
   <div class="card-header">
     <h3 class="card-title">{{icon "edit"}} {{.T "文本编辑器" "Text editor"}} · {{default .Name "-"}}</h3>
     <div class="card-actions btn-list">
-      {{if .Parent}}<a class="btn btn-sm btn-outline-secondary" href="/files?path={{.Parent}}">{{icon "arrow-left"}} {{.T "返回文件夹" "Back to folder"}}</a>{{end}}
+      {{if .Parent}}<a class="btn btn-sm btn-outline-secondary" href="/files?path={{urlquery .Parent}}">{{icon "arrow-left"}} {{.T "返回文件夹" "Back to folder"}}</a>{{end}}
     </div>
   </div>
   <div class="card-body">

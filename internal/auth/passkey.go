@@ -38,11 +38,11 @@ func NewPasskeyStore(path string) *PasskeyStore {
 	return s
 }
 
-func (s *PasskeyStore) saveLocked() error {
+func (s *PasskeyStore) saveLocked(creds []PasskeyCredential) error {
 	if s.path == "" {
 		return nil
 	}
-	data, err := json.MarshalIndent(s.creds, "", "  ")
+	data, err := json.MarshalIndent(creds, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -117,34 +117,52 @@ func (s *PasskeyStore) Add(c PasskeyCredential) error {
 			return errors.New("credential already registered")
 		}
 	}
-	s.creds = append(s.creds, c)
-	return s.saveLocked()
+	next := append(append([]PasskeyCredential(nil), s.creds...), c)
+	if err := s.saveLocked(next); err != nil {
+		return err
+	}
+	s.creds = next
+	return nil
 }
 
 func (s *PasskeyStore) UpdateCounter(id string, count uint32, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range s.creds {
-		if s.creds[i].ID == id {
-			s.creds[i].SignCount = count
-			s.creds[i].LastUsed = now
-			return s.saveLocked()
+	next := append([]PasskeyCredential(nil), s.creds...)
+	for i := range next {
+		if next[i].ID == id {
+			next[i].SignCount = count
+			next[i].LastUsed = now
+			if err := s.saveLocked(next); err != nil {
+				return err
+			}
+			s.creds = next
+			return nil
 		}
 	}
 	return errors.New("credential not found")
 }
 
-func (s *PasskeyStore) Remove(id string) bool {
+func (s *PasskeyStore) Remove(id string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range s.creds {
-		if s.creds[i].ID == id {
-			s.creds = append(s.creds[:i], s.creds[i+1:]...)
-			_ = s.saveLocked()
-			return true
+	next := make([]PasskeyCredential, 0, len(s.creds))
+	found := false
+	for _, c := range s.creds {
+		if c.ID == id {
+			found = true
+			continue
 		}
+		next = append(next, c)
 	}
-	return false
+	if !found {
+		return false, nil
+	}
+	if err := s.saveLocked(next); err != nil {
+		return false, err
+	}
+	s.creds = next
+	return true, nil
 }
 
 func (s *PasskeyStore) UserHandle() string {

@@ -20,7 +20,7 @@ const (
 var errNoSoundPlayer = errors.New("no audio player found (need paplay, pw-cat or aplay)")
 
 // soundBackend describes one raw-PCM-capable player. All backends receive the
-// same 22.05 kHz mono s16le stream on stdin, so playback never depends on
+// same 48 kHz mono s16le stream on stdin, so playback never depends on
 // codec decoding in the player and loops without restarting it.
 type soundBackend struct {
 	path string

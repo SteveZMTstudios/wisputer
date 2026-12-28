@@ -402,7 +402,7 @@ func (m *Model) runAction(pa *pendingAction) tea.Cmd {
 		var out struct {
 			Message string `json:"message"`
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		err := c.Post(ctx, pa.Path, lang, body, &out)
 		return actionDoneMsg{msg: out.Message, err: err, pending: pa}

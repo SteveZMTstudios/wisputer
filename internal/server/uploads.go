@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"wisputer/internal/config"
 	"wisputer/internal/gh0st"
 )
 
@@ -102,7 +103,21 @@ func (u *UploadStore) loadMeta() {
 }
 
 // MaxBytes is the configured upload limit.
-func (u *UploadStore) MaxBytes() int64 { return u.maxBytes }
+func (u *UploadStore) MaxBytes() int64 {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.maxBytes
+}
+
+// SetMaxBytes updates the per-upload limit for subsequent uploads.
+func (u *UploadStore) SetMaxBytes(n int64) {
+	if n <= 0 {
+		n = 256 << 20
+	}
+	u.mu.Lock()
+	u.maxBytes = n
+	u.mu.Unlock()
+}
 
 // Create stages a streamed upload into a random file. The caller closes the
 // returned cleanup function's file by returning; Create itself copies from r.
@@ -136,33 +151,38 @@ func (u *UploadStore) Create(r io.Reader, clientName string) (*Upload, error) {
 	}
 	up := &Upload{ID: id, FileName: filepath.Base(clientName), Path: path, Size: n,
 		SHA256: hex.EncodeToString(h.Sum(nil)), Created: time.Now()}
+	if err := u.saveMeta(up); err != nil {
+		_ = os.Remove(path)
+		return nil, err
+	}
+	u.CleanupOlderThan(24 * time.Hour)
 	u.mu.Lock()
 	u.items[id] = up
 	u.mu.Unlock()
-	u.saveMeta(up)
 	return up, nil
 }
 
-func (u *UploadStore) saveMeta(up *Upload) {
+func (u *UploadStore) saveMeta(up *Upload) error {
 	m := uploadMeta{ID: up.ID, FileName: up.FileName, Size: up.Size, SHA256: up.SHA256,
 		Control: up.Control, Plan: up.Plan, PlanError: up.PlanError, Created: up.Created}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
-	_ = os.WriteFile(filepath.Join(u.dir, up.ID+".json"), data, 0o600)
+	return config.WriteAtomic(filepath.Join(u.dir, up.ID+".json"), data, 0o600)
 }
 
 // SetInspection stores validation/simulation results.
-func (u *UploadStore) SetInspection(id string, ctrl gh0st.DebControl, plan gh0st.AptPlan, planErr string) {
+func (u *UploadStore) SetInspection(id string, ctrl gh0st.DebControl, plan gh0st.AptPlan, planErr string) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if up, ok := u.items[id]; ok {
 		up.Control = ctrl
 		up.Plan = plan
 		up.PlanError = planErr
-		u.saveMeta(up)
+		return u.saveMeta(up)
 	}
+	return nil
 }
 
 // Get returns a copy of the upload record.

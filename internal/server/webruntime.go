@@ -259,7 +259,7 @@ func (s *Server) apiWeb(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiWebToggle(w http.ResponseWriter, r *http.Request) {
 	tr := s.apiLang(r)
 	var body webToggleReq
-	if !decodeJSONBody(w, r, &body) {
+	if !s.decodeJSONBody(w, r, &body) {
 		return
 	}
 	if body.Enabled == nil {

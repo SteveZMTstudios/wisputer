@@ -78,8 +78,8 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	r.Body = http.MaxBytesReader(w, r.Body, 8*1024)
-	if !loginOriginAllowed(r) {
+	r.Body = http.MaxBytesReader(w, r.Body, s.maxBodyBytes())
+	if !s.loginOriginAllowed(r) {
 		s.renderLogin(w, r, http.StatusForbidden, tr.T("已拒绝跨站登录请求", "Cross-site login request blocked"), "")
 		return
 	}
@@ -124,16 +124,18 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 		s.renderLoginWithState(w, r, http.StatusInternalServerError, tr.T("无法创建会话", "Could not create a session"), next, temporary)
 		return
 	}
-	setSessionCookie(w, r, token, maxAge)
+	s.setSessionCookie(w, r, token, maxAge)
 	s.log.Info("browser paired", "ip", ip, "session", sess.ID)
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if tok := sessionToken(r); tok != "" {
-		s.Sessions.Revoke(tok)
+		if err := s.Sessions.Revoke(tok); err != nil {
+			s.log.Error("persist session revoke", "err", err)
+		}
 	}
-	setSessionCookie(w, r, "", -1)
+	s.setSessionCookie(w, r, "", -1)
 	if isHTMX(r) {
 		w.Header().Set("HX-Redirect", "/login")
 		w.WriteHeader(http.StatusOK)

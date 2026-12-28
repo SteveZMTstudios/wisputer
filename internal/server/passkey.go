@@ -21,7 +21,13 @@ import (
 	"wisputer/internal/auth"
 )
 
-const passkeyCookie = "wisputer_webauthn"
+const (
+	passkeyCookie    = "wisputer_webauthn"
+	maxWebauthnItems = 128
+	maxCBORDepth     = 8
+	maxCBORItems     = 64
+	maxCBORBytes     = 1 << 20
+)
 
 type webauthnChallenge struct {
 	kind       string
@@ -59,6 +65,18 @@ func (m *webauthnManager) put(c webauthnChallenge, now time.Time) (string, []byt
 			delete(m.items, k)
 		}
 	}
+	if len(m.items) >= maxWebauthnItems {
+		var oldestKey string
+		var oldest time.Time
+		for k, v := range m.items {
+			if oldestKey == "" || v.expires.Before(oldest) {
+				oldestKey, oldest = k, v.expires
+			}
+		}
+		if oldestKey != "" {
+			delete(m.items, oldestKey)
+		}
+	}
 	m.items[id] = c
 	m.mu.Unlock()
 	return id, chBytes, nil
@@ -82,8 +100,8 @@ func unb64u(s string) ([]byte, error) {
 }
 
 // passkeyRP derives RP ID and origin from the HTTPS host the browser used.
-func passkeyRP(r *http.Request) (string, string, error) {
-	hostPort := strings.TrimSpace(r.Host)
+func (s *Server) passkeyRP(r *http.Request) (string, string, error) {
+	hostPort := s.requestHost(r)
 	if hostPort == "" {
 		return "", "", errors.New("missing Host")
 	}
@@ -93,18 +111,15 @@ func passkeyRP(r *http.Request) (string, string, error) {
 	} else if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
 		host = strings.Trim(host, "[]")
 	}
-	scheme := "https"
-	if r.TLS == nil {
-		scheme = "http"
-	}
-	if r.TLS == nil && host != "localhost" && host != "127.0.0.1" && host != "::1" {
+	scheme := s.requestScheme(r)
+	if scheme != "https" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
 		return "", "", errors.New("Passkeys require HTTPS and a domain name (or localhost for development)")
 	}
 	return host, scheme + "://" + hostPort, nil
 }
 
-func setPasskeyCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: passkeyCookie, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: maxAge})
+func (s *Server) setPasskeyCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: passkeyCookie, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.requestIsHTTPS(r), MaxAge: maxAge})
 }
 
 func (s *Server) passkeyChallengeCookie(r *http.Request) string {
@@ -115,13 +130,25 @@ func (s *Server) passkeyChallengeCookie(r *http.Request) string {
 	return c.Value
 }
 
-func passkeyChallengeFor(w http.ResponseWriter, r *http.Request, id string) {
-	setPasskeyCookie(w, r, id, 300)
+func (s *Server) passkeyChallengeFor(w http.ResponseWriter, r *http.Request, id string) {
+	s.setPasskeyCookie(w, r, id, 300)
 }
 
 // --- minimal CBOR decoder (definite lengths) ---------------------------------
 
-func cborDecode(data []byte) (any, []byte, error) {
+func cborDecode(data []byte) (value any, rest []byte, err error) {
+	defer func() {
+		if recover() != nil {
+			value, rest, err = nil, nil, errors.New("invalid CBOR")
+		}
+	}()
+	return cborDecodeDepth(data, 0)
+}
+
+func cborDecodeDepth(data []byte, depth int) (any, []byte, error) {
+	if depth > maxCBORDepth {
+		return nil, nil, errors.New("CBOR nesting too deep")
+	}
 	if len(data) == 0 {
 		return nil, nil, errors.New("empty CBOR")
 	}
@@ -160,7 +187,7 @@ func cborDecode(data []byte) (any, []byte, error) {
 		return nil, nil, errors.New("unsupported CBOR length")
 	}
 	readN := func(n uint64) ([]byte, error) {
-		if n > uint64(len(data)-pos) {
+		if n > maxCBORBytes || n > uint64(len(data)-pos) {
 			return nil, errors.New("truncated CBOR payload")
 		}
 		b := data[pos : pos+int(n)]
@@ -169,8 +196,14 @@ func cborDecode(data []byte) (any, []byte, error) {
 	}
 	switch major {
 	case 0:
+		if val > uint64(^uint64(0)>>1) {
+			return nil, nil, errors.New("CBOR integer overflow")
+		}
 		return int64(val), data[pos:], nil
 	case 1:
+		if val > uint64(^uint64(0)>>1) {
+			return nil, nil, errors.New("CBOR integer overflow")
+		}
 		return -1 - int64(val), data[pos:], nil
 	case 2:
 		b, err := readN(val)
@@ -185,12 +218,15 @@ func cborDecode(data []byte) (any, []byte, error) {
 		}
 		return string(b), data[pos:], nil
 	case 4:
-		arr := make([]any, 0, val)
 		rest := data[pos:]
+		if val > maxCBORItems || val > uint64(len(rest)) {
+			return nil, nil, errors.New("CBOR array too large")
+		}
+		arr := make([]any, 0, int(val))
 		for i := uint64(0); i < val; i++ {
 			var v any
 			var err error
-			v, rest, err = cborDecode(rest)
+			v, rest, err = cborDecodeDepth(rest, depth+1)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -198,16 +234,19 @@ func cborDecode(data []byte) (any, []byte, error) {
 		}
 		return arr, rest, nil
 	case 5:
-		mp := map[any]any{}
 		rest := data[pos:]
+		if val > maxCBORItems || val > uint64(len(rest))/2 {
+			return nil, nil, errors.New("CBOR map too large")
+		}
+		mp := make(map[any]any, int(val))
 		for i := uint64(0); i < val; i++ {
 			var k, v any
 			var err error
-			k, rest, err = cborDecode(rest)
+			k, rest, err = cborDecodeDepth(rest, depth+1)
 			if err != nil {
 				return nil, nil, err
 			}
-			v, rest, err = cborDecode(rest)
+			v, rest, err = cborDecodeDepth(rest, depth+1)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -220,7 +259,10 @@ func cborDecode(data []byte) (any, []byte, error) {
 		}
 		return mp, rest, nil
 	case 6:
-		return cborDecode(data[pos:])
+		if depth+1 > maxCBORDepth {
+			return nil, nil, errors.New("CBOR nesting too deep")
+		}
+		return cborDecodeDepth(data[pos:], depth+1)
 	case 7:
 		switch ai {
 		case 20:
@@ -375,7 +417,7 @@ func verifyAssertion(clientDataRaw, authData, sig []byte, ch webauthnChallenge, 
 
 func (s *Server) handlePasskeyRegisterOptions(w http.ResponseWriter, r *http.Request) {
 	tr := s.apiLang(r)
-	rpID, origin, err := passkeyRP(r)
+	rpID, origin, err := s.passkeyRP(r)
 	if err != nil {
 		s.writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
@@ -399,7 +441,7 @@ func (s *Server) handlePasskeyRegisterOptions(w http.ResponseWriter, r *http.Req
 		s.writeError(w, r, http.StatusInternalServerError, "failed", err.Error(), 0)
 		return
 	}
-	passkeyChallengeFor(w, r, id)
+	s.passkeyChallengeFor(w, r, id)
 	exclude := []map[string]any{}
 	for _, c := range s.Passkeys.List() {
 		if raw, err := unb64u(c.ID); err == nil {
@@ -437,7 +479,7 @@ type passkeyRegistrationResponse struct {
 func (s *Server) handlePasskeyRegisterVerify(w http.ResponseWriter, r *http.Request) {
 	tr := s.apiLang(r)
 	var body passkeyRegistrationResponse
-	if !decodeJSONBody(w, r, &body) {
+	if !s.decodeJSONBody(w, r, &body) {
 		return
 	}
 	ctx := r.Context()
@@ -447,7 +489,7 @@ func (s *Server) handlePasskeyRegisterVerify(w http.ResponseWriter, r *http.Requ
 		s.writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": tr.T("注册已过期，重试。", "Registration expired. Try again.")})
 		return
 	}
-	setPasskeyCookie(w, r, "", -1)
+	s.setPasskeyCookie(w, r, "", -1)
 	cdRaw, err := unb64u(body.Response.ClientDataJSON)
 	if err != nil {
 		s.writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid clientDataJSON"})
@@ -524,7 +566,17 @@ func (s *Server) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 	if back == "/" {
 		back = "/settings"
 	}
-	if id == "" || !s.Passkeys.Remove(id) {
+	if id == "" {
+		s.redirectFlash(w, r, back, "warning", tr.T("Passkey 不存在或已删除。", "Passkey not found or already removed."))
+		return
+	}
+	removed, err := s.Passkeys.Remove(id)
+	if err != nil {
+		s.log.Error("persist passkey delete", "err", err)
+		s.redirectFlash(w, r, back, "danger", tr.T("无法保存 Passkey 状态", "Could not persist passkey state"))
+		return
+	}
+	if !removed {
 		s.redirectFlash(w, r, back, "warning", tr.T("Passkey 不存在或已删除。", "Passkey not found or already removed."))
 		return
 	}
@@ -532,11 +584,11 @@ func (s *Server) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePasskeyLoginOptions(w http.ResponseWriter, r *http.Request) {
-	if !loginOriginAllowed(r) {
+	if !s.loginOriginAllowed(r) {
 		s.writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "cross-site login request refused"})
 		return
 	}
-	rpID, origin, err := passkeyRP(r)
+	rpID, origin, err := s.passkeyRP(r)
 	if err != nil {
 		s.writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
 		return
@@ -547,7 +599,7 @@ func (s *Server) handlePasskeyLoginOptions(w http.ResponseWriter, r *http.Reques
 		s.writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
-	passkeyChallengeFor(w, r, id)
+	s.passkeyChallengeFor(w, r, id)
 	opts := map[string]any{
 		"challenge": b64u(ch), "rpId": rpID, "timeout": 60000,
 		"userVerification": "preferred", "allowCredentials": []any{},
@@ -570,12 +622,12 @@ type passkeyAssertionResponse struct {
 }
 
 func (s *Server) handlePasskeyLoginVerify(w http.ResponseWriter, r *http.Request) {
-	if !loginOriginAllowed(r) {
+	if !s.loginOriginAllowed(r) {
 		s.writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "cross-site login request refused"})
 		return
 	}
 	var body passkeyAssertionResponse
-	if !decodeJSONBody(w, r, &body) {
+	if !s.decodeJSONBody(w, r, &body) {
 		return
 	}
 	now := s.nowTime()
@@ -598,7 +650,7 @@ func (s *Server) handlePasskeyLoginVerify(w http.ResponseWriter, r *http.Request
 		s.writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "login challenge expired; try again"})
 		return
 	}
-	setPasskeyCookie(w, r, "", -1)
+	s.setPasskeyCookie(w, r, "", -1)
 	credID := body.ID
 	if credID == "" {
 		credID = body.RawID
@@ -633,7 +685,12 @@ func (s *Server) handlePasskeyLoginVerify(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	_ = s.Passkeys.UpdateCounter(cred.ID, counter, now)
+	if err := s.Passkeys.UpdateCounter(cred.ID, counter, now); err != nil {
+		s.log.Error("persist passkey counter", "err", err)
+		s.LoginLim.Fail(limKey, now)
+		s.writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not update passkey counter"})
+		return
+	}
 	s.LoginLim.Success(limKey)
 	cfg := s.Config()
 	lifetime := time.Duration(cfg.Session.RememberDays) * 24 * time.Hour
@@ -646,7 +703,7 @@ func (s *Server) handlePasskeyLoginVerify(w http.ResponseWriter, r *http.Request
 		s.writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "could not create session"})
 		return
 	}
-	setSessionCookie(w, r, token, int(lifetime.Seconds()))
+	s.setSessionCookie(w, r, token, int(lifetime.Seconds()))
 	s.log.Info("passkey login", "ip", ip, "session", sess.ID, "credential", credID[:min(len(credID), 8)])
 	next := safeNext(body.Next)
 	s.writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": next})

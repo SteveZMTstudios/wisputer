@@ -1,6 +1,7 @@
-// Package runner isolates every external command behind one small interface.
-// All production invocations use fixed argv through exec.CommandContext; no
-// caller builds shell strings. Tests substitute a fake Runner.
+// Package runner isolates the main external commands behind one small
+// interface with fixed argv and a timeout. Standalone system probes and
+// streaming helpers still start processes directly; tests substitute a fake
+// Runner where they use this interface.
 package runner
 
 import (

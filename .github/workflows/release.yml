@@ -25,6 +25,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Run tests
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test ./... -count=1
+          for f in packaging/debian/preinst packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm; do
+            [ -f "$f" ] && sh -n "$f"
+          done
+          bash -n scripts/build.sh packaging/build-deb.sh scripts/uninstall.sh
+
       - name: Read version
         id: version
         run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"

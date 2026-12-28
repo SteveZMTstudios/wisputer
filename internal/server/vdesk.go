@@ -211,7 +211,7 @@ func (s *Server) handleVdeskWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if !sameOrigin(r) {
+	if !s.sameOrigin(r) {
 		http.Error(w, "bad origin", http.StatusForbidden)
 		return
 	}

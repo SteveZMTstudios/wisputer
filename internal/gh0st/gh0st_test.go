@@ -594,7 +594,7 @@ func TestDebControlValidation(t *testing.T) {
 	}
 	bad := []DebControl{
 		{Package: "BadName", Version: "1", Architecture: "arm64"},
-		{Package: "ok", Version: "1", Architecture: "amd64"},
+		{Package: "ok", Version: "1", Architecture: "mips64"},
 		{Package: "ok", Version: "1", Architecture: "arm64", Essential: true},
 		{Package: "ok", Version: "1", Architecture: "all", Protected: true},
 		{Package: "gh0st-tools", Version: "1", Architecture: "arm64"},
@@ -608,6 +608,11 @@ func TestDebControlValidation(t *testing.T) {
 	}
 	if err := ValidateDebControl(DebControl{Package: "ok", Version: "1", Architecture: "all"}); err != nil {
 		t.Errorf("arch all rejected: %v", err)
+	}
+	for _, arch := range []string{"arm64", "amd64", "riscv64"} {
+		if err := ValidateDebControl(DebControl{Package: "ok", Version: "1", Architecture: arch}); err != nil {
+			t.Errorf("supported arch %s rejected: %v", arch, err)
+		}
 	}
 }
 
@@ -912,3 +917,31 @@ func TestSudoerSimulateAndVerify(t *testing.T) {
 }
 
 var _ = strings.TrimSpace
+
+func TestDottedConfigEmptyObjectAndTrailingGarbage(t *testing.T) {
+	root := t.TempDir()
+	p := filepath.Join(root, "config.json")
+	if err := os.WriteFile(p, []byte(`{"empty":{},"nested":{"keep":1}} trailing`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := LoadDotted(p); err == nil {
+		t.Fatal("trailing garbage accepted")
+	}
+	if err := os.WriteFile(p, []byte(`{"empty":{},"nested":{"keep":1}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := LoadDotted(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := d["empty"].(map[string]any); !ok {
+		t.Fatalf("empty object not preserved in dotted view: %#v", d["empty"])
+	}
+	out, err := d.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `"empty": {}`) {
+		t.Fatalf("empty object lost on marshal: %s", out)
+	}
+}

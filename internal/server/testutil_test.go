@@ -117,6 +117,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	paths.Home = home
 	paths.AppsOurs = ours
 	paths.AppsStock = stock
+	paths.StockLauncher = filepath.Join(root, "usr/share/APPLaunch/bin/M5CardputerZero-APPLaunch")
 	paths.IconRoot = iconRoot
 	paths.Terminal = filepath.Join(root, "usr/bin/gh0st-term")
 	paths.TryExecDirs = []string{filepath.Join(root, "usr/bin")}
@@ -307,14 +308,32 @@ type testEnvelope struct {
 }
 
 // simulateStock makes the fixture look like the stock Cardputer Zero system:
-// no /usr/share/gh0st/applications directory and no gh0st-helper binary, so
-// IsGh0stOS reports false.
+// no /usr/share/gh0st/applications directory and no gh0st-helper binary, but
+// the stock APPLaunch launcher binary is present.
 func (e *testEnv) simulateStock() {
 	e.t.Helper()
 	if err := os.RemoveAll(e.paths.AppsOurs); err != nil {
 		e.t.Fatal(err)
 	}
 	_ = os.Remove(e.paths.Helper)
+	if err := os.MkdirAll(filepath.Dir(e.paths.StockLauncher), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(e.paths.StockLauncher, []byte("stock-launcher"), 0o755); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// simulateLinux keeps the package's APPLaunch application directory (as the
+// deb installs it everywhere) while removing both Gh0st OS and stock firmware
+// markers.
+func (e *testEnv) simulateLinux() {
+	e.t.Helper()
+	if err := os.RemoveAll(e.paths.AppsOurs); err != nil {
+		e.t.Fatal(err)
+	}
+	_ = os.Remove(e.paths.Helper)
+	_ = os.Remove(e.paths.StockLauncher)
 }
 
 func decodeEnvelope(t *testing.T, body []byte) testEnvelope {

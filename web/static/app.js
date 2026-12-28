@@ -132,10 +132,6 @@
       renderActivities(localItems);
     });
   }
-  window.wisputer = {
-    csrf: csrf, initTerminal: initTerminalIfNeeded,
-    addActivity: addLocalActivity, removeActivity: removeLocalActivity
-  };
   document.addEventListener("DOMContentLoaded", function () {
     if (window.self !== window.top) return;
     var fab = document.getElementById("activity-fab");

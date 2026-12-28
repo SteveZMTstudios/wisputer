@@ -115,12 +115,18 @@ func (s *Store) Create(kind, ip, ua string, now time.Time, lifetime time.Duratio
 	rec.tokenHash = hash
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.purgeLocked(now)
-	s.byHash[hash] = rec
-	s.dirty = true
-	if err := s.saveLocked(); err != nil {
+	next := make(map[string]*Session, len(s.byHash)+1)
+	for h, existing := range s.byHash {
+		if now.Before(existing.AbsUntil) {
+			next[h] = existing
+		}
+	}
+	next[hash] = rec
+	if err := s.saveStateLocked(next); err != nil {
 		return "", nil, err
 	}
+	s.byHash = next
+	s.dirty = true
 	cp := *rec
 	cp.tokenHash = ""
 	return token, &cp, nil
@@ -168,52 +174,77 @@ func (s *Store) Valid(token string, now time.Time) bool {
 }
 
 // Revoke deletes the session with the given raw token.
-func (s *Store) Revoke(token string) {
+func (s *Store) Revoke(token string) error {
 	hash := HashToken(token)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.byHash[hash]; ok {
-		delete(s.byHash, hash)
-		s.dirty = true
-		_ = s.saveLocked()
+	if _, ok := s.byHash[hash]; !ok {
+		return nil
 	}
+	next := make(map[string]*Session, len(s.byHash))
+	for h, rec := range s.byHash {
+		if h != hash {
+			next[h] = rec
+		}
+	}
+	if err := s.saveStateLocked(next); err != nil {
+		return err
+	}
+	s.byHash = next
+	s.dirty = true
+	return nil
 }
 
 // RevokeAll removes every session except keepToken (may be empty).
-func (s *Store) RevokeAll(keepToken string) int {
+func (s *Store) RevokeAll(keepToken string) (int, error) {
 	keep := ""
 	if keepToken != "" {
 		keep = HashToken(keepToken)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	next := make(map[string]*Session, len(s.byHash))
 	n := 0
-	for h := range s.byHash {
-		if h != keep {
-			delete(s.byHash, h)
-			n++
+	for h, rec := range s.byHash {
+		if h == keep {
+			next[h] = rec
+			continue
 		}
+		n++
 	}
-	if n > 0 {
-		s.dirty = true
-		_ = s.saveLocked()
+	if n == 0 {
+		return 0, nil
 	}
-	return n
+	if err := s.saveStateLocked(next); err != nil {
+		return 0, err
+	}
+	s.byHash = next
+	s.dirty = true
+	return n, nil
 }
 
 // RevokeID removes one session by its ID.
-func (s *Store) RevokeID(id string) bool {
+func (s *Store) RevokeID(id string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	found := false
+	next := make(map[string]*Session, len(s.byHash))
 	for h, rec := range s.byHash {
 		if rec.ID == id {
-			delete(s.byHash, h)
-			s.dirty = true
-			_ = s.saveLocked()
-			return true
+			found = true
+			continue
 		}
+		next[h] = rec
 	}
-	return false
+	if !found {
+		return false, nil
+	}
+	if err := s.saveStateLocked(next); err != nil {
+		return false, err
+	}
+	s.byHash = next
+	s.dirty = true
+	return true, nil
 }
 
 // Count returns the number of live sessions.
@@ -248,6 +279,10 @@ func (s *Store) purgeLocked(now time.Time) {
 }
 
 func (s *Store) saveLocked() error {
+	return s.saveStateLocked(s.byHash)
+}
+
+func (s *Store) saveStateLocked(byHash map[string]*Session) error {
 	if s.path == "" {
 		return nil
 	}
@@ -255,8 +290,8 @@ func (s *Store) saveLocked() error {
 		Hash string `json:"hash"`
 		Session
 	}
-	saved := make([]savedSession, 0, len(s.byHash))
-	for h, rec := range s.byHash {
+	saved := make([]savedSession, 0, len(byHash))
+	for h, rec := range byHash {
 		saved = append(saved, savedSession{Hash: h, Session: *rec})
 	}
 	data, err := json.MarshalIndent(saved, "", "  ")
@@ -269,7 +304,6 @@ func (s *Store) saveLocked() error {
 	if err := config.WriteAtomic(s.path, data, 0o600); err != nil {
 		return err
 	}
-	s.dirty = false
 	return nil
 }
 

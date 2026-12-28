@@ -1,5 +1,5 @@
 {{define "content"}}{{with .Data}}
-<div id="svc-body" hx-get="/services/fragment?scope={{.Scope}}&q={{.Query}}" hx-trigger="every 5s" hx-target="#svc-body" hx-swap="innerHTML">
+<div id="svc-body" hx-get="/services/fragment?scope={{urlquery .Scope}}&q={{urlquery .Query}}" hx-trigger="every 5s" hx-target="#svc-body" hx-swap="innerHTML">
 {{template "services_body" .}}
 </div>
 {{end}}{{end}}
@@ -76,7 +76,7 @@
               <input type="hidden" name="scope" value="{{.Scope}}">
               <input type="hidden" name="unit" value="{{.Name}}">
               <input type="hidden" name="action" value="stop">
-              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <input type="hidden" name="back" value="/services?scope={{urlquery $scope}}">
               <button class="btn btn-sm btn-outline-danger" type="submit">{{$.T "停止" "Stop"}}</button>
             </form>
             <form hx-post="/services/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
@@ -84,7 +84,7 @@
               <input type="hidden" name="scope" value="{{.Scope}}">
               <input type="hidden" name="unit" value="{{.Name}}">
               <input type="hidden" name="action" value="restart">
-              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <input type="hidden" name="back" value="/services?scope={{urlquery $scope}}">
               <button class="btn btn-sm btn-outline-primary" type="submit">{{$.T "重启" "Restart"}}</button>
             </form>
             <form hx-post="/services/action" hx-target="#modal-root" hx-swap="innerHTML" class="d-inline">
@@ -92,7 +92,7 @@
               <input type="hidden" name="scope" value="{{.Scope}}">
               <input type="hidden" name="unit" value="{{.Name}}">
               <input type="hidden" name="action" value="reload">
-              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <input type="hidden" name="back" value="/services?scope={{urlquery $scope}}">
               <button class="btn btn-sm btn-outline-secondary" type="submit">{{$.T "重载" "Reload"}}</button>
             </form>
             {{else}}
@@ -101,7 +101,7 @@
               <input type="hidden" name="scope" value="{{.Scope}}">
               <input type="hidden" name="unit" value="{{.Name}}">
               <input type="hidden" name="action" value="start">
-              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <input type="hidden" name="back" value="/services?scope={{urlquery $scope}}">
               <button class="btn btn-sm btn-outline-success" type="submit">{{$.T "启动" "Start"}}</button>
             </form>
             {{end}}
@@ -111,7 +111,7 @@
               <input type="hidden" name="scope" value="{{.Scope}}">
               <input type="hidden" name="unit" value="{{.Name}}">
               <input type="hidden" name="action" value="disable">
-              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <input type="hidden" name="back" value="/services?scope={{urlquery $scope}}">
               <button class="btn btn-sm btn-outline-secondary" type="submit">{{$.T "设为手动" "Set to Manual"}}</button>
             </form>
             {{else if eq .UnitFileState "disabled"}}
@@ -120,7 +120,7 @@
               <input type="hidden" name="scope" value="{{.Scope}}">
               <input type="hidden" name="unit" value="{{.Name}}">
               <input type="hidden" name="action" value="enable">
-              <input type="hidden" name="back" value="/services?scope={{$scope}}">
+              <input type="hidden" name="back" value="/services?scope={{urlquery $scope}}">
               <button class="btn btn-sm btn-outline-primary" type="submit">{{$.T "设为自动" "Set to Automatic"}}</button>
             </form>
             {{end}}

@@ -223,7 +223,13 @@ func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 		s.redirectFlash(w, r, "/settings", "warning", tr.T("当前会话无法在此吊销，使用“退出登录”。", "Use Sign out to end the current session."))
 		return
 	}
-	if !s.Sessions.RevokeID(id) {
+	revoked, err := s.Sessions.RevokeID(id)
+	if err != nil {
+		s.log.Error("persist session revoke", "err", err)
+		s.redirectFlash(w, r, "/settings", "danger", tr.T("无法保存会话状态", "Could not persist session state"))
+		return
+	}
+	if !revoked {
 		s.redirectFlash(w, r, "/settings", "warning", tr.T("会话不存在或已过期。", "Session not found or already expired."))
 		return
 	}
@@ -232,7 +238,12 @@ func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRevokeOthers(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	n := s.Sessions.RevokeAll(sessionToken(r))
+	n, err := s.Sessions.RevokeAll(sessionToken(r))
+	if err != nil {
+		s.log.Error("persist session revoke", "err", err)
+		s.redirectFlash(w, r, "/settings", "danger", tr.T("无法保存会话状态", "Could not persist session state"))
+		return
+	}
 	s.redirectFlash(w, r, "/settings", "success", tr.Tf("已吊销 %d 个其他会话。", "Revoked %d other sessions.", n))
 }
 

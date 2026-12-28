@@ -68,7 +68,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if !sameOrigin(r) {
+	if !s.sameOrigin(r) {
 		http.Error(w, "bad origin", http.StatusForbidden)
 		return
 	}
@@ -112,17 +112,23 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 
 	cfg := s.Config()
 	devUser := cfg.Auth.DeviceUser
-	uid := os.Getuid()
-	gid := os.Getgid()
-	home := s.P.Home
+	u, err := user.Lookup(devUser)
+	if err != nil {
+		s.sendWSJSON(ctx, ws, wsServerMsg{Type: "error", Message: tr.T("设备用户不存在", "Device user does not exist")})
+		_ = ws.Close(websocket.StatusInternalError, "device user unavailable")
+		return
+	}
+	uid, err := strconv.Atoi(u.Uid)
+	if err != nil || uid == 0 {
+		s.sendWSJSON(ctx, ws, wsServerMsg{Type: "error", Message: tr.T("拒绝以 root 启动终端", "Refusing to start a root terminal")})
+		_ = ws.Close(websocket.StatusPolicyViolation, "refusing root terminal")
+		return
+	}
+	gid, _ := strconv.Atoi(u.Gid)
+	home := u.HomeDir
 	shell := "/bin/bash"
-	if u, err := user.Lookup(devUser); err == nil {
-		uid, _ = strconv.Atoi(u.Uid)
-		gid, _ = strconv.Atoi(u.Gid)
-		home = u.HomeDir
-		if sh := passwdShell(devUser); sh != "" {
-			shell = sh
-		}
+	if sh := passwdShell(devUser); sh != "" {
+		shell = sh
 	}
 	if st, err := os.Stat(shell); err != nil || !st.Mode().IsRegular() || !filepathIsAbs(shell) {
 		shell = "/bin/bash"

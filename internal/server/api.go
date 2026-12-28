@@ -59,12 +59,12 @@ func (s *Server) apiRoutes(mux *http.ServeMux, protected bool) {
 	mux.HandleFunc("POST /api/system/update/action", wrapPost(s.apiUpdateAction))
 }
 
-func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+func (s *Server) decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	if ct := r.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(ct, "application/json") {
 		http.Error(w, `{"ok":false,"error":{"code":"bad_request","message":"expected application/json"}}`, http.StatusUnsupportedMediaType)
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, s.maxBodyBytes())
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(dst); err != nil {
 		http.Error(w, `{"ok":false,"error":{"code":"bad_request","message":"invalid JSON body"}}`, http.StatusBadRequest)
@@ -214,7 +214,13 @@ func (s *Server) apiRevokeSession(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, http.StatusBadRequest, "bad_request", tr.T("无效的会话 ID", "Invalid session ID"), 0)
 		return
 	}
-	if !s.Sessions.RevokeID(id) {
+	revoked, err := s.Sessions.RevokeID(id)
+	if err != nil {
+		s.log.Error("persist session revoke", "err", err)
+		s.writeError(w, r, http.StatusInternalServerError, "persist_failed", "Could not persist session state", 0)
+		return
+	}
+	if !revoked {
 		s.writeError(w, r, http.StatusNotFound, "not_found", tr.T("会话不存在或已过期。", "Session not found or already expired."), 0)
 		return
 	}
@@ -251,7 +257,7 @@ func (s *Server) apiAppAction(w http.ResponseWriter, r *http.Request) {
 		Value    string `json:"value"`
 		Password string `json:"password"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	if !s.decodeJSONBody(w, r, &body) {
 		return
 	}
 	msg, serr := s.appAction(r.Context(), r, tr, stem, body.Action, body.Value, body.Password)
@@ -289,7 +295,7 @@ func (s *Server) apiStoreAction(w http.ResponseWriter, r *http.Request) {
 		Mirror   string `json:"mirror"`
 		Password string `json:"password"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	if !s.decodeJSONBody(w, r, &body) {
 		return
 	}
 	msg, serr := s.storeAction(r.Context(), r, tr, body.Action, body.Package, body.Mirror, body.Password)
@@ -341,7 +347,7 @@ func (s *Server) apiRemovePackage(w http.ResponseWriter, r *http.Request) {
 		Name     string `json:"name"`
 		Password string `json:"password"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	if !s.decodeJSONBody(w, r, &body) {
 		return
 	}
 	job, serr := s.removePackage(r, tr, body.Name, body.Password)
@@ -358,7 +364,7 @@ func (s *Server) apiUpdateAction(w http.ResponseWriter, r *http.Request) {
 		Action   string `json:"action"`
 		Password string `json:"password"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	if !s.decodeJSONBody(w, r, &body) {
 		return
 	}
 	msg, serr := s.updateAction(r.Context(), r, tr, body.Action, body.Password)

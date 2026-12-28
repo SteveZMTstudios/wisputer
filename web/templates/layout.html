@@ -58,8 +58,8 @@
           <div class="text-truncate" title="{{.Hostname}}">{{.Hostname}}</div>
           <div>wisputer {{.Version}}</div>
           <div class="mt-2 d-flex gap-2 align-items-center">
-            <a class="text-secondary text-decoration-none{{if eq .Lang "zh"}} text-white fw-bold{{end}}" href="/lang/zh?next={{.Path}}">中文</a>
-            <a class="text-secondary text-decoration-none{{if eq .Lang "en"}} text-white fw-bold{{end}}" href="/lang/en?next={{.Path}}">EN</a>
+            <a class="text-secondary text-decoration-none{{if eq .Lang "zh"}} text-white fw-bold{{end}}" href="/lang/zh?next={{urlquery .Path}}">中文</a>
+            <a class="text-secondary text-decoration-none{{if eq .Lang "en"}} text-white fw-bold{{end}}" href="/lang/en?next={{urlquery .Path}}">EN</a>
             <span class="ms-auto d-flex gap-1" id="theme-switcher" role="group" aria-label="{{.T "外观主题" "Theme"}}">
               <button type="button" class="btn btn-sm btn-ghost-light px-1 py-0" data-theme-set="light" title="{{.T "浅色" "Light"}}">☀</button>
               <button type="button" class="btn btn-sm btn-ghost-light px-1 py-0" data-theme-set="dark" title="{{.T "深色" "Dark"}}">☾</button>

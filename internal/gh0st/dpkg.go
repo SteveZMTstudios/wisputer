@@ -220,8 +220,8 @@ func ValidateDebControl(c DebControl) error {
 	if c.Version == "" || len(c.Version) > 128 || !debVersionRe.MatchString(c.Version) {
 		return errors.New("invalid version in control file")
 	}
-	if c.Architecture != "arm64" && c.Architecture != "all" {
-		return fmt.Errorf("unsupported architecture %q (need arm64 or all)", c.Architecture)
+	if c.Architecture != "arm64" && c.Architecture != "amd64" && c.Architecture != "riscv64" && c.Architecture != "all" {
+		return fmt.Errorf("unsupported architecture %q (need arm64, amd64, riscv64, or all)", c.Architecture)
 	}
 	if c.Essential || c.Protected {
 		return errors.New("Essential/Protected packages cannot be installed or removed here")

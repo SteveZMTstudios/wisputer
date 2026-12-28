@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"wisputer/internal/auth"
+	"wisputer/internal/config"
 )
 
 func b64uTest(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
@@ -159,22 +160,41 @@ func TestWebauthnChallengeLifecycle(t *testing.T) {
 }
 
 func TestPasskeyRP(t *testing.T) {
+	e := newTestEnv(t)
 	r := httptest.NewRequest("GET", "https://example.test/passkeys", nil)
 	r.Host = "example.test"
-	rp, origin, err := passkeyRP(r)
+	rp, origin, err := e.srv.passkeyRP(r)
 	if err != nil || rp != "example.test" || origin != "https://example.test" {
 		t.Fatalf("https RP = %q %q %v", rp, origin, err)
 	}
 	r = httptest.NewRequest("GET", "http://localhost:8443/passkeys", nil)
 	r.Host = "localhost:8443"
-	rp, origin, err = passkeyRP(r)
+	rp, origin, err = e.srv.passkeyRP(r)
 	if err != nil || rp != "localhost" || origin != "http://localhost:8443" {
 		t.Fatalf("localhost RP = %q %q %v", rp, origin, err)
 	}
 	r = httptest.NewRequest("GET", "http://example.test/passkeys", nil)
 	r.Host = "example.test"
-	if _, _, err := passkeyRP(r); err == nil {
+	if _, _, err := e.srv.passkeyRP(r); err == nil {
 		t.Fatalf("plain HTTP non-local host accepted")
+	}
+	// Trusted reverse proxy TLS is recognised only from a trusted peer.
+	cfg := config.Default()
+	cfg.TrustedProxies = []string{"127.0.0.1/32"}
+	if err := e.srv.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	r = httptest.NewRequest("GET", "http://example.test/passkeys", nil)
+	r.Host = "example.test"
+	r.RemoteAddr = "127.0.0.1:5555"
+	r.Header.Set("X-Forwarded-Proto", "https")
+	rp, origin, err = e.srv.passkeyRP(r)
+	if err != nil || rp != "example.test" || origin != "https://example.test" {
+		t.Fatalf("trusted proxy RP = %q %q %v", rp, origin, err)
+	}
+	r.RemoteAddr = "203.0.113.5:5555"
+	if _, _, err := e.srv.passkeyRP(r); err == nil {
+		t.Fatalf("untrusted X-Forwarded-Proto accepted")
 	}
 }
 
@@ -207,10 +227,46 @@ func TestPasskeyStorePersistence(t *testing.T) {
 	if !ok || got.SignCount != 5 || got.Name != "first" {
 		t.Fatalf("reloaded = %+v ok=%v", got, ok)
 	}
-	if !reload.Remove("a") || reload.Remove("a") {
-		t.Fatalf("remove semantics wrong")
+	if removed, err := reload.Remove("a"); err != nil || !removed {
+		t.Fatalf("first remove: removed=%v err=%v", removed, err)
+	}
+	if removed, err := reload.Remove("a"); err != nil || removed {
+		t.Fatalf("second remove: removed=%v err=%v", removed, err)
 	}
 	if st, err := os.Stat(path); err == nil && runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("credential file is group/world accessible: %o", st.Mode().Perm())
+	}
+}
+
+func TestCBORRejectsOversizedCollections(t *testing.T) {
+	cases := map[string][]byte{
+		"huge array":  {0x9b, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff},
+		"huge map":    {0xbb, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff},
+		"huge bytes":  {0x5b, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff},
+		"deep tags":   bytes.Repeat([]byte{0xc0}, maxCBORDepth+2),
+		"array short": {0x82, 0x01},
+	}
+	for name, data := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, _, err := cborDecode(data); err == nil {
+				t.Fatalf("malformed CBOR accepted: %x", data)
+			}
+		})
+	}
+}
+
+func TestWebauthnChallengeCapacity(t *testing.T) {
+	m := newWebauthnManager()
+	now := time.Date(2026, 12, 23, 1, 0, 0, 0, time.UTC)
+	for i := 0; i < maxWebauthnItems+25; i++ {
+		if _, _, err := m.put(webauthnChallenge{kind: "login", rpID: "example.test", origin: "https://example.test"}, now.Add(time.Duration(i)*time.Millisecond)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.mu.Lock()
+	n := len(m.items)
+	m.mu.Unlock()
+	if n > maxWebauthnItems {
+		t.Fatalf("challenge store grew to %d, limit %d", n, maxWebauthnItems)
 	}
 }

@@ -67,11 +67,7 @@ func (s *Server) handleWebcamPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not create webcam stream token", http.StatusInternalServerError)
 		return
 	}
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-	baseURL := scheme + "://" + r.Host
+	baseURL := s.requestScheme(r) + "://" + s.requestHost(r)
 	d := webcamData{
 		Translator: tr, Available: ok, Snapshot: still != "", Backend: name,
 		StreamToken: token, BaseURL: baseURL,

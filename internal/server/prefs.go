@@ -11,7 +11,7 @@ import (
 )
 
 // uiPrefsFile is the daemon-persisted UI preference shared by the Web panel
-// and the TUI. It lives beside web.json/admin.json with 0600 permissions.
+// and the TUI. It lives beside web.json/ui.json with 0600 permissions.
 type uiPrefsFile struct {
 	Lang string `json:"lang,omitempty"`
 }
@@ -71,7 +71,7 @@ func (s *Server) apiSetPrefs(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Lang string `json:"lang"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	if !s.decodeJSONBody(w, r, &body) {
 		return
 	}
 	lang := i18n.Normalize(body.Lang)

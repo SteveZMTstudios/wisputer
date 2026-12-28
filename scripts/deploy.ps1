@@ -38,7 +38,7 @@ $root = Split-Path -Parent $PSScriptRoot
 
 if (-not $Version) {
     $vf = Join-Path $root 'VERSION'
-    if (Test-Path $vf) { $Version = (Get-Content $vf -Raw).Trim() } else { $Version = '0.8.4' }
+    if (Test-Path $vf) { $Version = (Get-Content $vf -Raw).Trim() } else { $Version = '0.9.0' }
 }
 $Version = $Version.TrimStart('v')
 $debName = "wisputer_${Version}_arm64.deb"
@@ -78,9 +78,9 @@ if (-not (($Scheme -eq 'https' -and $Port -eq 443) -or ($Scheme -eq 'http' -and 
 }
 Write-Host ""
 Write-Host "wisputer $Version installed on $HostName and running in the background as wisputer.service."
-Write-Host "  Web UI : ${Scheme}://${HostName}${portSuffix}  (no password; allowed sources only)"
+Write-Host "  Web UI : ${Scheme}://${HostName}${portSuffix}  (one-time pairing code; allowed sources only)"
 Write-Host "  TUI    : open the Wisputer app on the device, or run 'ssh $HostName' then 'wisputer tui'"
 Write-Host "  HTTPS  : when Tailscale is connected, the default config uses port 443 with a trusted certificate from tailscale cert."
-Write-Host "  Logs   : journalctl --user -u wisputer -n 50 --no-pager"
+Write-Host "  Logs   : journalctl -u wisputer -n 50 --no-pager"
 Write-Host "  Note   : read-only system state and user settings; privileged actions use Gh0st OS system authorization on the device."
 

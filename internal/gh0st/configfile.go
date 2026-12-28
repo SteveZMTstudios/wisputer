@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -44,7 +45,8 @@ func LoadDotted(path string) (d Dotted, exists bool, err error) {
 		return nil, true, fmt.Errorf("parse %s: %w", path, err)
 	}
 	// Reject trailing garbage like Gh0st's parser does.
-	if dec.More() {
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
 		return nil, true, fmt.Errorf("parse %s: trailing data", path)
 	}
 	d = Dotted{}
@@ -58,7 +60,7 @@ func flatten(prefix string, obj map[string]any, out Dotted) {
 		if prefix != "" {
 			key = prefix + "." + k
 		}
-		if m, ok := v.(map[string]any); ok {
+		if m, ok := v.(map[string]any); ok && len(m) > 0 {
 			flatten(key, m, out)
 			continue
 		}

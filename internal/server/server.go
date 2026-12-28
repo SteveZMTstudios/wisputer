@@ -43,7 +43,6 @@ type Server struct {
 	Sys        *system.Collector
 	Sessions   *auth.Store
 	LoginLim   *auth.Limiter
-	PairLim    *auth.WindowLimiter
 	PrivLim    *auth.Limiter
 	Pairs      *auth.Pairing
 	Passkeys   *auth.PasskeyStore
@@ -125,7 +124,6 @@ func New(o Options) (*Server, error) {
 		Sudoer:   gh0st.Sudoer{Runner: r, P: o.Paths, User: cfg.Auth.DeviceUser},
 		Sessions: auth.NewStore(filepath.Join(o.Paths.StateDir, "sessions.json")),
 		LoginLim: auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
-		PairLim:  auth.NewWindowLimiter(2, 10*time.Minute),
 		PrivLim:  auth.NewLimiter(cfg.Limits.LoginFailures, time.Duration(cfg.Limits.LoginBackoffSeconds)*time.Second, time.Duration(cfg.Limits.LoginBackoffMax)*time.Second),
 		Pairs:    auth.NewPairing(),
 		Passkeys: auth.NewPasskeyStore(filepath.Join(o.Paths.StateDir, "passkeys.json")),
@@ -170,6 +168,11 @@ func (s *Server) SetConfig(cfg *config.Config) error {
 	s.allowed = allowed
 	s.trustedProxies = trusted
 	s.cfgMu.Unlock()
+	s.Helper.User = cfg.Auth.DeviceUser
+	s.Sudoer.User = cfg.Auth.DeviceUser
+	if s.Uploads != nil {
+		s.Uploads.SetMaxBytes(int64(cfg.Limits.MaxUploadMB) << 20)
+	}
 	return nil
 }
 
@@ -340,7 +343,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "SAMEORIGIN")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'self'; base-uri 'none'; object-src 'none'; form-action 'self'")
-		if r.TLS != nil {
+		if s.requestIsHTTPS(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		if !strings.HasPrefix(r.URL.Path, "/static/") {
@@ -350,12 +353,53 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) clientIP(r *http.Request) net.IP {
+func (s *Server) remoteIP(r *http.Request) net.IP {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	remote := net.ParseIP(strings.Trim(host, "[]"))
+	return net.ParseIP(strings.Trim(host, "[]"))
+}
+
+func (s *Server) fromTrustedProxy(r *http.Request) bool {
+	remote := s.remoteIP(r)
+	if remote == nil {
+		return false
+	}
+	s.cfgMu.RLock()
+	proxies := s.trustedProxies
+	s.cfgMu.RUnlock()
+	return len(proxies) > 0 && config.IPAllowed(remote, proxies)
+}
+
+func (s *Server) requestScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
+	}
+	if s.fromTrustedProxy(r) {
+		if proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0]); strings.EqualFold(proto, "https") {
+			return "https"
+		}
+	}
+	return "http"
+}
+
+func (s *Server) requestIsHTTPS(r *http.Request) bool {
+	return s.requestScheme(r) == "https"
+}
+
+func (s *Server) requestHost(r *http.Request) string {
+	host := strings.TrimSpace(r.Host)
+	if s.fromTrustedProxy(r) {
+		if forwarded := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0]); forwarded != "" {
+			return forwarded
+		}
+	}
+	return host
+}
+
+func (s *Server) clientIP(r *http.Request) net.IP {
+	remote := s.remoteIP(r)
 	if remote == nil {
 		return nil
 	}
@@ -456,9 +500,12 @@ func originHost(raw string) string {
 // privacy browsers that omit/rewrite ports, Origin or Sec-Fetch-Site. A
 // present Origin with a different host is always refused, as is a cross-site
 // Fetch Metadata request without a matching Origin.
-func sameOrigin(r *http.Request) bool {
+func (s *Server) sameOrigin(r *http.Request) bool {
 	want := hostNameOnly(r.Host)
-	forwarded := originHost(r.Header.Get("X-Forwarded-Host"))
+	forwarded := ""
+	if s.fromTrustedProxy(r) {
+		forwarded = originHost(r.Header.Get("X-Forwarded-Host"))
+	}
 	origin := r.Header.Get("Origin")
 	if origin != "" {
 		if originHost(origin) == "" {
@@ -482,7 +529,7 @@ func sameOrigin(r *http.Request) bool {
 // loginOriginAllowed is the relaxed same-origin check for the login form:
 // browsers and privacy proxies sometimes omit Origin or send Origin: null.
 // A concrete Origin with another host is still refused.
-func loginOriginAllowed(r *http.Request) bool {
+func (s *Server) loginOriginAllowed(r *http.Request) bool {
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" {
 		return !strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site")
@@ -498,8 +545,10 @@ func loginOriginAllowed(r *http.Request) bool {
 	if got == want {
 		return true
 	}
-	if f := originHost(r.Header.Get("X-Forwarded-Host")); f != "" && got == f {
-		return true
+	if s.fromTrustedProxy(r) {
+		if f := originHost(r.Header.Get("X-Forwarded-Host")); f != "" && got == f {
+			return true
+		}
 	}
 	return false
 }
@@ -511,7 +560,7 @@ func (s *Server) requireCSRF(next http.HandlerFunc) http.HandlerFunc {
 			s.writeError(w, r, http.StatusUnauthorized, "unauthorized", "login required", 0)
 			return
 		}
-		if !sameOrigin(r) {
+		if !s.sameOrigin(r) {
 			s.writeError(w, r, http.StatusForbidden, "bad_origin", "cross-site request refused", 0)
 			return
 		}
@@ -520,6 +569,9 @@ func (s *Server) requireCSRF(next http.HandlerFunc) http.HandlerFunc {
 			ct := r.Header.Get("Content-Type")
 			switch {
 			case strings.HasPrefix(ct, "application/x-www-form-urlencoded"):
+				// Form encoding can expand a value several times over; the
+				// configured body limit still caps the raw request body.
+				r.Body = http.MaxBytesReader(w, r.Body, s.maxBodyBytes()*4)
 				_ = r.ParseForm()
 				tok = r.PostForm.Get("_csrf")
 			case strings.HasPrefix(ct, "multipart/form-data"):
@@ -529,6 +581,9 @@ func (s *Server) requireCSRF(next http.HandlerFunc) http.HandlerFunc {
 				r.Body = http.MaxBytesReader(w, r.Body, s.maxUploadBytes()+(4<<20))
 				if err := r.ParseMultipartForm(8 << 20); err == nil {
 					tok = r.FormValue("_csrf")
+				}
+				if r.MultipartForm != nil {
+					defer r.MultipartForm.RemoveAll()
 				}
 			}
 		}
@@ -653,6 +708,15 @@ func (s *Server) maxUploadBytes() int64 {
 	return int64(n) << 20
 }
 
+// maxBodyBytes is the configured non-upload request body limit.
+func (s *Server) maxBodyBytes() int64 {
+	n := s.Config().Limits.MaxBodyKB
+	if n <= 0 {
+		n = 64
+	}
+	return int64(n) << 10
+}
+
 // findSessionToken returns the raw cookie token from r.
 func sessionToken(r *http.Request) string {
 	c, err := r.Cookie(cookieName)
@@ -662,10 +726,10 @@ func sessionToken(r *http.Request) string {
 	return c.Value
 }
 
-func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: token, Path: "/", HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil, MaxAge: maxAge,
+		SameSite: http.SameSiteStrictMode, Secure: s.requestIsHTTPS(r), MaxAge: maxAge,
 	})
 }
 

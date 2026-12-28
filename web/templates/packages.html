@@ -22,7 +22,7 @@
               <input type="hidden" name="tab" value="{{.Tab}}">
               <input type="hidden" name="filter" value="{{.Filter}}">
               <input type="search" class="form-control" id="pkg-filter-input" name="q" value="{{.Query}}" placeholder="{{.T "输入以筛选…" "Type to filter…"}}">
-              <a class="btn btn-outline-secondary" href="/packages?tab={{.Tab}}">{{.T "清除" "Clear"}}</a>
+              <a class="btn btn-outline-secondary" href="/packages?tab={{urlquery .Tab}}">{{.T "清除" "Clear"}}</a>
             </form>
           </div>
           <div class="col-12 col-lg-4">
@@ -109,8 +109,8 @@
     <div class="card">
       <div class="card-header">
         <ul class="nav nav-tabs card-header-tabs" aria-label="{{.T "软件包分类" "Package sections"}}">
-          <li class="nav-item"><a class="nav-link text-nowrap{{if eq .Tab "available"}} active{{end}}"{{if eq .Tab "available"}} aria-current="page"{{end}} href="/packages?tab=available{{if .Query}}&amp;q={{.Query}}{{end}}">{{.T "可安装" "Available"}}</a></li>
-          <li class="nav-item"><a class="nav-link text-nowrap{{if eq .Tab "installed"}} active{{end}}"{{if eq .Tab "installed"}} aria-current="page"{{end}} href="/packages?tab=installed{{if .Query}}&amp;q={{.Query}}{{end}}">{{.T "已安装" "Installed"}} <span class="badge bg-secondary-lt ms-1">{{.TotalInstalled}}</span></a></li>
+          <li class="nav-item"><a class="nav-link text-nowrap{{if eq .Tab "available"}} active{{end}}"{{if eq .Tab "available"}} aria-current="page"{{end}} href="/packages?tab=available{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">{{.T "可安装" "Available"}}</a></li>
+          <li class="nav-item"><a class="nav-link text-nowrap{{if eq .Tab "installed"}} active{{end}}"{{if eq .Tab "installed"}} aria-current="page"{{end}} href="/packages?tab=installed{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">{{.T "已安装" "Installed"}} <span class="badge bg-secondary-lt ms-1">{{.TotalInstalled}}</span></a></li>
           <li class="nav-item"><a class="nav-link text-nowrap{{if eq .Tab "updates"}} active{{end}}"{{if eq .Tab "updates"}} aria-current="page"{{end}} href="/packages?tab=updates">{{.T "可更新" "Updates"}} <span class="badge {{if .Upgradable}}bg-orange-lt{{else}}bg-secondary-lt{{end}} ms-1">{{len .Upgradable}}</span></a></li>
         </ul>
       </div>
@@ -118,17 +118,17 @@
       {{if eq .Tab "installed"}}
       <div class="card-body py-2">
         <div class="d-flex align-items-center justify-content-between gap-2">
-          {{if gt .Page 1}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{.Query}}&amp;filter={{.Filter}}&amp;page={{add .Page -1}}">«</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>«</button>{{end}}
+          {{if gt .Page 1}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{urlquery .Query}}&amp;filter={{urlquery .Filter}}&amp;page={{add .Page -1}}">«</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>«</button>{{end}}
           <div class="d-flex align-items-center gap-2 small text-secondary">
             <span>{{if .Filtered}}{{.Tf "正在显示 %d-%d，共 %d" "Showing %d-%d of %d" .StartIdx .EndIdx .Filtered}}{{else}}{{.T "没有匹配的软件包" "No matching packages"}}{{end}}</span>
             <span class="d-none d-sm-inline">·</span>
             <div class="btn-group btn-group-sm d-none d-sm-inline-flex" role="group">
-              <a class="btn {{if eq .Filter "all"}}btn-secondary{{else}}btn-outline-secondary{{end}} py-0" href="/packages?tab=installed&amp;filter=all{{if .Query}}&amp;q={{.Query}}{{end}}">{{.T "全部" "All"}}</a>
-              <a class="btn {{if eq .Filter "removable"}}btn-secondary{{else}}btn-outline-secondary{{end}} py-0" href="/packages?tab=installed&amp;filter=removable{{if .Query}}&amp;q={{.Query}}{{end}}">{{.T "可移除" "Removable"}}</a>
-              <a class="btn {{if eq .Filter "protected"}}btn-secondary{{else}}btn-outline-secondary{{end}} py-0" href="/packages?tab=installed&amp;filter=protected{{if .Query}}&amp;q={{.Query}}{{end}}">{{.T "受保护" "Protected"}}</a>
+              <a class="btn {{if eq .Filter "all"}}btn-secondary{{else}}btn-outline-secondary{{end}} py-0" href="/packages?tab=installed&amp;filter=all{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">{{.T "全部" "All"}}</a>
+              <a class="btn {{if eq .Filter "removable"}}btn-secondary{{else}}btn-outline-secondary{{end}} py-0" href="/packages?tab=installed&amp;filter=removable{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">{{.T "可移除" "Removable"}}</a>
+              <a class="btn {{if eq .Filter "protected"}}btn-secondary{{else}}btn-outline-secondary{{end}} py-0" href="/packages?tab=installed&amp;filter=protected{{if .Query}}&amp;q={{urlquery .Query}}{{end}}">{{.T "受保护" "Protected"}}</a>
             </div>
           </div>
-          {{if lt .Page .Pages}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{.Query}}&amp;filter={{.Filter}}&amp;page={{add .Page 1}}">»</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>»</button>{{end}}
+          {{if lt .Page .Pages}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{urlquery .Query}}&amp;filter={{urlquery .Filter}}&amp;page={{add .Page 1}}">»</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>»</button>{{end}}
         </div>
       </div>
       <div class="table-responsive">
@@ -145,7 +145,7 @@
               <td class="small text-secondary">{{.Summary}}</td>
               <td class="text-end">
                 {{if .Removable}}
-                <button class="btn btn-sm btn-outline-danger text-nowrap" type="button" hx-get="/packages/info?action=remove&amp;name={{.Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{$.Data.T "移除…" "Remove…"}}</button>
+                <button class="btn btn-sm btn-outline-danger text-nowrap" type="button" hx-get="/packages/info?action=remove&amp;name={{urlquery .Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{$.Data.T "移除…" "Remove…"}}</button>
                 {{else}}<button class="btn btn-sm btn-outline-secondary" type="button" disabled title="{{.Reason}}">{{icon "lock"}}</button>{{end}}
               </td>
             </tr>
@@ -158,9 +158,9 @@
       {{if gt .Pages 1}}
       <div class="card-body py-2">
         <div class="d-flex align-items-center justify-content-between gap-2">
-          {{if gt .Page 1}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{.Query}}&amp;filter={{.Filter}}&amp;page={{add .Page -1}}">«</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>«</button>{{end}}
+          {{if gt .Page 1}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{urlquery .Query}}&amp;filter={{urlquery .Filter}}&amp;page={{add .Page -1}}">«</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>«</button>{{end}}
           <span class="small text-secondary">{{.Tf "正在显示 %d-%d，共 %d" "Showing %d-%d of %d" .StartIdx .EndIdx .Filtered}}</span>
-          {{if lt .Page .Pages}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{.Query}}&amp;filter={{.Filter}}&amp;page={{add .Page 1}}">»</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>»</button>{{end}}
+          {{if lt .Page .Pages}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{urlquery .Query}}&amp;filter={{urlquery .Filter}}&amp;page={{add .Page 1}}">»</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>»</button>{{end}}
         </div>
       </div>
       {{end}}
@@ -180,7 +180,7 @@
                   <td class="small text-secondary">{{.Summary}}</td>
                   <td class="text-end">
                     {{if not .Installed}}{{if not .Protected}}
-                    <button class="btn btn-sm btn-outline-primary text-nowrap" type="button" hx-get="/packages/info?action=install&amp;name={{.Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{$.T "安装…" "Install…"}}</button>
+                    <button class="btn btn-sm btn-outline-primary text-nowrap" type="button" hx-get="/packages/info?action=install&amp;name={{urlquery .Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{$.T "安装…" "Install…"}}</button>
                     {{end}}{{end}}
                   </td>
                 </tr>
@@ -212,7 +212,7 @@
               <td class="small small-mono">{{.From}}</td>
               <td class="small small-mono text-success">{{.To}}</td>
               <td class="text-end">
-                <button class="btn btn-sm btn-outline-primary text-nowrap" type="button" hx-get="/packages/info?action=install&amp;upgrade=1&amp;name={{.Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{$.T "升级…" "Upgrade…"}}</button>
+                <button class="btn btn-sm btn-outline-primary text-nowrap" type="button" hx-get="/packages/info?action=install&amp;upgrade=1&amp;name={{urlquery .Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{$.T "升级…" "Upgrade…"}}</button>
               </td>
             </tr>
           {{end}}

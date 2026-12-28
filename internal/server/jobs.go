@@ -26,6 +26,7 @@ type Job struct {
 	Lines    []string   `json:"lines"`
 	Started  time.Time  `json:"started"`
 	Ended    *time.Time `json:"ended,omitempty"`
+	logBytes int64
 }
 
 // JobManager owns running/retained jobs. Only one package transaction runs at
@@ -261,13 +262,42 @@ func (m *JobManager) appendLine(j *Job, line string) {
 	if len(j.Lines) > 300 {
 		j.Lines = j.Lines[len(j.Lines)-300:]
 	}
-	// Append to the on-disk log (best effort, capped by lines retained).
+	// Append to the on-disk log, keeping it bounded and rewriting the tail
+	// once it exceeds the cap.
 	if m.dir != "" {
-		f, err := os.OpenFile(filepath.Join(m.dir, j.ID+".log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		logPath := filepath.Join(m.dir, j.ID+".log")
+		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 		if err == nil {
-			_, _ = f.WriteString(line + "\n")
+			n, _ := f.WriteString(line + "\n")
 			f.Close()
+			j.logBytes += int64(n)
+			if j.logBytes > maxJobLogBytes {
+				m.rewriteJobLogLocked(j, logPath)
+			}
 		}
+	}
+}
+
+const maxJobLogBytes = 192 << 10
+
+func (m *JobManager) rewriteJobLogLocked(j *Job, logPath string) {
+	lines := j.Lines
+	if len(lines) > 300 {
+		lines = lines[len(lines)-300:]
+	}
+	for {
+		var b strings.Builder
+		for _, l := range lines {
+			b.WriteString(l)
+			b.WriteByte('\n')
+		}
+		if b.Len() <= maxJobLogBytes || len(lines) <= 1 {
+			if err := os.WriteFile(logPath, []byte(b.String()), 0o600); err == nil {
+				j.logBytes = int64(b.Len())
+			}
+			return
+		}
+		lines = lines[len(lines)/2:]
 	}
 }
 
@@ -313,7 +343,8 @@ func (m *JobManager) Recent(n int) []*Job {
 	return out
 }
 
-// pruneLocked keeps the in-memory table bounded (newest 30 jobs).
+// pruneLocked keeps the in-memory table bounded (newest 30 jobs) and removes
+// the log files of evicted finished jobs.
 func (m *JobManager) pruneLocked() {
 	const keep = 30
 	if len(m.order) <= keep {
@@ -323,9 +354,39 @@ func (m *JobManager) pruneLocked() {
 	for _, id := range drop {
 		if j, ok := m.jobs[id]; ok && j.State != "running" {
 			delete(m.jobs, id)
+			if m.dir != "" {
+				_ = os.Remove(filepath.Join(m.dir, id+".log"))
+			}
 		}
 	}
 	m.order = append([]string(nil), m.order[len(m.order)-keep:]...)
+}
+
+// readJobLogTail reads at most the last maxBytes of a retained job log and
+// returns its final maxLines lines.
+func readJobLogTail(path string, maxLines int, maxBytes int64) []string {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil
+	}
+	off := int64(0)
+	if st.Size() > maxBytes {
+		off = st.Size() - maxBytes
+	}
+	buf := make([]byte, st.Size()-off)
+	if _, err := f.ReadAt(buf, off); err != nil && len(buf) == 0 {
+		return nil
+	}
+	raw := strings.Split(strings.TrimRight(string(buf), "\n"), "\n")
+	if maxLines > 0 && len(raw) > maxLines {
+		raw = raw[len(raw)-maxLines:]
+	}
+	return raw
 }
 
 // Close waits for running jobs to finish on shutdown. Because apt children

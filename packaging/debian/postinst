@@ -1,6 +1,17 @@
 #!/bin/sh
 set -e
 
+# Legacy files from versions that installed entries outside the packaged
+# desktop directory. unlink touches only the exact historical filename.
+for legacy in \
+    /usr/share/gh0st/applications/wisputer.desktop \
+    /etc/systemd/system/timers.target.wants/wisputer-cert-refresh.timer
+do
+    if [ -f "$legacy" ] || [ -L "$legacy" ]; then
+        unlink "$legacy"
+    fi
+done
+
 # Pick the account that runs the panel: UID 1000 first (standard on Debian,
 # Ubuntu, Raspberry Pi OS, Cardputer Zero), else the first regular login user.
 DEVICE_USER="$(getent passwd 1000 | cut -d: -f1 || true)"
@@ -8,14 +19,23 @@ if [ -z "$DEVICE_USER" ]; then
     DEVICE_USER="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { print $1; exit }')"
 fi
 if [ -z "$DEVICE_USER" ]; then
-    DEVICE_USER="root"
+    echo "wisputer: no unprivileged login user found; configure auth.device_user manually" >&2
+    exit 1
 fi
 DEVICE_UID="$(id -u "$DEVICE_USER")"
+if [ "$DEVICE_UID" = "0" ]; then
+    echo "wisputer: refusing to run as root; configure an unprivileged device user" >&2
+    exit 1
+fi
 DEVICE_GROUP="$(id -gn "$DEVICE_USER")"
 DEVICE_HOME="$(getent passwd "$DEVICE_USER" | cut -d: -f6)"
 
 install -d -m 0755 /etc/systemd/system/wisputer.service.d
 cat > /etc/systemd/system/wisputer.service.d/10-device-user.conf <<EOF
+[Unit]
+After=user@$DEVICE_UID.service
+Wants=user@$DEVICE_UID.service
+
 [Service]
 User=$DEVICE_UID
 Group=$DEVICE_GROUP
@@ -26,7 +46,7 @@ EOF
 # First install only: write a user config that matches the machine. Gh0st OS
 # (or any host with Tailscale running) gets HTTPS 443 with a Tailscale cert;
 # a plain Ubuntu/Debian server gets HTTP 8080 so the panel works immediately.
-if [ "$DEVICE_USER" != "root" ] && [ -n "$DEVICE_HOME" ] && [ -d "$DEVICE_HOME" ]; then
+if [ -n "$DEVICE_HOME" ] && [ -d "$DEVICE_HOME" ]; then
     CFG_DIR="$DEVICE_HOME/.config/wisputer"
     CFG="$CFG_DIR/config.json"
     if [ ! -e "$CFG" ]; then

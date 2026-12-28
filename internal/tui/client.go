@@ -36,7 +36,7 @@ func NewClient(socketPath string) *Client {
 		},
 		DisableKeepAlives: true,
 	}
-	return &Client{hc: &http.Client{Transport: tr, Timeout: 15 * time.Second}}
+	return &Client{hc: &http.Client{Transport: tr, Timeout: 90 * time.Second}}
 }
 
 // APIError is an error reply from the daemon.

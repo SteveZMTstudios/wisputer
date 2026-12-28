@@ -157,13 +157,6 @@ func waylandRuntimeCandidates() []string {
 	if uid := os.Getuid(); uid > 0 {
 		add(fmt.Sprintf("/run/user/%d", uid))
 	}
-	if ents, err := os.ReadDir("/run/user"); err == nil {
-		for _, e := range ents {
-			if e.IsDir() {
-				add(filepath.Join("/run/user", e.Name()))
-			}
-		}
-	}
 	return out
 }
 
@@ -209,6 +202,11 @@ func waitPort(port int, done chan struct{}, timeout time.Duration) error {
 		c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
 		if err == nil {
 			_ = c.Close()
+			select {
+			case <-done:
+				return errors.New("wayvnc exited before listening")
+			default:
+			}
 			return nil
 		}
 		select {

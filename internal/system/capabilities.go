@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -87,24 +88,15 @@ func probeCapabilities(ctx context.Context, p gh0st.Paths, sysRoot string) HostC
 	caps := HostCapabilities{
 		IsGh0stOS: p.IsGh0stOS(),
 	}
-	if caps.IsGh0stOS {
+	if p.Platform() != gh0st.PlatformLinux {
 		caps.HasLauncher = true
-	} else if p.AppsStock != "" {
-		if fi, err := os.Stat(p.AppsStock); err == nil && fi.IsDir() {
-			caps.HasLauncher = true
-		}
-	}
-	if !caps.HasLauncher {
-		if fi, err := os.Stat("/usr/share/APPLaunch/applications"); err == nil && fi.IsDir() {
-			caps.HasLauncher = true
-		}
 	}
 
 	// Camera: rpicam-vid or ffmpeg + /dev/video*
 	if _, err := exec.LookPath("rpicam-vid"); err == nil {
 		caps.HasCamera = true
 	} else if _, err := exec.LookPath("ffmpeg"); err == nil {
-		if m, _ := filepath.Glob("/dev/video*"); len(m) > 0 {
+		if fi, err := os.Stat("/dev/video0"); err == nil && !fi.IsDir() {
 			caps.HasCamera = true
 		}
 	}
@@ -117,16 +109,24 @@ func probeCapabilities(ctx context.Context, p gh0st.Paths, sysRoot string) HostC
 		}
 	}
 
-	// Virtual desktop: sway installed or an existing Wayland socket.
-	if _, err := exec.LookPath("sway"); err == nil {
-		caps.HasVdesk = true
-	} else if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
-		if ents, err := os.ReadDir(rt); err == nil {
-			for _, e := range ents {
-				name := e.Name()
-				if strings.HasPrefix(name, "wayland-") && !strings.HasSuffix(name, ".lock") {
-					caps.HasVdesk = true
-					break
+	// Virtual desktop: wayvnc must be available (bundled on linux/arm64 or
+	// installed on PATH) and either sway or an existing Wayland socket exists.
+	hasWayvnc := runtime.GOOS == "linux" && runtime.GOARCH == "arm64"
+	if !hasWayvnc {
+		_, err := exec.LookPath("wayvnc")
+		hasWayvnc = err == nil
+	}
+	if hasWayvnc {
+		if _, err := exec.LookPath("sway"); err == nil {
+			caps.HasVdesk = true
+		} else if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
+			if ents, err := os.ReadDir(rt); err == nil {
+				for _, e := range ents {
+					name := e.Name()
+					if strings.HasPrefix(name, "wayland-") && !strings.HasSuffix(name, ".lock") {
+						caps.HasVdesk = true
+						break
+					}
 				}
 			}
 		}

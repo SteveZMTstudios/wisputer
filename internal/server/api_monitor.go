@@ -48,7 +48,7 @@ func (s *Server) apiProcessSignal(w http.ResponseWriter, r *http.Request) {
 		Signal   string `json:"signal"`
 		Password string `json:"password"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	if !s.decodeJSONBody(w, r, &body) {
 		return
 	}
 	msg, serr := s.processSignal(r.Context(), r, tr, pid, body.Signal, body.Password)
@@ -131,7 +131,7 @@ func (s *Server) apiServiceAction(w http.ResponseWriter, r *http.Request) {
 		Action   string `json:"action"`
 		Password string `json:"password"`
 	}
-	if !decodeJSONBody(w, r, &body) {
+	if !s.decodeJSONBody(w, r, &body) {
 		return
 	}
 	msg, serr := s.serviceAction(r.Context(), r, tr, body.Scope, body.Unit, body.Action, body.Password)

@@ -32,6 +32,20 @@ jobs:
           done
       - name: Store metadata
         run: python3 scripts/validate_store.py
+      - name: Maintainer scripts
+        run: |
+          set -euo pipefail
+          for f in packaging/debian/preinst packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm; do
+            [ -f "$f" ] && sh -n "$f"
+          done
+          bash -n scripts/build.sh packaging/build-deb.sh scripts/uninstall.sh
+          for f in packaging/debian/*; do
+            [ -f "$f" ] || continue
+            if grep -Eq 'rm[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*(/([[:space:]]|$)|/(bin|etc|usr|var|home|boot|lib))|(curl|wget)[^|]*\|[[:space:]]*(ba)?sh|mkfs|/etc/(passwd|shadow|sudoers)|dd[[:space:]][^|]*of=/dev/' "$f"; then
+              echo "dangerous maintainer script pattern in $f" >&2
+              exit 1
+            fi
+          done
       - name: JavaScript syntax
         run: |
           for f in web/static/*.js; do

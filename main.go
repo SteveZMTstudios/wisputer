@@ -101,7 +101,11 @@ func cmdServe(args []string) error {
 		return err
 	}
 	paths := gh0st.DefaultPaths()
-	cfg.Auth.DeviceUser = gh0st.ResolveDeviceUser(cfg.Auth.DeviceUser)
+	deviceUser, err := gh0st.ResolveDeviceUser(cfg.Auth.DeviceUser)
+	if err != nil {
+		return fmt.Errorf("resolve device user: %w", err)
+	}
+	cfg.Auth.DeviceUser = deviceUser
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: levelFrom(cfg.Logging.Level)}))
 	if err := gh0st.DropAmbientCaps(); err != nil {
 		logger.Warn("drop ambient capabilities", "err", err)
@@ -112,9 +116,6 @@ func cmdServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Auth.DeviceUser == "" {
-		cfg.Auth.DeviceUser = "steve"
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -123,6 +124,22 @@ func cmdServe(args []string) error {
 	// certificate or when the port is busy).
 	localDone := make(chan error, 1)
 	go func() { localDone <- srv.ServeLocal(ctx) }()
+	select {
+	case err := <-localDone:
+		srv.Close()
+		if err != nil {
+			return fmt.Errorf("local socket: %w", err)
+		}
+		return errors.New("local socket stopped unexpectedly")
+	case <-time.After(150 * time.Millisecond):
+	}
+	localStopped := make(chan struct{})
+	go func() {
+		defer close(localStopped)
+		if err := <-localDone; err != nil && ctx.Err() == nil {
+			logger.Error("local socket stopped", "err", err)
+		}
+	}()
 
 	// Start the browser listener according to the persisted web switch. A
 	// start failure is reported in logs and WebStatus instead of stopping
@@ -134,25 +151,23 @@ func cmdServe(args []string) error {
 		"web_scheme", st.Scheme, "web_listen", st.Listen, "socket", paths.SocketPath(), "web_error", st.Error)
 
 	<-ctx.Done()
+	srv.Close()
 	select {
-	case err := <-localDone:
-		if err != nil && ctx.Err() == nil {
-			logger.Warn("local socket", "err", err)
-		}
+	case <-localStopped:
 	case <-time.After(2 * time.Second):
 	}
-	srv.Close()
 	return nil
 }
 
 func platformName(paths gh0st.Paths) string {
-	if paths.IsGh0stOS() {
+	switch paths.Platform() {
+	case gh0st.PlatformGh0st:
 		return "gh0st-os"
-	}
-	if fi, err := os.Stat(paths.AppsStock); err == nil && fi.IsDir() {
+	case gh0st.PlatformStock:
 		return "stock-cardputer-zero"
+	default:
+		return "linux"
 	}
-	return "linux"
 }
 
 type webCLIStatus struct {
@@ -206,7 +221,7 @@ func cmdWeb(args []string) error {
 		return fmt.Errorf("unknown web action %q (use status, on or off)", action)
 	}
 	client := tui.NewClient(*socket)
-	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	var st webCLIStatus
 	if action == "status" {
@@ -405,11 +420,14 @@ func cmdDoctor(args []string) error {
 	}
 	paths := gh0st.DefaultPaths()
 	fmt.Println("wisputer", version)
-	platformName := "stock Cardputer Zero (APPLaunch)"
-	if paths.IsGh0stOS() {
-		platformName = "Gh0st OS"
+	platformLabel := "Linux"
+	switch paths.Platform() {
+	case gh0st.PlatformGh0st:
+		platformLabel = "Gh0st OS"
+	case gh0st.PlatformStock:
+		platformLabel = "stock Cardputer Zero (APPLaunch)"
 	}
-	fmt.Println("platform:", platformName)
+	fmt.Println("platform:", platformLabel)
 	fmt.Println("root mode:", gh0st.IsRoot())
 	cfg, err := config.Load(*cfgPath)
 	if err != nil {
