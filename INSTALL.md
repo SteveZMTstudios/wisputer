@@ -24,21 +24,21 @@ Linux / WSL 中运行：
 bash scripts/build.sh
 ```
 
-默认构建 `arm64`、`amd64`、`riscv64`，产物为 `bin/wisputer-linux-<arch>` 和 `dist/wisputer_<version>_<arch>.deb`。版本号读取 `VERSION`；可在命令后传入版本与架构，例如 `bash scripts/build.sh 0.9.0 arm64`。
+默认构建 `arm64`、`amd64`、`riscv64`，产物为 `bin/wisputer-linux-<arch>` 和 `dist/wisputer_<version>_<arch>.deb`。版本号读取 `VERSION`；可在命令后传入版本与架构，例如 `bash scripts/build.sh 0.10.0 arm64`。
 
 ## 安装到设备
 
 1. 将 `.deb` 复制到设备：
 
    ```sh
-   scp dist/wisputer_0.9.0_arm64.deb cardputer.lan:/tmp/
+   scp dist/wisputer_0.10.0_arm64.deb cardputer.lan:/tmp/
    ```
 
 2. 登录设备并安装：
 
    ```sh
    ssh -t cardputer.lan
-   sudo dpkg -i /tmp/wisputer_0.9.0_arm64.deb
+   sudo dpkg -i /tmp/wisputer_0.10.0_arm64.deb
    ```
 
 3. 检查服务状态：
@@ -133,7 +133,7 @@ journalctl -u wisputer -f
 升级：
 
 ```sh
-sudo dpkg -i /tmp/wisputer_0.9.0_arm64.deb
+sudo dpkg -i /tmp/wisputer_0.10.0_arm64.deb
 ```
 
 卸载软件包：
@@ -155,7 +155,7 @@ sudo apt-get purge wisputer
 同一 `.deb` 可用于通用 Ubuntu/Debian 服务器，按主机架构选择 `arm64`、`amd64` 或 `riscv64`：
 
 ```sh
-sudo dpkg -i wisputer_0.9.0_amd64.deb
+sudo dpkg -i wisputer_0.10.0_amd64.deb
 ```
 
 安装脚本优先选择 UID 1000 账户，不存在时选择第一个普通登录用户。安装后在该账户下运行 `wisputer pair` 生成配对码并登录。没有 Tailscale 时默认使用 `http://<host>:8080`。执行特权操作的用户需要位于 `sudo` 组。

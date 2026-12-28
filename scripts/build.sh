@@ -11,7 +11,7 @@ if [ -z "$VERSION" ]; then
     if [ -f VERSION ]; then
         VERSION="$(tr -d '[:space:]' < VERSION)"
     else
-        VERSION="0.9.0"
+        VERSION="0.10.0"
     fi
 fi
 VERSION="${VERSION#v}"

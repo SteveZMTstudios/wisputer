@@ -2,7 +2,7 @@
   "app_name": "Wisputer",
   "package_name": "wisputer",
   "bin_name": "wisputer",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Web and terminal admin panel for Cardputer Zero and Linux",
   "store": {
     "summary": "Web + terminal admin panel for Cardputer Zero and Linux",

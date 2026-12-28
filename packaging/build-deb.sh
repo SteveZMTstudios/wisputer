@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="${1:-${VERSION:-0.9.0}}"
+VERSION="${1:-${VERSION:-0.10.0}}"
 VERSION="${VERSION#v}"
 ARCH="${2:-${ARCH:-arm64}}"
 case "$ARCH" in
