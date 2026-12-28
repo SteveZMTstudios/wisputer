@@ -561,8 +561,10 @@ func TestChipBarPickAlternativesAndPositions(t *testing.T) {
 	if strings.Contains(pl, "VeryLongLabel") {
 		t.Errorf("chip bar used a label that does not fit: %q", pl)
 	}
-	// Never writes the last column.
-	if len([]rune(pl)) > 52 {
+	// Never writes content into the last column (trailing padding is fine and
+	// ambiguous-width glyphs differ between locales).
+	content := strings.TrimRight(pl, " ")
+	if textWidth(content) > 52 {
 		t.Errorf("chip bar wrote last column: %q", pl)
 	}
 	// Narrow width shrinks and falls back to later alternatives.
