@@ -1,22 +1,23 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-  Build wisputer (linux/arm64 static binary + .deb) from Windows.
+  Build wisputer (linux/arm64, amd64, riscv64 static binaries + .deb packages) from Windows.
 .DESCRIPTION
-  Compiles with the local Go toolchain (GOOS=linux GOARCH=arm64 CGO_ENABLED=0)
-  and packages the .deb by calling packaging/build-deb.sh inside WSL.
-  The package is written to dist/wisputer_<version>_arm64.deb.
+  Compiles with the local Go toolchain (GOOS=linux CGO_ENABLED=0) for all
+  variants by default and packages the .deb files by calling
+  packaging/build-deb.sh inside WSL.
+  The packages are written to dist/wisputer_<version>_<arch>.deb.
 .PARAMETER Version
   Package/binary version string, e.g. 0.2.0 (default from VERSION file).
 .PARAMETER WslDistro
   WSL distribution used for dpkg-deb (default: Ubuntu-24.04).
 .PARAMETER SkipDeb
-  Only build bin/wisputer-linux-arm64 and skip .deb packaging.
+  Only build bin/wisputer-linux-<arch> and skip .deb packaging.
 #>
 param(
     [string]$Version = '',
-    [ValidateSet('arm64', 'amd64', 'all')]
-    [string]$Arch = 'arm64',
+    [ValidateSet('arm64', 'amd64', 'riscv64', 'all')]
+    [string]$Arch = 'all',
     [string]$WslDistro = 'Ubuntu-24.04',
     [switch]$SkipDeb
 )
@@ -33,7 +34,7 @@ $Version = $Version.TrimStart('v')
 
 New-Item -ItemType Directory -Force bin | Out-Null
 
-$arches = if ($Arch -eq 'all') { @('arm64', 'amd64') } else { @($Arch) }
+$arches = if ($Arch -eq 'all') { @('arm64', 'amd64', 'riscv64') } else { @($Arch) }
 
 function Convert-ToWslPath([string]$p) {
     $p = $p -replace '\\', '/'

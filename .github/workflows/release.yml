@@ -39,28 +39,32 @@ jobs:
           fi
           python3 scripts/validate_store.py
 
-      - name: Build arm64 package
+      - name: Build all variants
         run: |
           set -euo pipefail
           version="${{ steps.version.outputs.version }}"
-          bash scripts/build.sh "$version" arm64
-          deb="dist/wisputer_${version}_arm64.deb"
-          test -f "$deb"
-          (cd dist && sha256sum -c "wisputer_${version}_arm64.deb.sha256")
+          for arch in arm64 amd64 riscv64; do
+            bash scripts/build.sh "$version" "$arch"
+            deb="dist/wisputer_${version}_${arch}.deb"
+            test -f "$deb"
+            (cd dist && sha256sum -c "wisputer_${version}_${arch}.deb.sha256")
+          done
 
-      - name: Inspect package
+      - name: Inspect packages
         run: |
           set -euo pipefail
           version="${{ steps.version.outputs.version }}"
-          deb="dist/wisputer_${version}_arm64.deb"
-          test "$(dpkg-deb -f "$deb" Package)" = "wisputer"
-          test "$(dpkg-deb -f "$deb" Version)" = "$version"
-          test "$(dpkg-deb -f "$deb" Architecture)" = "arm64"
-          rm -rf "$RUNNER_TEMP/wisputer-pkg"
-          dpkg-deb -x "$deb" "$RUNNER_TEMP/wisputer-pkg"
-          test -f "$RUNNER_TEMP/wisputer-pkg/usr/bin/wisputer"
-          test -f "$RUNNER_TEMP/wisputer-pkg/usr/share/APPLaunch/applications/wisputer.desktop"
-          grep -q '^User=1000$' "$RUNNER_TEMP/wisputer-pkg/usr/lib/systemd/system/wisputer.service"
+          for arch in arm64 amd64 riscv64; do
+            deb="dist/wisputer_${version}_${arch}.deb"
+            test "$(dpkg-deb -f "$deb" Package)" = "wisputer"
+            test "$(dpkg-deb -f "$deb" Version)" = "$version"
+            test "$(dpkg-deb -f "$deb" Architecture)" = "$arch"
+            rm -rf "$RUNNER_TEMP/wisputer-pkg"
+            dpkg-deb -x "$deb" "$RUNNER_TEMP/wisputer-pkg"
+            test -f "$RUNNER_TEMP/wisputer-pkg/usr/bin/wisputer"
+            test -f "$RUNNER_TEMP/wisputer-pkg/usr/share/APPLaunch/applications/wisputer.desktop"
+            grep -q '^User=1000$' "$RUNNER_TEMP/wisputer-pkg/usr/lib/systemd/system/wisputer.service"
+          done
 
       - name: Prepare M5 Store bundle
         run: |
@@ -74,6 +78,20 @@ jobs:
           cp packaging/icons/wisputer.png "$bundle/packaging/icons/"
           cp "dist/wisputer_${version}_arm64.deb" "dist/wisputer_${version}_arm64.deb.sha256" "$bundle/dist/"
           tar -C dist -czf "dist/wisputer_${version}_m5-store.tar.gz" m5-store
+          (cd dist && sha256sum "wisputer_${version}_m5-store.tar.gz" > "wisputer_${version}_m5-store.tar.gz.sha256")
+
+      - name: Upload package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wisputer-${{ steps.version.outputs.version }}-packages
+          path: |
+            dist/wisputer_${{ steps.version.outputs.version }}_arm64.deb
+            dist/wisputer_${{ steps.version.outputs.version }}_arm64.deb.sha256
+            dist/wisputer_${{ steps.version.outputs.version }}_amd64.deb
+            dist/wisputer_${{ steps.version.outputs.version }}_amd64.deb.sha256
+            dist/wisputer_${{ steps.version.outputs.version }}_riscv64.deb
+            dist/wisputer_${{ steps.version.outputs.version }}_riscv64.deb.sha256
+          retention-days: 90
 
       - name: Upload M5 Store artifact
         uses: actions/upload-artifact@v4
@@ -82,26 +100,36 @@ jobs:
           path: |
             dist/m5-store/
             dist/wisputer_${{ steps.version.outputs.version }}_m5-store.tar.gz
+            dist/wisputer_${{ steps.version.outputs.version }}_m5-store.tar.gz.sha256
           retention-days: 90
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign artifacts (keyless)
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.version }}"
+          for f in dist/wisputer_${version}_*; do
+            cosign sign-blob --yes --bundle "${f}.sigstore.json" "${f}"
+          done
 
       - name: Attest build provenance
         uses: actions/attest@v4.2.2
         with:
           subject-path: |
             dist/wisputer_${{ steps.version.outputs.version }}_arm64.deb
+            dist/wisputer_${{ steps.version.outputs.version }}_amd64.deb
+            dist/wisputer_${{ steps.version.outputs.version }}_riscv64.deb
             dist/wisputer_${{ steps.version.outputs.version }}_arm64.deb.sha256
+            dist/wisputer_${{ steps.version.outputs.version }}_amd64.deb.sha256
+            dist/wisputer_${{ steps.version.outputs.version }}_riscv64.deb.sha256
             dist/wisputer_${{ steps.version.outputs.version }}_m5-store.tar.gz
+            dist/wisputer_${{ steps.version.outputs.version }}_m5-store.tar.gz.sha256
 
       - name: Publish GitHub release
         if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version="${{ steps.version.outputs.version }}"
-          gh release create "$GITHUB_REF_NAME" \
-            "dist/wisputer_${version}_arm64.deb" \
-            "dist/wisputer_${version}_arm64.deb.sha256" \
-            --title "wisputer ${version}" \
-            --generate-notes \
-            --verify-tag
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/wisputer_${{ steps.version.outputs.version }}_*

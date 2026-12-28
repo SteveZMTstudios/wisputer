@@ -10,8 +10,8 @@ VERSION="${1:-${VERSION:-0.2.0}}"
 VERSION="${VERSION#v}"
 ARCH="${2:-${ARCH:-arm64}}"
 case "$ARCH" in
-    arm64|amd64) ;;
-    *) echo "error: unsupported arch '$ARCH' (expected arm64 or amd64)" >&2; exit 1 ;;
+    arm64|amd64|riscv64) ;;
+    *) echo "error: unsupported arch '$ARCH' (expected arm64, amd64, or riscv64)" >&2; exit 1 ;;
 esac
 BIN="bin/wisputer-linux-${ARCH}"
 

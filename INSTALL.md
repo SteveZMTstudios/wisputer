@@ -24,7 +24,7 @@ Linux / WSL 中运行：
 bash scripts/build.sh
 ```
 
-产物为 `bin/wisputer-linux-<arch>` 和 `dist/wisputer_<version>_<arch>.deb`。版本号读取 `VERSION`；可在命令后传入版本与架构，例如 `bash scripts/build.sh 0.9.0 arm64`。
+默认构建 `arm64`、`amd64`、`riscv64`，产物为 `bin/wisputer-linux-<arch>` 和 `dist/wisputer_<version>_<arch>.deb`。版本号读取 `VERSION`；可在命令后传入版本与架构，例如 `bash scripts/build.sh 0.9.0 arm64`。
 
 ## 安装到设备
 
@@ -152,7 +152,7 @@ sudo apt-get purge wisputer
 
 ## Ubuntu 与 Debian 服务器
 
-同一 `.deb` 可用于通用 Ubuntu/Debian 服务器，按主机架构选择 `arm64` 或 `amd64`：
+同一 `.deb` 可用于通用 Ubuntu/Debian 服务器，按主机架构选择 `arm64`、`amd64` 或 `riscv64`：
 
 ```sh
 sudo dpkg -i wisputer_0.9.0_amd64.deb

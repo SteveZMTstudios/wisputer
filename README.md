@@ -134,7 +134,7 @@ Linux / WSL：
 bash scripts/build.sh
 ```
 
-产物位于 `bin/` 和 `dist/`。测试命令：
+默认构建 `arm64`、`amd64`、`riscv64`，产物位于 `bin/` 和 `dist/`。测试命令：
 
 ```sh
 go vet ./...
