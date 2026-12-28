@@ -1,4 +1,15 @@
+<p align="center">
+  <img src="assets/icon.png" alt="Wisputer 图标" width="128" height="128">
+</p>
+
 # wisputer
+
+[![CI](https://github.com/SteveZMTstudios/wisputer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SteveZMTstudios/wisputer/actions/workflows/ci.yml)
+[![Release](https://github.com/SteveZMTstudios/wisputer/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/SteveZMTstudios/wisputer/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/SteveZMTstudios/wisputer)](https://github.com/SteveZMTstudios/wisputer/releases)
+[![License](https://img.shields.io/github/license/SteveZMTstudios/wisputer)](LICENSE)
+[![Go version](https://img.shields.io/github/go-mod/go-version/SteveZMTstudios/wisputer)](go.mod)
+[![Platform](https://img.shields.io/badge/platform-Cardputer%20Zero%20%7C%20Linux-blue)](INSTALL.md)
 
 wisputer 是面向 M5Stack Cardputer Zero 与 Linux 服务器的网页和终端管理面板。单个 Go 二进制文件提供后台服务、浏览器界面和 TUI，支持 Gh0st OS、stock Cardputer Zero 与通用 Debian/Ubuntu 系统。
 
