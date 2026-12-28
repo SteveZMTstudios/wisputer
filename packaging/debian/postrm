@@ -4,8 +4,4 @@ set -e
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
 fi
-if [ "$1" = "purge" ]; then
-    # Clean state left by versions that stored config/state outside $HOME.
-    rm -rf /etc/wisputer /var/lib/wisputer
-fi
 exit 0

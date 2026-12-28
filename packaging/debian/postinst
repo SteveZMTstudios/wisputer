@@ -1,18 +1,11 @@
 #!/bin/sh
 set -e
 
-# Legacy cleanup from earlier versions.
-if [ -f /usr/share/gh0st/applications/wisputer.desktop ]; then
-    rm -f /usr/share/gh0st/applications/wisputer.desktop
-fi
-rm -f /etc/systemd/system/timers.target.wants/wisputer-cert-refresh.timer
-rm -rf /etc/systemd/system/wisputer.service.d
-
 # Pick the account that runs the panel: UID 1000 first (standard on Debian,
 # Ubuntu, Raspberry Pi OS, Cardputer Zero), else the first regular login user.
 DEVICE_USER="$(getent passwd 1000 | cut -d: -f1 || true)"
 if [ -z "$DEVICE_USER" ]; then
-    DEVICE_USER="$(awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { print $1; exit }' /etc/passwd)"
+    DEVICE_USER="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { print $1; exit }')"
 fi
 if [ -z "$DEVICE_USER" ]; then
     DEVICE_USER="root"
@@ -21,17 +14,14 @@ DEVICE_UID="$(id -u "$DEVICE_USER")"
 DEVICE_GROUP="$(id -gn "$DEVICE_USER")"
 DEVICE_HOME="$(getent passwd "$DEVICE_USER" | cut -d: -f6)"
 
-if [ "$DEVICE_UID" != "1000" ]; then
-    install -d -m 0755 /etc/systemd/system/wisputer.service.d
-    cat > /etc/systemd/system/wisputer.service.d/10-device-user.conf <<EOF
+install -d -m 0755 /etc/systemd/system/wisputer.service.d
+cat > /etc/systemd/system/wisputer.service.d/10-device-user.conf <<EOF
 [Service]
 User=$DEVICE_UID
 Group=$DEVICE_GROUP
 Environment=XDG_RUNTIME_DIR=/run/user/$DEVICE_UID
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$DEVICE_UID/bus
 EOF
-    chmod 0644 /etc/systemd/system/wisputer.service.d/10-device-user.conf
-fi
 
 # First install only: write a user config that matches the machine. Gh0st OS
 # (or any host with Tailscale running) gets HTTPS 443 with a Tailscale cert;
@@ -40,7 +30,8 @@ if [ "$DEVICE_USER" != "root" ] && [ -n "$DEVICE_HOME" ] && [ -d "$DEVICE_HOME" 
     CFG_DIR="$DEVICE_HOME/.config/wisputer"
     CFG="$CFG_DIR/config.json"
     if [ ! -e "$CFG" ]; then
-        install -d -m 0700 "$CFG_DIR"
+        install -d -m 0700 -o "$DEVICE_USER" -g "$DEVICE_GROUP" "$CFG_DIR"
+        install -m 0600 -o "$DEVICE_USER" -g "$DEVICE_GROUP" /dev/null "$CFG"
         USE_TAILSCALE=0
         if command -v tailscale >/dev/null 2>&1 && \
            tailscale status --json 2>/dev/null | grep -q '"BackendState"[[:space:]]*:[[:space:]]*"Running"'; then
@@ -76,16 +67,8 @@ EOF
 }
 EOF
         fi
-        chown "$DEVICE_USER:$DEVICE_GROUP" "$CFG_DIR" "$CFG"
-        chmod 0700 "$CFG_DIR"
-        chmod 0600 "$CFG"
     fi
     install -d -m 0700 -o "$DEVICE_USER" -g "$DEVICE_GROUP" "$DEVICE_HOME/.local/state/wisputer" 2>/dev/null || true
-    # Make system journals readable for the Logs page; takes effect when the
-    # service restarts below.
-    if getent group systemd-journal >/dev/null 2>&1; then
-        usermod -aG systemd-journal "$DEVICE_USER" >/dev/null 2>&1 || true
-    fi
 fi
 
 if [ "$1" = "configure" ] && [ -d /run/systemd/system ]; then

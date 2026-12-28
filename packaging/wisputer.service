@@ -18,6 +18,9 @@ RestartSec=2
 # read dmesg on hosts with dmesg_restrict=1. Privileged management actions
 # run through the system helpers (pkexec gh0st-helper, sudo, apt, systemctl).
 AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_SYSLOG
+# Grants the service process journal read access without changing account
+# group membership on the host.
+SupplementaryGroups=systemd-journal
 # Keep the panel + local TUI within the Cardputer Zero RAM budget.
 MemoryHigh=32M
 MemoryMax=48M
