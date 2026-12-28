@@ -7,7 +7,7 @@
   "store": {
     "summary": "Web + terminal admin panel for Cardputer Zero and Linux",
     "description": "Wisputer runs a local web panel and terminal UI for Cardputer Zero and Debian/Ubuntu Linux. It shows live system, process, network and storage status; manages files, volumes, systemd services, packages and M5 Store apps; and provides logs, a web terminal, webcam streaming and recording, a virtual desktop, passkeys and browser pairing. The panel runs as the device user, and privileged actions are authorized on the device.",
-    "categories": ["System Tools", "Hardware & IoT"],
+    "categories": ["System Tools", "Development"],
     "screenshots": [
       "store/screenshots/01-main-menu.png",
       "store/screenshots/02-dashboard.png",
@@ -35,7 +35,7 @@
     },
     "locales": {
       "zh-CN": {
-        "title": "Wisputer",
+        "title": "Wisputer 管理面板",
         "summary": "Cardputer Zero 与 Linux 的 Web 和终端管理面板"
       }
     }
