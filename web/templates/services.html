@@ -34,8 +34,8 @@
       </div>
     </form>
     <div class="small text-secondary mt-2">
-      {{.T "每 5 秒自动刷新；系统服务操作需要设备密码，操作后清除 sudo 时间戳。用户服务以设备用户身份直接执行。" "auto-refreshes every 5 s; system service actions need the device password and clear the sudo timestamp afterwards. User services run directly as the device user."}}
-      {{if not .Snapshot.UserAvailable}}<span class="text-orange"> · {{.T "用户级 systemd 不可用" "user systemd is not available"}}</span>{{end}}
+      {{.T "每 5 秒刷新。系统服务操作需要设备密码。" "Refreshes every 5 s. System service actions require the device password."}}
+      {{if not .Snapshot.UserAvailable}}<span class="text-orange"> · {{.T "用户级 systemd 不可用" "User systemd is unavailable"}}</span>{{end}}
       {{if .Snapshot.Error}}<span class="text-danger"> · {{.Snapshot.Error}}</span>{{end}}
     </div>
   </div>

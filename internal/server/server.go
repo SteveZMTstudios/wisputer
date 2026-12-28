@@ -56,18 +56,18 @@ type Server struct {
 	web        *webRuntime
 	vdesk      *vdeskManager
 	cam        webcamManager
-	findMu     sync.Mutex
-	findStart  sync.Mutex
-	find       *findSoundState
-	aptMu      sync.Mutex
-	aptCache   []aptUpgradeRow
-	aptCacheAt time.Time
+	find       findController
+	apt        aptCacheState
 	termActive atomic.Int32
 
-	allowed []*net.IPNet
-	now     func() time.Time
-	log     *slog.Logger
-	termSem chan struct{}
+	// fileRoots overrides the probed home/volume/system roots in tests.
+	fileRoots []allowedRoot
+
+	allowed        []*net.IPNet
+	trustedProxies []*net.IPNet
+	now            func() time.Time
+	log            *slog.Logger
+	termSem        chan struct{}
 }
 
 // Options configures New.
@@ -95,6 +95,10 @@ func New(o Options) (*Server, error) {
 		r = runner.OS{}
 	}
 	allowed, err := config.ParseCIDRs(cfg.AllowedCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	trusted, err := config.ParseCIDRs(cfg.TrustedProxies)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +130,7 @@ func New(o Options) (*Server, error) {
 		Pairs:    auth.NewPairing(),
 		Passkeys: auth.NewPasskeyStore(filepath.Join(o.Paths.StateDir, "passkeys.json")),
 		webauthn: newWebauthnManager(),
-		Version:  o.Version, allowed: allowed, now: nowf, log: logger,
+		Version:  o.Version, allowed: allowed, trustedProxies: trusted, now: nowf, log: logger,
 		termSem: make(chan struct{}, cfg.Limits.MaxTerminalSessions),
 	}
 	s.Sys = &system.Collector{Runner: r, Paths: o.Paths}
@@ -157,9 +161,14 @@ func (s *Server) SetConfig(cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
+	trusted, err := config.ParseCIDRs(cfg.TrustedProxies)
+	if err != nil {
+		return err
+	}
 	s.cfgMu.Lock()
 	s.cfg = cfg
 	s.allowed = allowed
+	s.trustedProxies = trusted
 	s.cfgMu.Unlock()
 	return nil
 }
@@ -186,7 +195,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /lang/{code}", s.handleLang)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("POST /login", s.handleLoginPost)
-	mux.HandleFunc("POST /login/pair-request", s.handlePairRequest)
 	mux.HandleFunc("POST /passkeys/login/options", s.handlePasskeyLoginOptions)
 	mux.HandleFunc("POST /passkeys/login/verify", s.handlePasskeyLoginVerify)
 	mux.HandleFunc("POST /passkeys/register/options", s.requireAuth(s.requireCSRF(s.handlePasskeyRegisterOptions)))
@@ -210,6 +218,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /store/status/fragment", s.requireAuth(s.handleStoreStatusFragment))
 
 	mux.HandleFunc("GET /packages", s.requireAuth(s.handlePackages))
+	mux.HandleFunc("GET /packages/info", s.requireAuth(s.handlePackageInfoModal))
+	mux.HandleFunc("GET /packages/upload/modal", s.requireAuth(s.handlePackageUploadModal))
+	mux.HandleFunc("GET /packages/config/modal", s.requireAuth(s.handlePackageConfigModal))
 	mux.HandleFunc("POST /packages/upload", s.requireAuth(s.requireCSRF(s.handleUpload)))
 	mux.HandleFunc("POST /packages/install", s.requireAuth(s.requireCSRF(s.handleInstallUpload)))
 	mux.HandleFunc("POST /packages/remove", s.requireAuth(s.requireCSRF(s.handleRemovePackage)))
@@ -236,14 +247,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /virtual-desktop", s.requireAuth(s.handleVdeskPage))
 	mux.HandleFunc("GET /ws/vdesk", s.handleVdeskWS)
 	mux.HandleFunc("GET /webcam", s.requireAuth(s.handleWebcamPage))
-	mux.HandleFunc("GET /webcam/stream", s.requireAuth(s.handleWebcamStream))
-	mux.HandleFunc("GET /webcam/snapshot", s.requireAuth(s.handleWebcamSnapshot))
-	mux.HandleFunc("GET /api/webcam/stream", s.requireAuth(s.handleWebcamStream))
-	mux.HandleFunc("GET /api/webcam/snapshot", s.requireAuth(s.handleWebcamSnapshot))
-	mux.HandleFunc("GET /webcam/audio", s.requireAuth(s.handleWebcamAudio))
-	mux.HandleFunc("GET /api/webcam/audio", s.requireAuth(s.handleWebcamAudio))
+	mux.HandleFunc("POST /webcam/token/rotate", s.requireAuth(s.requireCSRF(s.handleWebcamRotateToken)))
+	mux.HandleFunc("GET /webcam/stream", s.requireAuthOrWebcamToken(s.handleWebcamStream))
+	mux.HandleFunc("GET /webcam/snapshot", s.requireAuthOrWebcamToken(s.handleWebcamSnapshot))
+	mux.HandleFunc("GET /api/webcam/stream", s.requireAuthOrWebcamToken(s.handleWebcamStream))
+	mux.HandleFunc("GET /api/webcam/snapshot", s.requireAuthOrWebcamToken(s.handleWebcamSnapshot))
+	mux.HandleFunc("GET /webcam/audio", s.requireAuthOrWebcamToken(s.handleWebcamAudio))
+	mux.HandleFunc("GET /api/webcam/audio", s.requireAuthOrWebcamToken(s.handleWebcamAudio))
 	mux.HandleFunc("GET /files", s.requireAuth(s.handleFiles))
 	mux.HandleFunc("GET /files/download", s.requireAuth(s.handleFileDownload))
+	mux.HandleFunc("GET /files/archive", s.requireAuth(s.handleFileArchive))
+	mux.HandleFunc("GET /files/preview", s.requireAuth(s.handleFilePreview))
+	mux.HandleFunc("POST /files/batch", s.requireAuth(s.requireCSRF(s.handleFilesBatch)))
+	mux.HandleFunc("POST /files/mount", s.requireAuth(s.requireCSRF(s.handleFileMount)))
 	mux.HandleFunc("POST /files/mkdir", s.requireAuth(s.requireCSRF(s.handleFilesMkdir)))
 	mux.HandleFunc("POST /files/upload", s.requireAuth(s.requireCSRF(s.handleFilesUpload)))
 	mux.HandleFunc("POST /files/rename", s.requireAuth(s.requireCSRF(s.handleFilesRename)))
@@ -259,6 +275,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /settings", s.requireAuth(s.handleSettings))
 	mux.HandleFunc("POST /settings/web/toggle", s.requireAuth(s.requireCSRF(s.handleWebToggleForm)))
+	mux.HandleFunc("POST /settings/cert/refresh", s.requireAuth(s.requireCSRF(s.handleCertRefreshForm)))
 	mux.HandleFunc("POST /settings/sessions/{id}/revoke", s.requireAuth(s.requireCSRF(s.handleRevokeSession)))
 	mux.HandleFunc("POST /settings/sessions/revoke-others", s.requireAuth(s.requireCSRF(s.handleRevokeOthers)))
 
@@ -333,19 +350,46 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func clientIP(r *http.Request) net.IP {
+func (s *Server) clientIP(r *http.Request) net.IP {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	return net.ParseIP(strings.Trim(host, "[]"))
+	remote := net.ParseIP(strings.Trim(host, "[]"))
+	if remote == nil {
+		return nil
+	}
+	s.cfgMu.RLock()
+	proxies := s.trustedProxies
+	s.cfgMu.RUnlock()
+	if len(proxies) == 0 || !config.IPAllowed(remote, proxies) {
+		return remote
+	}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			cand := net.ParseIP(strings.TrimSpace(parts[i]))
+			if cand == nil {
+				continue
+			}
+			if !config.IPAllowed(cand, proxies) {
+				return cand
+			}
+		}
+	}
+	if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+		if cand := net.ParseIP(xri); cand != nil {
+			return cand
+		}
+	}
+	return remote
 }
 
 func (s *Server) lanOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cfg := s.Config()
 		if cfg.LanOnly {
-			ip := clientIP(r)
+			ip := s.clientIP(r)
 			s.cfgMu.RLock()
 			ok := config.IPAllowed(ip, s.allowed)
 			s.cfgMu.RUnlock()

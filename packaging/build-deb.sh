@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build wisputer_<version>_arm64.deb from the static arm64 binary already built
-# into bin/wisputer-linux-arm64. Run on Linux (or WSL); needs dpkg-deb.
+# Build wisputer_<version>_<arch>.deb from the static binary already built
+# into bin/wisputer-linux-<arch>. Run on Linux (or WSL); needs dpkg-deb.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -8,7 +8,12 @@ cd "$ROOT"
 
 VERSION="${1:-${VERSION:-0.2.0}}"
 VERSION="${VERSION#v}"
-BIN="bin/wisputer-linux-arm64"
+ARCH="${2:-${ARCH:-arm64}}"
+case "$ARCH" in
+    arm64|amd64) ;;
+    *) echo "error: unsupported arch '$ARCH' (expected arm64 or amd64)" >&2; exit 1 ;;
+esac
+BIN="bin/wisputer-linux-${ARCH}"
 
 if [ ! -f "$BIN" ]; then
     echo "error: $BIN not found; run scripts/build.sh (or scripts/build.ps1) first" >&2
@@ -56,14 +61,14 @@ install -m 0644 web/static/icons/LICENSE "$PKG/usr/share/doc/wisputer/licenses/L
 install -m 0644 web/static/vendor/novnc/LICENSE.txt "$PKG/usr/share/doc/wisputer/licenses/LICENSE.novnc"
 
 SIZE="$(du -sk "$PKG/usr" | cut -f1)"
-sed -e "s/@VERSION@/${VERSION}/g" -e "s/@SIZE@/${SIZE}/g" \
+sed -e "s/@VERSION@/${VERSION}/g" -e "s/@SIZE@/${SIZE}/g" -e "s/@ARCH@/${ARCH}/g" \
     DEBIAN/control > "$PKG/DEBIAN/control"
 install -m 0755 packaging/debian/postinst "$PKG/DEBIAN/postinst"
 install -m 0755 packaging/debian/prerm "$PKG/DEBIAN/prerm"
 install -m 0755 packaging/debian/postrm "$PKG/DEBIAN/postrm"
 
 mkdir -p dist
-OUT="dist/wisputer_${VERSION}_arm64.deb"
+OUT="dist/wisputer_${VERSION}_${ARCH}.deb"
 dpkg-deb --build --root-owner-group "$PKG" "$OUT" >/dev/null
-( cd dist && sha256sum "wisputer_${VERSION}_arm64.deb" > "wisputer_${VERSION}_arm64.deb.sha256" )
+( cd dist && sha256sum "wisputer_${VERSION}_${ARCH}.deb" > "wisputer_${VERSION}_${ARCH}.deb.sha256" )
 echo "built $OUT ($(du -h "$OUT" | cut -f1), installed $(du -h "$BIN" | cut -f1))"

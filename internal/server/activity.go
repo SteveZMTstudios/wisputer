@@ -46,10 +46,7 @@ func (s *Server) apiActivity(w http.ResponseWriter, r *http.Request) {
 		items = append(items, activityItem{ID: "webcam", Kind: "webcam",
 			Label: tr.T("摄像头推流中", "Camera stream active"), Href: "/webcam"})
 	}
-	s.findMu.Lock()
-	findActive := s.find != nil
-	s.findMu.Unlock()
-	if findActive {
+	if s.find.active() {
 		items = append(items, activityItem{ID: "find", Kind: "find",
 			Label: tr.T("查找设备提示音播放中", "Locating alarm playing"), Href: "/"})
 	}

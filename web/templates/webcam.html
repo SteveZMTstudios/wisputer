@@ -2,12 +2,12 @@
 <div class="card" id="webcam-root"
      data-available="{{.Available}}"
      data-backend="{{.Backend}}"
-     data-s-streaming="{{.T "直播中（640×480，约 10 帧/秒）" "Live (640×480, about 10 fps)"}}"
+     data-s-streaming="{{.T "直播中" "Live"}}"
      data-s-idle="{{.T "摄像头已停止" "Camera stopped"}}"
      data-s-connecting="{{.T "正在打开摄像头…" "Opening the camera…"}}"
-     data-s-error="{{.T "无法读取摄像头。如果设备上的相机应用正在使用摄像头，请先关闭它。" "Cannot read the camera. If the device Camera app is using it, close that app first."}}"
+     data-s-error="{{.T "无法读取摄像头。如果设备上的相机应用正在占用摄像头，先关闭该应用。" "Cannot read the camera. If the device Camera app is using it, close that app first."}}"
      data-s-snapshot="{{.T "截取快照" "Take a snapshot"}}"
-     data-s-snapshot-first="{{.T "请先停止实时画面，再拍照或打开快照。" "Stop the live view before taking or opening a snapshot."}}">
+     data-s-snapshot-first="{{.T "停止实时画面后再拍照或打开快照。" "Stop the live view before taking or opening a snapshot."}}">
   <div class="card-header">
     <h3 class="card-title">{{icon "camera"}} {{.T "远程摄像头" "Remote webcam"}}</h3>
     <div class="card-actions small text-secondary">
@@ -18,48 +18,62 @@
     {{if .Available}}
     <div class="webcam-stage" id="webcam-stage">
       <img id="webcam-img" alt="{{.T "摄像头实时画面" "Live camera view"}}" referrerpolicy="no-referrer">
+      <div class="webcam-hud">
+        <span id="webcam-status" class="badge bg-secondary-lt">{{.T "未开始" "Stopped"}}</span>
+        <span id="webcam-latency" class="badge bg-azure-lt">—</span>
+        <span id="webcam-audio-status" class="badge bg-secondary-lt" hidden></span>
+      </div>
       <div id="webcam-clock" class="webcam-clock" hidden></div>
     </div>
-    <div class="d-flex flex-wrap align-items-center gap-3 mt-2">
-      <div class="form-check m-0">
-        <input class="form-check-input" type="checkbox" id="webcam-timestamp" checked>
-        <label class="form-check-label small" for="webcam-timestamp">{{.T "右上角显示当前时间（录制也包含）" "Show current time at top-right (also recorded)"}}</label>
-      </div>
-      <div class="form-check m-0">
-        <input class="form-check-input" type="checkbox" id="webcam-mic" checked>
-        <label class="form-check-label small" for="webcam-mic">{{.T "同时播放设备麦克风" "Play device microphone audio"}}</label>
-      </div>
-      <label class="small text-secondary m-0">{{.T "画幅" "Size"}}
-        <select id="webcam-size" class="form-select form-select-sm d-inline-block w-auto ms-1">
-          <option value="640x480" selected>640×480</option>
-          <option value="800x600">800×600</option>
-          <option value="1280x720">1280×720</option>
-          <option value="320x240">320×240</option>
-        </select>
-      </label>
-      <label class="small text-secondary m-0">{{.T "帧率" "FPS"}}
-        <select id="webcam-fps" class="form-select form-select-sm d-inline-block w-auto ms-1">
-          <option value="5">5</option><option value="10" selected>10</option><option value="15">15</option><option value="20">20</option><option value="24">24</option>
-        </select>
-      </label>
-      <button type="button" class="btn btn-sm btn-outline-secondary" id="webcam-record">{{icon "activity"}} <span>{{.T "开始录制" "Start recording"}}</span></button>
-    </div>
-    <div class="small text-secondary mt-1">{{.T "推流接口：/webcam/stream?size=640x480&fps=10（或 /api/webcam/stream）；麦克风：/webcam/audio；快照：/webcam/snapshot" "Stream: /webcam/stream?size=640x480&fps=10 (or /api/webcam/stream); audio: /webcam/audio; snapshot: /webcam/snapshot"}}</div>
-    <div class="btn-list mt-3">
+    <div class="btn-list mt-3 align-items-center">
       <button type="button" class="btn btn-primary" id="webcam-start">{{icon "player-play"}} {{.T "开始直播" "Start live view"}}</button>
       <button type="button" class="btn btn-outline-secondary" id="webcam-stop">{{icon "player-stop"}} {{.T "停止" "Stop"}}</button>
-      {{if .Snapshot}}<a class="btn btn-outline-secondary" id="webcam-snapshot" href="/webcam/snapshot" target="_blank" rel="noopener">{{icon "camera"}} {{.T "拍照 / 打开快照" "Take / open snapshot"}}</a>{{else}}<button type="button" class="btn btn-outline-secondary" disabled>{{icon "camera"}} {{.T "快照不可用" "Snapshot unavailable"}}</button>{{end}}
-      <button type="button" class="btn btn-outline-secondary" id="webcam-fullscreen">{{icon "maximize"}} {{.T "全屏" "Fullscreen"}}</button>
+      <button type="button" class="btn btn-outline-secondary" id="webcam-record">{{icon "activity"}} <span>{{.T "开始录制" "Start recording"}}</span></button>
+      {{if .Snapshot}}<a class="btn btn-outline-secondary" id="webcam-snapshot" href="/webcam/snapshot" target="_blank" rel="noopener">{{icon "camera"}} {{.T "快照" "Snapshot"}}</a>{{else}}<button type="button" class="btn btn-outline-secondary" disabled>{{icon "camera"}} {{.T "快照不可用" "Snapshot unavailable"}}</button>{{end}}
+      <button type="button" class="btn btn-outline-secondary ms-auto" id="webcam-fullscreen">{{icon "maximize"}} {{.T "全屏" "Fullscreen"}}</button>
     </div>
-    <div class="mt-2 d-flex align-items-center gap-2">
-      <span id="webcam-status" class="badge bg-secondary-lt">{{.T "未开始" "Stopped"}}</span>
-      <span id="webcam-latency" class="badge bg-azure-lt">—</span>
-      <span class="small text-secondary">{{.T "画面只在本机内嵌播放，需保持登录状态；同一时间只有一个摄像头查看者。录制在浏览器本地保存为 WebM（包含麦克风与时间叠加）。" "The stream is served locally to this signed-in panel; only one viewer can use the camera at a time. Recording is saved locally in the browser as WebM (with microphone and timestamp overlay)."}}</span>
-    </div>
+    <details class="mt-3">
+      <summary class="small text-secondary" style="cursor:pointer">{{.T "参数与接口设置" "Parameters & endpoints"}}</summary>
+      <div class="d-flex flex-wrap align-items-center gap-3 mt-2 pt-2 border-top">
+        <div class="form-check m-0">
+          <input class="form-check-input" type="checkbox" id="webcam-timestamp" checked>
+          <label class="form-check-label small" for="webcam-timestamp">{{.T "右上角显示当前时间（录制也包含）" "Show current time at top-right (also recorded)"}}</label>
+        </div>
+        <div class="form-check m-0">
+          <input class="form-check-input" type="checkbox" id="webcam-mic" checked>
+          <label class="form-check-label small" for="webcam-mic">{{.T "同时播放设备麦克风" "Play device microphone audio"}}</label>
+        </div>
+        <label class="small text-secondary m-0">{{.T "画幅" "Size"}}
+          <select id="webcam-size" class="form-select form-select-sm d-inline-block w-auto ms-1">
+            <option value="640x480" selected>640×480</option>
+            <option value="800x600">800×600</option>
+            <option value="1280x720">1280×720</option>
+            <option value="320x240">320×240</option>
+          </select>
+        </label>
+        <label class="small text-secondary m-0">{{.T "帧率" "FPS"}}
+          <select id="webcam-fps" class="form-select form-select-sm d-inline-block w-auto ms-1">
+            <option value="5">5</option><option value="10" selected>10</option><option value="15">15</option><option value="20">20</option><option value="24">24</option>
+          </select>
+        </label>
+      </div>
+      <div class="small text-secondary mt-2">{{.T "外部播放器使用登录 Cookie 或以下令牌；重置令牌后旧链接失效。" "External players use a login cookie or the token below. Rotating the token invalidates old URLs."}}</div>
+      <div class="mt-2">
+        <label class="form-label small mb-1" for="webcam-stream-url">{{.T "带鉴权推流地址（MJPEG）" "Authenticated stream URL (MJPEG)"}}</label>
+        <input id="webcam-stream-url" class="form-control form-control-sm small-mono" readonly value="{{.BaseURL}}/webcam/stream?size=640x480&amp;fps=10&amp;token={{.StreamToken}}">
+      </div>
+      <div class="mt-2 d-flex flex-wrap gap-2 align-items-center">
+        <span class="small-mono text-secondary">{{.BaseURL}}/webcam/audio?token={{.StreamToken}}</span>
+        <form method="post" action="/webcam/token/rotate" class="ms-auto m-0">
+          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+          <button type="submit" class="btn btn-sm btn-outline-warning">{{icon "refresh"}} {{.T "重置推流令牌" "Rotate token"}}</button>
+        </form>
+      </div>
+    </details>
     <canvas id="webcam-canvas" class="webcam-canvas" hidden></canvas>
     {{else}}
     <div class="alert alert-warning mb-0" role="alert">
-      {{.T "没有检测到可用的摄像头（需要 rpicam-vid / rpicam-still 或 ffmpeg + /dev/video0）。" "No usable camera was detected (needs rpicam-vid / rpicam-still, or ffmpeg + /dev/video0)."}}
+      {{.T "没有检测到可用摄像头。需要 rpicam-vid、rpicam-still，或 ffmpeg 与 /dev/video0。" "No usable camera detected. Requires rpicam-vid, rpicam-still, or ffmpeg with /dev/video0."}}
     </div>
     {{end}}
   </div>

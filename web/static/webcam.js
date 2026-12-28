@@ -43,8 +43,8 @@
       .then(function (r) { return r.arrayBuffer(); }).then(function () {
         var rtt = performance.now() - t0;
         var est = Math.round(rtt / 2 + (1000 / Number(selectedFps())) * 1.5);
-        latencyEl.textContent = "Latency \u2248 " + est + " ms";
-      }).catch(function () { latencyEl.textContent = "Latency n/a"; });
+        latencyEl.textContent = "Latency: " + est + " ms";
+      }).catch(function () { latencyEl.textContent = "Latency: N/A"; });
   }
   function appendPcm(bytes) {
     // Decode little-endian s16 mono and append as float samples to the FIFO.
@@ -61,58 +61,80 @@
     }
     audioFifo = merged;
   }
+  var audioStatusEl = document.getElementById("webcam-audio-status");
+  function setAudioStatus(text, tone) {
+    if (!audioStatusEl) return;
+    if (!text) { audioStatusEl.hidden = true; return; }
+    audioStatusEl.hidden = false;
+    audioStatusEl.textContent = text;
+    audioStatusEl.className = "badge " + (tone === "ok" ? "bg-green-lt" : tone === "err" ? "bg-red-lt" : "bg-orange-lt");
+  }
   function stopAudio() {
     if (audioController) { try { audioController.abort(); } catch (e) {} audioController = null; }
     if (audioNode) { try { audioNode.disconnect(); } catch (e) {} audioNode = null; }
     if (audioDest) { try { audioDest.stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {} audioDest = null; }
     if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
     audioFifo = new Float32Array(0); audioReadPos = 0;
+    setAudioStatus("", "");
   }
   function startAudio() {
     stopAudio();
-    if (!micToggle || !micToggle.checked || !(window.AudioContext || window.webkitAudioContext) || !window.fetch) return;
+    if (!micToggle || !micToggle.checked) return;
+    if (!(window.AudioContext || window.webkitAudioContext) || !window.fetch) {
+      setAudioStatus("Mic unavailable", "warn");
+      return;
+    }
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
       audioCtx = new Ctx();
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
       audioDest = audioCtx.createMediaStreamDestination();
-      // ScriptProcessor runs at the context rate (usually 44.1/48 kHz) while the
-      // device PCM is 16 kHz mono, so resample by linear interpolation here.
       audioNode = audioCtx.createScriptProcessor(2048, 1, 1);
       audioNode.onaudioprocess = function (ev) {
         var out = ev.outputBuffer.getChannelData(0);
         var step = AUDIO_RATE / (audioCtx ? audioCtx.sampleRate : 48000);
-        var end = audioReadPos + out.length * step;
-        if (audioFifo.length < end + 1) { out.fill(0); return; }
+        var maxIdx = audioFifo.length - 1;
+        if (maxIdx <= 0) { out.fill(0); return; }
+        var written = 0;
         for (var i = 0; i < out.length; i++) {
           var idx = audioReadPos + i * step;
+          if (idx >= maxIdx) {
+            out[i] = 0;
+            continue;
+          }
           var i0 = Math.floor(idx), frac = idx - i0;
           var a = audioFifo[i0], b = audioFifo[i0 + 1];
           out[i] = a + (b - a) * frac;
+          written = i + 1;
         }
-        audioReadPos = end;
+        audioReadPos += written * step;
         var consumed = Math.floor(audioReadPos);
         if (consumed > 0) {
-          audioFifo = audioFifo.slice(consumed);
-          audioReadPos -= consumed;
+          audioFifo = consumed >= audioFifo.length ? new Float32Array(0) : audioFifo.slice(consumed);
+          audioReadPos = Math.max(0, audioReadPos - consumed);
         }
       };
       audioNode.connect(audioCtx.destination);
       audioNode.connect(audioDest);
+      setAudioStatus("Mic connecting", "warn");
       audioController = new AbortController();
       fetch("/webcam/audio?t=" + Date.now(), { credentials: "same-origin", signal: audioController.signal, cache: "no-store" }).then(function (r) {
-        if (!r.ok || !r.body) throw new Error("audio " + r.status);
+        if (!r.ok || !r.body) throw new Error("audio HTTP " + r.status);
+        setAudioStatus("Mic on", "ok");
         var reader = r.body.getReader();
         function pump() {
           reader.read().then(function (res) {
-            if (res.done) return;
-            appendPcm(res.value);
+            if (res.done) { setAudioStatus("", ""); return; }
+            if (res.value && res.value.length) appendPcm(res.value);
             pump();
-          }).catch(function () {});
+          }).catch(function () { setAudioStatus("", ""); });
         }
         pump();
-      }).catch(function () {});
-      if (audioCtx.state === "suspended") audioCtx.resume().catch(function () {});
-    } catch (e) { stopAudio(); }
+      }).catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        setAudioStatus("Mic unavailable", "err");
+      });
+    } catch (e) { stopAudio(); setAudioStatus("Mic error", "err"); }
   }
   function start() {
     if (recorder && recorder.state !== "inactive") stopRecording();
@@ -172,7 +194,7 @@
   }
   function startRecording() {
     if (!streaming || !canvas || !canvas.captureStream || !window.MediaRecorder) {
-      setStatus("Recording requires a live stream and browser MediaRecorder support.", "err");
+      setStatus("Start the live view in a browser with MediaRecorder support to record.", "err");
       return;
     }
     var stream = canvas.captureStream(Number(selectedFps()) || 10);

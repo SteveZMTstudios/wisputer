@@ -314,7 +314,7 @@ func (v *processesView) cycleSort(m *Model) tea.Cmd {
 		}
 	}
 	v.top = clampScroll(v.sel, v.top, 8, len(v.rows()))
-	return m.setFlash(m.T("排序: ", "Sort: ")+v.sortShort(m), cGreen)
+	return m.setFlash(m.T("排序：", "Sort: ")+v.sortShort(m), cGreen)
 }
 
 func (v *processesView) signalMenu(m *Model) tea.Cmd {
@@ -411,15 +411,15 @@ func procSignalItems(m *Model, p system.ProcessInfo) []menuItem {
 }
 
 func procConfirmSignal(m *Model, p system.ProcessInfo, key, sig, zh, en string) tea.Cmd {
-	text := m.Tf("向 PID %d（%s）发送 SIG%s（%s）？进程可能立即退出，未保存的数据可能丢失。",
-		"PID %d (%s): send SIG%s (%s)? The process may exit and unsaved work may be lost.",
+	text := m.Tf("向 PID %d（%s）发送 SIG%s（%s）？",
+		"PID %d (%s): send SIG%s (%s)?",
 		p.PID, p.Name, sig, m.T(zh, en))
 	pa := &pendingAction{
 		Path: fmt.Sprintf("/api/procs/%d/signal", p.PID),
 		Body: map[string]any{"signal": key},
 		Tool: "sudo",
-		Reason: m.T("结束其他用户的进程需要设备密码（sudo 校验）；操作结束后立即清除 sudo 时间戳。",
-			"Signalling another user's process requires the device password (checked by sudo); the sudo timestamp is cleared afterwards."),
+		Reason: m.T("控制其他用户的进程需要设备密码。",
+			"Signaling another user's process requires the device password."),
 	}
 	return m.push(newConfirmView(m.T("发送信号？", "Send signal?"), text, func(m *Model) tea.Cmd {
 		return m.runAction(pa)
@@ -824,7 +824,7 @@ func (v *servicesView) cycleScope(m *Model) tea.Cmd {
 		v.scope = "all"
 	}
 	v.sel, v.top = 0, 0
-	return m.setFlash(m.T("范围: ", "Scope: ")+v.scopeLabel(m), cGreen)
+	return m.setFlash(m.T("范围：", "Scope: ")+v.scopeLabel(m), cGreen)
 }
 func (v *servicesView) actionMenu(m *Model) tea.Cmd {
 	u, ok := v.current()
@@ -924,12 +924,12 @@ func serviceConfirmAction(m *Model, u system.UnitInfo, action, actionZh, actionE
 	extraZh := ""
 	extraEn := ""
 	if u.Scope == "system" {
-		extraZh = " 需要设备密码（sudo 校验），操作后清除 sudo 时间戳。"
-		extraEn = " Requires the device password (checked by sudo); the sudo timestamp is cleared afterwards."
+		extraZh = " 需要设备密码。"
+		extraEn = " Requires the device password."
 	}
 	if u.Name == "wisputer.service" && (action == "stop" || action == "restart" || action == "disable") {
-		extraZh += " 这会停止 wisputer 面板服务并断开现有连接。"
-		extraEn += " This stops the wisputer panel service and disconnects this session."
+		extraZh += " 会断开当前连接。"
+		extraEn += " Disconnects this session."
 	}
 	text := m.Tf("%s服务 %s：%s。%s", "%s service %s: %s.%s",
 		m.T(scopeZh, scopeEn), u.Name, m.T(actionZh, actionEn),
@@ -938,8 +938,8 @@ func serviceConfirmAction(m *Model, u system.UnitInfo, action, actionZh, actionE
 		Path: "/api/services/action",
 		Body: map[string]any{"scope": u.Scope, "unit": u.Name, "action": action},
 		Tool: "sudo",
-		Reason: m.T("启动、停止、重启或启用系统服务需要设备密码（sudo 校验）；操作结束后立即清除 sudo 时间戳。",
-			"Starting, stopping, restarting or enabling a system service requires the device password (checked by sudo); the sudo timestamp is cleared afterwards."),
+		Reason: m.T("管理系统服务需要设备密码。",
+			"Managing system services requires the device password."),
 	}
 	if u.Scope == "user" {
 		pa.Tool = ""
@@ -1020,8 +1020,8 @@ func (v *serviceDetailView) Body(m *Model, w, h int) []row {
 	}
 	rows := kvRows(m, pairs, w, 12)
 	rows = append(rows, row{bg: cNone})
-	for _, l := range wrapText(m.T("按 a 打开服务操作菜单（启动、停止、重启、重载、启用/禁用开机启动）；系统服务需要设备密码。按 r 刷新状态。",
-		"Press a for the action menu (start, stop, restart, reload, startup type automatic/manual); system units require the device password. Press r to refresh."), w-2) {
+	for _, l := range wrapText(m.T("按 a 打开服务操作，按 r 刷新。",
+		"Press a for service actions, r to refresh."), w-2) {
 		rows = append(rows, textRow(" "+l, cGrey, cNone))
 	}
 	if v.scroll > len(rows)-h {

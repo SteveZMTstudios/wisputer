@@ -189,7 +189,7 @@ func TestDashboardPollsAndKernelLogs(t *testing.T) {
 		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
 	}, cookies...)
 	page := rec.Body.String()
-	for _, want := range []string{"All packages", "Filter", "per page", `action="/packages"`} {
+	for _, want := range []string{"Available", "Installed", "Updates", `action="/packages"`} {
 		if rec.Code != http.StatusOK || !strings.Contains(page, want) {
 			t.Errorf("packages page missing %q: %d", want, rec.Code)
 		}
@@ -200,7 +200,7 @@ func TestDashboardPollsAndKernelLogs(t *testing.T) {
 	rec = env.do("GET", "/packages?q=zerodesk&filter=removable", nil, func(r *http.Request) {
 		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
 	}, cookies...)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "zerodesk") || !strings.Contains(rec.Body.String(), "page 1 of 1") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "zerodesk") || !strings.Contains(rec.Body.String(), "Showing 1-1 of 1") {
 		t.Errorf("packages filtering failed: %d", rec.Code)
 	}
 	// After a daemon restart an old job id returns a terminal history modal

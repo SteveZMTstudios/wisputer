@@ -5,17 +5,20 @@
 {{end}}
 
 {{define "dashboard_body"}}
+<div id="dash-sample" hidden data-cpu="{{printf "%.1f" .O.CPU.UsagePercent}}" data-mem="{{printf "%.1f" .O.Memory.UsedPercent}}"></div>
 <div class="row row-cards">
   <div class="col-12 col-lg-6">
     <div class="card">
       <div class="card-header">
         <h3 class="card-title">{{icon "device-desktop"}} {{.T "系统" "System"}}</h3>
         <div class="card-actions">
+          {{if .Caps.HasAudio}}
           <form method="post" action="/find/sound" class="m-0">
             <input type="hidden" name="_csrf" value="{{.CSRF}}">
             <input type="hidden" name="back" value="/">
-            <button class="btn btn-sm btn-outline-warning" type="submit" title="{{.T "最大音量播放 8 秒查找提示音" "Play the locating alarm at maximum volume for 8 seconds"}}">{{icon "bell"}} {{.T "查找设备" "Find device"}}</button>
+            <button class="btn btn-sm btn-outline-warning" type="submit" title="{{.T "以 100% 音量播放 8 秒查找提示音" "Play the locating alarm at 100% volume for 8 seconds"}}">{{icon "bell"}} {{.T "查找设备" "Find device"}}</button>
           </form>
+          {{end}}
         </div>
       </div>
       <div class="card-body">
@@ -37,6 +40,7 @@
         <div class="d-flex align-items-baseline gap-2 mb-2">
           <span class="metric-big">{{printf "%.1f" .O.CPU.UsagePercent}}%</span>
           <span class="text-secondary">{{.T "占用" "usage"}} · {{.O.CPU.Cores}} {{.T "核" "cores"}}</span>
+          <svg id="spark-cpu" class="ms-auto sparkline" viewBox="0 0 120 28" width="120" height="28" aria-hidden="true"></svg>
         </div>
         <div class="progress mb-3"><div class="progress-bar {{pctClass .O.CPU.UsagePercent}}" style="width: {{printf "%.0f" .O.CPU.UsagePercent}}%"></div></div>
         <div class="text-secondary small mb-2">Load {{printf "%.2f" .O.CPU.Load1}} / {{printf "%.2f" .O.CPU.Load5}} / {{printf "%.2f" .O.CPU.Load15}}{{if .O.CPU.Governor}} · {{.O.CPU.Governor}}{{end}}</div>
@@ -61,6 +65,13 @@
           <span class="text-secondary">{{humanBytes (mulKB .UsedKB)}} / {{humanBytes (mulKB .TotalKB)}} ({{printf "%.1f" .UsedPercent}}%)</span>
         </div>
         <div class="progress mb-3"><div class="progress-bar {{pctClass .UsedPercent}}" style="width: {{printf "%.0f" .UsedPercent}}%"></div></div>
+        {{if gt .SwapTotalKB 0}}
+        <div class="d-flex justify-content-between mb-1">
+          <span>{{$.T "Swap / zram" "Swap / zram"}}</span>
+          <span class="text-secondary">{{humanBytes (mulKB (sub64 .SwapTotalKB .SwapFreeKB))}} / {{humanBytes (mulKB .SwapTotalKB)}}</span>
+        </div>
+        <div class="progress mb-3"><div class="progress-bar bg-azure" style="width: {{printf "%.0f" (swapPct .SwapTotalKB .SwapFreeKB)}}%"></div></div>
+        {{end}}
         {{end}}
         {{range .O.Disks}}
         <div class="d-flex justify-content-between mb-1">
@@ -124,14 +135,27 @@
       </div>
     </div>
   </div>
-  <div class="col-12">
+  <div class="col-12 col-lg-6">
     <div class="card">
       <div class="card-header">
-        <h3 class="card-title">{{icon "package"}} {{.T "软件包" "Packages"}}</h3>
-        <div class="card-actions"><a href="/packages" class="btn btn-sm btn-outline-primary">{{.T "管理软件包与更新" "Manage packages & updates"}}</a></div>
+        <h3 class="card-title">{{icon "server"}} {{.T "监听端口" "Listening ports"}}</h3>
+        <div class="card-actions"><span class="badge bg-secondary-lt">{{len .Ports}}</span></div>
       </div>
-      <div class="card-body small text-secondary">
-        {{.T "安装、卸载、升级与 APT 源配置在通用软件包页面完成。" "Install, remove, upgrade and APT source configuration are handled on the generic packages page."}}
+      <div class="table-responsive" style="max-height: 280px; overflow-y: auto">
+        <table class="table table-sm table-vcenter card-table">
+          <thead><tr><th>{{.T "协议" "Proto"}}</th><th>{{.T "地址：端口" "Address : Port"}}</th><th class="text-end">{{.T "进程" "Process"}}</th></tr></thead>
+          <tbody>
+          {{range .Ports}}
+            <tr>
+              <td><span class="badge bg-azure-lt">{{.Proto}}</span></td>
+              <td class="small-mono">{{.Address}}:{{.Port}}</td>
+              <td class="text-end small text-secondary">{{default .Process "-"}}</td>
+            </tr>
+          {{else}}
+            <tr><td colspan="3" class="text-secondary small">{{.T "未检测到监听端口" "No listening ports detected"}}</td></tr>
+          {{end}}
+          </tbody>
+        </table>
       </div>
     </div>
   </div>

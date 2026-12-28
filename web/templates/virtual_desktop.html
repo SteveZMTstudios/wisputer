@@ -4,12 +4,11 @@
     <h3 class="card-title">{{icon "device-desktop"}} {{.T "虚拟桌面" "Virtual desktop"}}</h3>
     <div class="card-actions btn-list">
       <button type="button" class="btn btn-sm btn-outline-secondary" id="vdesk-reconnect">{{.T "重新连接" "Reconnect"}}</button>
-      <a class="btn btn-sm btn-outline-secondary" href="/desktop">{{.T "返回桌面" "Back to desktop"}}</a>
     </div>
   </div>
   <div class="card-body">
     <div class="alert alert-info small">
-      {{.T "在浏览器中查看并控制 Linux 桌面。优先使用已连接的 HDMI 屏幕/现有 Wayland 会话；没有时自动启动一个独立的无头 sway（sway + wayvnc 仅监听本机，通过已登录的 WebSocket 转发，使用 noVNC 客户端）。最后一个查看者断开后自动停止。" "View and control the Linux desktop in the browser. Prefers a connected HDMI screen or existing Wayland session; otherwise starts a private headless sway (sway + wayvnc bound to localhost, forwarded through this signed-in WebSocket with the noVNC client). It stops after the last viewer disconnects."}}
+      {{.T "在浏览器中查看和控制 Linux 桌面。优先使用已连接的 HDMI 屏幕或现有 Wayland 会话；否则启动独立的无头 sway，并在最后一个客户端断开后停止。" "View and control the Linux desktop in the browser. Uses a connected HDMI display or an existing Wayland session when available; otherwise starts a private headless sway session and stops it after the last viewer disconnects."}}
     </div>
     <div id="vdesk-root" data-csrf="{{.CSRF}}"
          data-s-connecting="{{.T "正在启动虚拟桌面…" "Starting the virtual desktop…"}}"

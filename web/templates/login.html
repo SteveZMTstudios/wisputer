@@ -26,20 +26,15 @@
     <div class="card card-md">
       <div class="card-body">
         <h2 class="h2 text-center mb-2">{{.T "浏览器配对" "Pair this browser"}}</h2>
-        <p class="text-secondary text-center small mb-3">{{.T "此面板不接受账户密码。请在设备上运行 wisputer pair，或在 TUI 关于页按 p 生成一次性配对码，然后在此输入。" "This panel does not accept account passwords. On the device run wisputer pair, or press p on the TUI About page to generate a one-time pairing code, then enter it here."}}</p>
+        <p class="text-secondary text-center small mb-3">{{.T "在设备上运行 wisputer pair，或在 TUI 关于页按 p 生成配对码。" "Run wisputer pair on the device, or press p on the TUI About page."}}</p>
         {{if .Error}}<div class="alert alert-danger" role="alert">{{.Error}}</div>{{end}}
         {{if .Data.Notice}}<div class="alert alert-success" role="status">{{.Data.Notice}}</div>{{end}}
-        {{if .Data.PlainHTTP}}
-        <div class="alert alert-warning" role="alert">
-          {{.T "当前为明文 HTTP，配对码与 Cookie 在局域网中未加密。远程访问请使用 HTTPS 或 Tailscale。" "This page is served over plain HTTP; the pairing code and cookies are not encrypted on the LAN. Use HTTPS or Tailscale for remote access."}}
-        </div>
-        {{end}}
         <form method="post" action="/login" autocomplete="off">
           <input type="hidden" name="next" value="{{.Data.Next}}">
           <div class="mb-3">
             <label class="form-label" for="code">{{.T "配对码" "Pairing code"}}</label>
             <input type="text" class="form-control form-control-lg text-center text-uppercase small-mono" id="code" name="code" placeholder="XXXX-XXXX" inputmode="latin" autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" maxlength="12" required autofocus>
-            <span class="form-hint mt-2 d-block">{{.T "配对码 10 分钟内有效，仅可使用一次；生成新码会使旧码失效。" "The code is valid for 10 minutes and works once; generating a new one invalidates the old code."}}</span>
+            <span class="form-hint mt-2 d-block">{{.T "配对码 10 分钟内有效，仅可使用一次。" "Valid for 10 minutes. Single use."}}</span>
           </div>
           <div class="form-check mb-3">
             <input class="form-check-input" type="checkbox" value="1" id="temporary" name="temporary"{{if .Data.Temporary}} checked{{end}}>
@@ -50,19 +45,13 @@
           </div>
         </form>
         <hr class="my-3">
-        <form method="post" action="/login/pair-request" autocomplete="off">
-          <input type="hidden" name="next" value="{{.Data.Next}}">
-          <button type="submit" class="btn btn-outline-warning w-100">{{icon "bell"}} {{.T "向设备发送配对请求" "Send pairing request to device"}}</button>
-          <div class="form-hint mt-2">{{.T "Gh0st OS 会在设备上显示通知。设备端可点通知打开 Wisputer 并生成配对码。" "On Gh0st OS this posts a notification on the device; open Wisputer from the notice to generate a code."}}</div>
-        </form>
-        <hr class="my-3">
         <button type="button" class="btn btn-outline-primary w-100" id="passkey-login">{{icon "key"}} {{.T "使用 Passkey 登录" "Sign in with Passkey"}}</button>
         <div id="passkey-login-status" class="small mt-2" role="status"></div>
-        <div class="form-hint mt-2">{{.T "Passkey 使用 FIDO2/WebAuthn，需要 HTTPS 域名；在设备设置页登录后可创建凭证。" "Passkeys use FIDO2/WebAuthn and require an HTTPS domain; create one in Settings after signing in."}}</div>
+        <div class="form-hint mt-2">{{.T "在 HTTPS 域名下可使用 Passkey 登录。" "Use Passkeys on an HTTPS domain."}}</div>
       </div>
     </div>
     <div class="text-center text-secondary mt-3 small">
-      wisputer {{.Version}} · {{.T "浏览器使用一次性配对码，不使用账户密码" "Browsers sign in with a one-time pairing code, not an account password"}}
+      wisputer {{.Version}} · {{.T "使用一次性配对码登录" "One-time pairing code sign-in"}}
     </div>
   </div>
 </div>

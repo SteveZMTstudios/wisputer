@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"wisputer/internal/gh0st"
@@ -31,9 +32,9 @@ type sourceFileView struct {
 }
 
 type aptStorage struct {
-	Total, Free, Avail uint64
-	UsedPercent        float64
-	Path               string
+	Total, Used, Free, Avail uint64
+	UsedPercent              float64
+	Path                     string
 }
 
 var searchQueryRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$`)
@@ -143,25 +144,31 @@ func parseUpgradableList(out string) []aptUpgradeRow {
 	return rows
 }
 
+type aptCacheState struct {
+	mu   sync.Mutex
+	rows []aptUpgradeRow
+	at   time.Time
+}
+
 func (s *Server) invalidateAptCache() {
-	s.aptMu.Lock()
-	s.aptCache = nil
-	s.aptCacheAt = time.Time{}
-	s.aptMu.Unlock()
+	s.apt.mu.Lock()
+	s.apt.rows = nil
+	s.apt.at = time.Time{}
+	s.apt.mu.Unlock()
 }
 
 func (s *Server) aptUpgradable(ctx context.Context) []aptUpgradeRow {
 	// `apt list --upgradable` takes ~3 s on the Cardputer Zero while the apt-get
 	// simulation takes ~8 s, so use the list command and cache the result for
 	// a couple of minutes (invalidated after package jobs and index refresh).
-	s.aptMu.Lock()
-	if !s.aptCacheAt.IsZero() && time.Since(s.aptCacheAt) < 2*time.Minute {
-		rows := append([]aptUpgradeRow(nil), s.aptCache...)
-		s.aptMu.Unlock()
+	s.apt.mu.Lock()
+	if !s.apt.at.IsZero() && time.Since(s.apt.at) < 2*time.Minute {
+		rows := append([]aptUpgradeRow(nil), s.apt.rows...)
+		s.apt.mu.Unlock()
 		return rows
 	}
-	old := append([]aptUpgradeRow(nil), s.aptCache...)
-	s.aptMu.Unlock()
+	old := append([]aptUpgradeRow(nil), s.apt.rows...)
+	s.apt.mu.Unlock()
 	res := s.Runner.Run(ctx, runner.Request{
 		Path: "/usr/bin/apt",
 		Args: []string{"list", "--upgradable"},
@@ -181,10 +188,10 @@ func (s *Server) aptUpgradable(ctx context.Context) []aptUpgradeRow {
 		}
 	}
 	rows = filtered
-	s.aptMu.Lock()
-	s.aptCache = rows
-	s.aptCacheAt = time.Now()
-	s.aptMu.Unlock()
+	s.apt.mu.Lock()
+	s.apt.rows = rows
+	s.apt.at = time.Now()
+	s.apt.mu.Unlock()
 	return rows
 }
 
@@ -204,7 +211,7 @@ func (s *Server) aptStorage() aptStorage {
 	if denom > 0 {
 		pct = float64(used) / float64(denom) * 100
 	}
-	return aptStorage{Total: total, Free: free, Avail: avail, UsedPercent: pct, Path: path}
+	return aptStorage{Total: total, Used: used, Free: free, Avail: avail, UsedPercent: pct, Path: path}
 }
 
 func (s *Server) readSourceFiles() []sourceFileView {
@@ -294,7 +301,7 @@ func (s *Server) handlePackageInstallName(w http.ResponseWriter, r *http.Request
 	if serr != nil {
 		s.handleActionSvcErr(w, r, serr, "/packages/install-name",
 			map[string]string{"name": name, "upgrade": map[bool]string{true: "1", false: "0"}[upgrade]}, "sudo",
-			tr.T("安装/升级软件包需要设备用户密码（由 sudo 校验）。", "Installing/upgrading a package requires the device user's password (checked by sudo)."))
+			tr.T("安装或升级软件包需要设备密码。", "Installing or upgrading a package requires the device password."))
 		return
 	}
 	s.renderPackageJob(w, r, job)
@@ -305,7 +312,7 @@ func (s *Server) handlePackageAptUpdate(w http.ResponseWriter, r *http.Request) 
 	job, serr := s.startAptUpdate(r, tr, formField(r, "password"))
 	if serr != nil {
 		s.handleActionSvcErr(w, r, serr, "/packages/apt-update", nil, "sudo",
-			tr.T("刷新 APT 索引需要设备用户密码（由 sudo 校验）。", "Refreshing the APT index requires the device user's password (checked by sudo)."))
+			tr.T("刷新 APT 索引需要设备密码。", "Refreshing the APT index requires the device password."))
 		return
 	}
 	s.renderPackageJob(w, r, job)
@@ -336,7 +343,7 @@ func (s *Server) handlePackageSourceSave(w http.ResponseWriter, r *http.Request)
 	if serr != nil {
 		s.handleActionSvcErr(w, r, serr, "/packages/source-save",
 			map[string]string{"file": which, "content": content}, "sudo",
-			tr.T("修改 apt/dpkg 源配置需要设备用户密码（由 sudo 校验）。", "Saving apt/dpkg source configuration requires the device user's password (checked by sudo)."))
+			tr.T("保存 APT/dpkg 源配置需要设备密码。", "Saving APT/dpkg source files requires the device password."))
 		return
 	}
 	stdin = append(stdin, []byte(content)...)

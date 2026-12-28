@@ -24,15 +24,18 @@ var (
 )
 
 type webcamManager struct {
-	mu   sync.Mutex
-	busy bool
+	mu    sync.Mutex
+	busy  bool
+	token string
 }
 
 type webcamData struct {
 	i18n.Translator
-	Available bool
-	Snapshot  bool
-	Backend   string
+	Available   bool
+	Snapshot    bool
+	Backend     string
+	StreamToken string
+	BaseURL     string
 }
 
 func cameraBackend() (snapshotPath string, snapshotArgs []string, streamPath string, streamArgs []string, name string, ok bool) {
@@ -59,7 +62,20 @@ func cameraBackend() (snapshotPath string, snapshotArgs []string, streamPath str
 func (s *Server) handleWebcamPage(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
 	still, _, _, _, name, ok := cameraBackend()
-	d := webcamData{Translator: tr, Available: ok, Snapshot: still != "", Backend: name}
+	token, err := s.webcamStreamToken()
+	if err != nil {
+		http.Error(w, "could not create webcam stream token", http.StatusInternalServerError)
+		return
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	baseURL := scheme + "://" + r.Host
+	d := webcamData{
+		Translator: tr, Available: ok, Snapshot: still != "", Backend: name,
+		StreamToken: token, BaseURL: baseURL,
+	}
 	s.renderPage(w, r, http.StatusOK, "webcam.html", tr.T("摄像头", "Webcam"), "webcam", d)
 }
 

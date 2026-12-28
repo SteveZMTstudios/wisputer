@@ -25,6 +25,12 @@ jobs:
         run: go test ./... -count=1
       - name: Race test
         run: go test -race ./internal/... -count=1
+      - name: Cross-compile arm64 and amd64
+        run: |
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -mod=vendor -o /tmp/wisputer-arm64 .
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -o /tmp/wisputer-amd64 .
+      - name: Store metadata
+        run: python3 scripts/validate_store.py
       - name: JavaScript syntax
         run: |
           for f in web/static/*.js; do

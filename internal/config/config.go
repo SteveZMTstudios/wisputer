@@ -114,14 +114,15 @@ type LoggingConfig struct {
 }
 
 type Config struct {
-	Listen       string        `json:"listen"`
-	LanOnly      bool          `json:"lan_only"`
-	AllowedCIDRs []string      `json:"allowed_cidrs"`
-	TLS          TLSConfig     `json:"tls"`
-	Auth         AuthConfig    `json:"auth"`
-	Session      SessionConfig `json:"session"`
-	Limits       LimitsConfig  `json:"limits"`
-	Logging      LoggingConfig `json:"logging"`
+	Listen         string        `json:"listen"`
+	LanOnly        bool          `json:"lan_only"`
+	AllowedCIDRs   []string      `json:"allowed_cidrs"`
+	TrustedProxies []string      `json:"trusted_proxies,omitempty"`
+	TLS            TLSConfig     `json:"tls"`
+	Auth           AuthConfig    `json:"auth"`
+	Session        SessionConfig `json:"session"`
+	Limits         LimitsConfig  `json:"limits"`
+	Logging        LoggingConfig `json:"logging"`
 }
 
 // Default returns the documented defaults.
@@ -213,6 +214,9 @@ func (c *Config) Validate() error {
 	}
 	if _, err := ParseCIDRs(c.AllowedCIDRs); err != nil {
 		return err
+	}
+	if _, err := ParseCIDRs(c.TrustedProxies); err != nil {
+		return fmt.Errorf("trusted_proxies: %w", err)
 	}
 	if c.TLS.Enabled {
 		if c.TLS.Tailscale && c.TLS.TailscaleMinValidityHours <= 0 {

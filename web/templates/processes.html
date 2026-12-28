@@ -37,7 +37,7 @@
     <span class="badge bg-blue-lt">{{.Tf "%d 个进程 · %d 线程" "%d processes · %d threads" .Snapshot.Total .Snapshot.Threads}}</span>
     <span class="badge bg-green-lt">{{.Tf "运行 %d" "running %d" .Snapshot.Running}}</span>
     {{if .Snapshot.Zombies}}<span class="badge bg-red-lt">{{.Tf "僵尸 %d" "zombies %d" .Snapshot.Zombies}}</span>{{end}}
-    <span class="small text-secondary">{{.Tf "Load %.2f %.2f %.2f" "Load %.2f %.2f %.2f" .Snapshot.Load1 .Snapshot.Load5 .Snapshot.Load15}} · {{.Tf "内存 %s / %s (%.1f%%)" "Memory %s / %s (%.1f%%)" (humanBytes (mulKB .Snapshot.MemUsedKB)) (humanBytes (mulKB .Snapshot.MemTotalKB)) .Snapshot.MemPercent}} · {{.T "每 3 秒仅刷新此区域" "only this area refreshes every 3 s"}}</span>
+    <span class="small text-secondary">{{.Tf "Load %.2f %.2f %.2f" "Load %.2f %.2f %.2f" .Snapshot.Load1 .Snapshot.Load5 .Snapshot.Load15}} · {{.Tf "内存 %s / %s (%.1f%%)" "Memory %s / %s (%.1f%%)" (humanBytes (mulKB .Snapshot.MemUsedKB)) (humanBytes (mulKB .Snapshot.MemTotalKB)) .Snapshot.MemPercent}} · {{.T "每 3 秒刷新" "Refreshes every 3 s"}}</span>
   </div>
 </div>
 <div class="table-responsive">

@@ -21,6 +21,8 @@ import (
 type dashboardData struct {
 	i18n.Translator
 	O          system.Overview
+	Caps       system.HostCapabilities
+	Ports      []system.ListeningPort
 	Update     gh0st.UpdateState
 	UpdateText string
 	UpdateTone string
@@ -33,6 +35,8 @@ func (s *Server) buildDashboard(ctx http.Request) dashboardData {
 	d := dashboardData{
 		Translator: s.langForReq(&ctx),
 		O:          s.Sys.Collect(ctx.Context()),
+		Caps:       s.Sys.DetectCapabilities(ctx.Context()),
+		Ports:      s.Sys.ListListeningPorts(ctx.Context()),
 		Update:     gh0st.LoadUpdateState(s.P),
 		Progress:   gh0st.UpdateProgress(s.P),
 	}
@@ -94,13 +98,13 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 		d.Rows = append(d.Rows, appRow{App: a, St: st, Icon: a.IconKind == "png"})
 	}
 	if snap.Gh0stOS && snap.SettingsBroken {
-		d.Warnings = append(d.Warnings, tr.T("settings.json 无法解析，已按默认权限显示；为避免覆盖损坏文件，相关写入会被拒绝。", "settings.json could not be parsed; default permissions are shown and writes that would overwrite the broken file are refused."))
+		d.Warnings = append(d.Warnings, tr.T("settings.json 解析失败，当前显示默认权限。", "settings.json could not be parsed; showing default permissions."))
 	}
 	if snap.Gh0stOS && snap.ConfigBroken {
-		d.Warnings = append(d.Warnings, tr.T("config.json 无法解析，已按默认值显示。", "config.json could not be parsed; defaults are shown."))
+		d.Warnings = append(d.Warnings, tr.T("config.json 解析失败，当前显示默认值。", "config.json could not be parsed; showing defaults."))
 	}
 	if snap.Gh0stOS && snap.RootListsBad {
-		d.Warnings = append(d.Warnings, tr.T("有 root 名单文件（/etc/gh0st/*）不受 root 保护或不可读，已按空名单处理。", "A root-owned list under /etc/gh0st is missing root-only protection or unreadable and is treated as empty."))
+		d.Warnings = append(d.Warnings, tr.T("/etc/gh0st 下部分 root 名单不可读，按空名单处理。", "Some root lists under /etc/gh0st are unreadable and treated as empty."))
 	}
 	s.renderPage(w, r, http.StatusOK, "apps.html", tr.T("应用", "Apps"), "apps", d)
 }
@@ -133,10 +137,10 @@ func (s *Server) handleAppDetail(w http.ResponseWriter, r *http.Request) {
 	d := appDetailData{Translator: tr, Gh0stOS: snap.Gh0stOS, App: app, St: snap.States[app.Stem], Icon: app.IconKind == "png",
 		InputMethods: snap.InputMethods, Pins: snap.Pins, Action: "/apps/" + app.Stem + "/action"}
 	if snap.Gh0stOS && (snap.SettingsBroken || snap.ConfigBroken) {
-		d.Warnings = append(d.Warnings, tr.T("用户配置文件无法解析，写入会被拒绝以免覆盖损坏内容。", "A user config file could not be parsed; writes are refused so the broken file is not overwritten."))
+		d.Warnings = append(d.Warnings, tr.T("用户配置文件解析失败，已禁用写入。", "The user config could not be parsed; writes are disabled."))
 	}
 	if snap.Gh0stOS && snap.RootListsBad {
-		d.Warnings = append(d.Warnings, tr.T("部分 root 名单不受保护或不可读，已按空名单处理。", "Some root-owned lists are not protected or unreadable and are treated as empty."))
+		d.Warnings = append(d.Warnings, tr.T("部分 root 名单不可读，按空名单处理。", "Some root lists are unreadable and treated as empty."))
 	}
 	s.renderPage(w, r, http.StatusOK, "app_detail.html", tr.T("应用详情", "App details")+" · "+app.Name, "apps", d)
 }
@@ -313,6 +317,8 @@ type packagesData struct {
 	Page           int
 	Pages          int
 	PerPage        int
+	StartIdx       int
+	EndIdx         int
 	CSRF           string
 	MaxUploadMB    int
 	DeviceUser     string
@@ -322,6 +328,7 @@ type packagesData struct {
 	Upgradable     []aptUpgradeRow
 	Storage        aptStorage
 	Sources        []sourceFileView
+	Tab            string
 }
 
 func (s *Server) handlePackages(w http.ResponseWriter, r *http.Request) {
@@ -338,8 +345,18 @@ func (s *Server) buildPackagesData(r *http.Request, tr i18n.Translator, up *uplo
 		filter = "all"
 	}
 	page := parseIntDefault(q.Get("page"), 1, 1, 1_000_000)
+	tab := strings.ToLower(strings.TrimSpace(q.Get("tab")))
+	switch tab {
+	case "installed", "updates", "available":
+	default:
+		if strings.TrimSpace(q.Get("refresh")) == "updates" {
+			tab = "updates"
+		} else {
+			tab = "installed"
+		}
+	}
 	d := packagesData{
-		Translator: tr, Query: strings.TrimSpace(q.Get("q")), Filter: filter,
+		Translator: tr, Query: strings.TrimSpace(q.Get("q")), Filter: filter, Tab: tab,
 		Page: page, PerPage: 100, MaxUploadMB: cfg.Limits.MaxUploadMB,
 		DeviceUser: cfg.Auth.DeviceUser, Upload: up, ActiveJob: s.Jobs.Running(),
 	}
@@ -383,13 +400,19 @@ func (s *Server) buildPackagesData(r *http.Request, tr i18n.Translator, up *uplo
 		end = len(filtered)
 	}
 	d.Pkgs = filtered[start:end]
+	if len(filtered) > 0 {
+		d.StartIdx = start + 1
+		d.EndIdx = end
+	}
 	// An upload preview renders the packages template for its own result; do
 	// not run apt simulations just to decorate that response.
 	if up == nil {
 		if r.URL.Query().Get("refresh") == "updates" {
 			s.invalidateAptCache()
 		}
-		d.SearchResults = s.aptSearch(r.Context(), d.Query)
+		if d.Tab == "available" {
+			d.SearchResults = s.aptSearch(r.Context(), d.Query)
+		}
 		d.Upgradable = s.aptUpgradable(r.Context())
 		d.Storage = s.aptStorage()
 		d.Sources = s.readSourceFiles()
@@ -424,8 +447,8 @@ func (s *Server) packageJobViewFor(r *http.Request, tr i18n.Translator, id strin
 		ID: id, Kind: "history", State: "history",
 		Title: tr.T("服务重启前的软件包任务记录", "Package job record from before the service restart"),
 		Lines: lines,
-		Error: tr.T("服务重启后无法继续实时跟踪此任务；apt/dpkg 事务可能已完成或仍在后台运行，请刷新软件包列表确认。",
-			"This job can no longer be followed live after the service restart; the apt/dpkg transaction may have finished or still be running. Refresh the package list to confirm."),
+		Error: tr.T("服务重启后无法继续跟踪此任务，刷新软件包列表查看结果。",
+			"The service restarted, so this job can no longer be followed live. Refresh the package list to see the result."),
 	}
 	return v
 }
@@ -448,9 +471,6 @@ func (s *Server) handlePackageJobFragment(w http.ResponseWriter, r *http.Request
 		return
 	}
 	v := s.packageJobViewFor(r, tr, id)
-	if v.Job.State == "done" {
-		w.Header().Set("HX-Refresh", "true")
-	}
 	s.renderPartial(w, "packages.html", "package_job_live", v)
 }
 
@@ -530,19 +550,21 @@ func (s *Server) handleTerminalPage(w http.ResponseWriter, r *http.Request) {
 // --- settings ----------------------------------------------------------------
 
 type settingsConfig struct {
-	Listen         string
-	LanOnly        bool
-	AllowedCount   int
-	TLSEnabled     bool
-	CertPath       string
-	CertFP         string
-	DeviceUser     string
-	RememberDays   int
-	TemporaryHours int
-	MaxUploadMB    int
-	MaxTerminal    int
-	SessionCount   int
-	RootMode       bool
+	Listen            string
+	LanOnly           bool
+	AllowedCount      int
+	TrustedProxyCount int
+	TLSEnabled        bool
+	Tailscale         bool
+	CertPath          string
+	CertFP            string
+	DeviceUser        string
+	RememberDays      int
+	TemporaryHours    int
+	MaxUploadMB       int
+	MaxTerminal       int
+	SessionCount      int
+	RootMode          bool
 }
 
 type settingsData struct {
@@ -595,7 +617,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		return b.LastSeen.Before(a.LastSeen)
 	})
 	d.Config = &settingsConfig{
-		Listen: cfg.Listen, LanOnly: cfg.LanOnly, AllowedCount: len(cfg.AllowedCIDRs), TLSEnabled: cfg.TLS.Enabled,
+		Listen: cfg.Listen, LanOnly: cfg.LanOnly, AllowedCount: len(cfg.AllowedCIDRs),
+		TrustedProxyCount: len(cfg.TrustedProxies),
+		TLSEnabled:        cfg.TLS.Enabled, Tailscale: cfg.TLS.Tailscale,
 		CertPath: cfg.TLS.Cert, CertFP: certFP, DeviceUser: cfg.Auth.DeviceUser,
 		RememberDays: cfg.Session.RememberDays, TemporaryHours: cfg.Session.TemporaryHours, MaxUploadMB: cfg.Limits.MaxUploadMB,
 		MaxTerminal: cfg.Limits.MaxTerminalSessions, SessionCount: len(d.Sessions), RootMode: gh0st.IsRoot(),

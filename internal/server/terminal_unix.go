@@ -146,7 +146,7 @@ func (s *Server) handleTerminalWS(w http.ResponseWriter, r *http.Request) {
 	}
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {
-		s.sendWSJSON(ctx, ws, wsServerMsg{Type: "error", Message: tr.T("无法启动终端", "Failed to start the terminal")})
+		s.sendWSJSON(ctx, ws, wsServerMsg{Type: "error", Message: tr.T("终端启动失败", "Terminal failed to start")})
 		_ = ws.Close(websocket.StatusInternalError, "pty failed")
 		return
 	}

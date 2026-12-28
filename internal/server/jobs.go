@@ -137,7 +137,7 @@ func (m *JobManager) runJob(j *Job, dir string, argv []string, stdinR *os.File) 
 	if err := cmd.Start(); err != nil {
 		pr.Close()
 		pw.Close()
-		m.appendLine(j, "无法启动命令: "+err.Error())
+		m.appendLine(j, "命令启动失败："+err.Error())
 		return -1, err
 	}
 	pw.Close()
@@ -212,7 +212,7 @@ func jobError(code int, lines []string) error {
 		}
 	}
 	if msg == "" {
-		msg = "命令失败（退出码 " + itoa(code) + "），查看输出日志"
+		msg = "命令失败，退出码 " + itoa(code) + "。查看输出日志。"
 	}
 	if len(msg) > 300 {
 		msg = msg[:300]

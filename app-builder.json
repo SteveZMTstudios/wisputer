@@ -1,0 +1,43 @@
+{
+  "app_name": "Wisputer",
+  "package_name": "wisputer",
+  "bin_name": "wisputer",
+  "version": "0.9.0",
+  "description": "Web and terminal admin panel for Cardputer Zero and Linux",
+  "store": {
+    "summary": "Web + terminal admin panel for Cardputer Zero and Linux",
+    "description": "Wisputer runs a local web panel and terminal UI for Cardputer Zero and Debian/Ubuntu Linux. It shows live system, process, network and storage status; manages files, volumes, systemd services, packages and M5 Store apps; and provides logs, a web terminal, webcam streaming and recording, a virtual desktop, passkeys and browser pairing. The panel runs as the device user, and privileged actions are authorized on the device.",
+    "categories": ["System Tools", "Hardware & IoT"],
+    "screenshots": [
+      "store/screenshots/01-main-menu.png",
+      "store/screenshots/02-dashboard.png",
+      "store/screenshots/03-apps.png",
+      "store/screenshots/04-store.png",
+      "store/screenshots/05-packages.png",
+      "store/screenshots/06-desktop.png"
+    ],
+    "icon": "packaging/icons/wisputer.png",
+    "license": "MIT",
+    "source_repo": "https://github.com/SteveZMTstudios/wisputer",
+    "author": {
+      "github": "SteveZMTstudios",
+      "display_name": "SteveZMTstudios"
+    },
+    "share_code": "WSPT",
+    "permissions": {
+      "camera": true,
+      "microphone": true,
+      "imu": false,
+      "network": true,
+      "additional_hardware": false,
+      "background_service": true,
+      "external_display": true
+    },
+    "locales": {
+      "zh-CN": {
+        "title": "Wisputer",
+        "summary": "Cardputer Zero 与 Linux 的 Web 和终端管理面板"
+      }
+    }
+  }
+}

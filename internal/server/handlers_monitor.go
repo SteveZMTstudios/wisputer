@@ -81,8 +81,8 @@ func (s *Server) handleProcessSignalForm(w http.ResponseWriter, r *http.Request)
 	if serr != nil {
 		fields := map[string]string{"pid": pidStr, "signal": signal, "back": back}
 		s.handleActionSvcErr(w, r, serr, "/processes/signal", fields, "sudo",
-			tr.T("结束或控制其他用户的进程需要设备密码（sudo 校验）；操作结束后立即清除 sudo 时间戳。",
-				"Signalling another user's process requires the device password (checked by sudo); the sudo timestamp is cleared afterwards."))
+			tr.T("控制其他用户的进程需要设备密码。",
+				"Signaling another user's process requires the device password."))
 		return
 	}
 	s.redirectFlash(w, r, back, "success", msg)
@@ -156,8 +156,8 @@ func (s *Server) handleServiceActionForm(w http.ResponseWriter, r *http.Request)
 	if serr != nil {
 		fields := map[string]string{"scope": scope, "unit": unit, "action": action, "back": back}
 		s.handleActionSvcErr(w, r, serr, "/services/action", fields, "sudo",
-			tr.T("启动、停止、重启或启用系统服务需要设备密码（sudo 校验）；操作结束后立即清除 sudo 时间戳。",
-				"Starting, stopping, restarting or enabling a system service requires the device password (checked by sudo); the sudo timestamp is cleared afterwards."))
+			tr.T("管理系统服务需要设备密码。",
+				"Managing system services requires the device password."))
 		return
 	}
 	s.redirectFlash(w, r, back, "success", msg)

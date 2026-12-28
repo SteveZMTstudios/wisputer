@@ -30,12 +30,14 @@ type fileEntry struct {
 
 type filesData struct {
 	i18n.Translator
-	Path    string
-	Parent  string
-	Home    string
-	Entries []fileEntry
-	Error   string
-	MaxUpMB int
+	Path      string
+	Parent    string
+	Home      string
+	ReadOnly  bool
+	Shortcuts []fileShortcut
+	Entries   []fileEntry
+	Error     string
+	MaxUpMB   int
 }
 
 func withinHome(home, path string) bool {
@@ -56,13 +58,16 @@ func validFileName(name string) bool {
 	return filepath.Base(name) == name
 }
 
-// resolveFile confines every file operation to the running user's home,
-// following symlinks in existing path components so a symlinked directory
-// cannot escape it.
-func (s *Server) resolveFile(raw string) (string, error) {
+// resolvePathInRoots resolves raw against every allowed root, following
+// symlinks in existing components and checking the final real path. needWrite
+// limits the match to writable roots (the user's home or a writable mounted
+// volume), so write handlers can never create or touch files in the read-only
+// troubleshooting roots. The second result reports whether the matched root is
+// writable.
+func (s *Server) resolvePathInRoots(raw string, needWrite bool) (string, bool, error) {
 	raw = strings.TrimSpace(raw)
 	if strings.ContainsRune(raw, 0) {
-		return "", errors.New("path contains NUL")
+		return "", false, errors.New("path contains NUL")
 	}
 	home := filepath.Clean(s.P.Home)
 	if raw == "" {
@@ -71,10 +76,6 @@ func (s *Server) resolveFile(raw string) (string, error) {
 		raw = filepath.Join(home, raw)
 	}
 	raw = filepath.Clean(raw)
-	realHome := home
-	if r, err := filepath.EvalSymlinks(home); err == nil {
-		realHome = r
-	}
 	realPath := raw
 	if r, err := filepath.EvalSymlinks(raw); err == nil {
 		realPath = r
@@ -84,18 +85,43 @@ func (s *Server) resolveFile(raw string) (string, error) {
 			realPath = filepath.Join(rp, filepath.Base(raw))
 		}
 	} else {
-		return "", err
+		return "", false, err
 	}
-	if !withinHome(realHome, realPath) {
-		return "", errors.New("path is outside the home directory")
+	if fi, err := os.Stat(realPath); err == nil {
+		if fi.Mode()&(os.ModeDevice|os.ModeNamedPipe|os.ModeSocket) != 0 {
+			return "", false, errors.New("special files are not accessible")
+		}
 	}
-	return realPath, nil
+	for _, ar := range s.allowedFileRoots() {
+		realRoot := ar.Path
+		if r, err := filepath.EvalSymlinks(ar.Path); err == nil {
+			realRoot = r
+		}
+		if !withinHome(realRoot, realPath) {
+			continue
+		}
+		if needWrite && !ar.Writable {
+			continue
+		}
+		return realPath, ar.Writable, nil
+	}
+	if needWrite {
+		return "", false, errors.New("path is outside writable directories")
+	}
+	return "", false, errors.New("path is outside allowed directories")
 }
 
-// resolveFileEntry resolves a file's parent (including intermediate symlinks)
-// without following a symlink in the final component. Copy/move use this so a
-// symlink path can be detected and refused instead of acting on its target.
-func (s *Server) resolveFileEntry(raw string) (string, error) {
+// resolveWriteFile is the write-handler entry point. The target may not exist
+// yet, but its nearest existing parent must resolve inside a writable root.
+func (s *Server) resolveWriteFile(raw string) (string, error) {
+	path, _, err := s.resolvePathInRoots(raw, true)
+	return path, err
+}
+
+// resolveEntryInRoots resolves a file's parent (including intermediate
+// symlinks) without following a symlink in the final component, so callers can
+// act on the link itself. needWrite restricts the entry to writable roots.
+func (s *Server) resolveEntryInRoots(raw string, needWrite bool) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || strings.ContainsRune(raw, 0) {
 		return "", errors.New("invalid file path")
@@ -105,30 +131,53 @@ func (s *Server) resolveFileEntry(raw string) (string, error) {
 		raw = filepath.Join(home, raw)
 	}
 	raw = filepath.Clean(raw)
-	realHome := home
-	if r, err := filepath.EvalSymlinks(home); err == nil {
-		realHome = r
-	}
-	parent := filepath.Dir(raw)
-	realParent, err := filepath.EvalSymlinks(parent)
+	realParent, err := filepath.EvalSymlinks(filepath.Dir(raw))
 	if err != nil {
 		return "", err
 	}
 	entry := filepath.Join(realParent, filepath.Base(raw))
-	if !withinHome(realHome, entry) {
-		return "", errors.New("path is outside the home directory")
+	for _, ar := range s.allowedFileRoots() {
+		realRoot := ar.Path
+		if r, err := filepath.EvalSymlinks(ar.Path); err == nil {
+			realRoot = r
+		}
+		if !withinHome(realRoot, entry) {
+			continue
+		}
+		if needWrite && !ar.Writable {
+			continue
+		}
+		return entry, nil
 	}
-	return entry, nil
+	if needWrite {
+		return "", errors.New("path is outside writable directories")
+	}
+	return "", errors.New("path is outside allowed directories")
+}
+
+// resolveReadEntry accepts any allowed root and leaves the final component
+// unresolved; transfer handlers refuse symlinks explicitly afterwards.
+func (s *Server) resolveReadEntry(raw string) (string, error) {
+	return s.resolveEntryInRoots(raw, false)
+}
+
+// resolveWriteEntry accepts only writable roots and leaves the final component
+// unresolved so delete/rename/save act on the link itself, never its target.
+func (s *Server) resolveWriteEntry(raw string) (string, error) {
+	return s.resolveEntryInRoots(raw, true)
 }
 
 func (s *Server) filesRedirect(path string) string {
 	return "/files?path=" + url.QueryEscape(path)
 }
 
-func (s *Server) buildFilesData(r *http.Request, path string) filesData {
+func (s *Server) buildFilesData(r *http.Request, path string, writable bool) filesData {
 	tr := s.langForReq(r)
-	d := filesData{Translator: tr, Path: path, Home: s.P.Home, MaxUpMB: s.Config().Limits.MaxUploadMB}
-	if path != filepath.Clean(s.P.Home) {
+	d := filesData{
+		Translator: tr, Path: path, Home: s.P.Home, ReadOnly: !writable,
+		Shortcuts: s.buildFileShortcuts(r.Context()), MaxUpMB: s.Config().Limits.MaxUploadMB,
+	}
+	if path != "/" && !s.isAllowedRoot(path) {
 		d.Parent = filepath.Dir(path)
 	}
 	ents, err := os.ReadDir(path)
@@ -166,20 +215,20 @@ func (s *Server) buildFilesData(r *http.Request, path string) filesData {
 
 func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	path, err := s.resolveFile(r.URL.Query().Get("path"))
+	path, writable, err := s.resolveReadFile(r.URL.Query().Get("path"))
 	if err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "warning", tr.T("路径不在用户主目录内或不可访问", "The path is outside the home directory or inaccessible"))
+		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "warning", tr.T("路径不可访问", "Path is not accessible"))
 		return
 	}
 	if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
 		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "warning", tr.T("目录不存在", "Directory not found"))
 		return
 	}
-	s.renderPage(w, r, http.StatusOK, "files.html", tr.T("文件", "Files"), "files", s.buildFilesData(r, path))
+	s.renderPage(w, r, http.StatusOK, "files.html", tr.T("文件", "Files"), "files", s.buildFilesData(r, path, writable))
 }
 
 func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
-	path, err := s.resolveFile(r.URL.Query().Get("path"))
+	path, _, err := s.resolveReadFile(r.URL.Query().Get("path"))
 	if err != nil {
 		http.Error(w, "not allowed", http.StatusForbidden)
 		return
@@ -202,9 +251,9 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFilesMkdir(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	dir, err := s.resolveFile(formField(r, "path"))
+	dir, err := s.resolveWriteFile(formField(r, "path"))
 	if err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("不能在主目录外操作", "Cannot operate outside the home directory"))
+		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("目标不在可写目录内", "Target is outside writable folders"))
 		return
 	}
 	name := strings.TrimSpace(formField(r, "name"))
@@ -221,71 +270,106 @@ func (s *Server) handleFilesMkdir(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFilesUpload(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	dir, err := s.resolveFile(formField(r, "path"))
+	wantJSON := wantsJSON(r)
+	dir, err := s.resolveWriteFile(formField(r, "path"))
 	if err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("不能在主目录外操作", "Cannot operate outside the home directory"))
+		if wantJSON {
+			s.writeAPIError(w, http.StatusForbidden, "forbidden", tr.T("目标不在可写目录内", "Target is outside writable folders"))
+			return
+		}
+		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("目标不在可写目录内", "Target is outside writable folders"))
 		return
 	}
 	maxBytes := int64(s.Config().Limits.MaxUploadMB) << 20
 	if err := r.ParseMultipartForm(16 << 20); err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("上传失败：请求过大或格式错误", "Upload failed: request too large or invalid"))
+		if wantJSON {
+			s.writeAPIError(w, http.StatusRequestEntityTooLarge, "upload_failed", tr.T("上传失败：请求过大或格式无效", "Upload failed: request is too large or invalid"))
+			return
+		}
+		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("上传失败：请求过大或格式无效", "Upload failed: request is too large or invalid"))
 		return
 	}
 	if r.MultipartForm != nil {
 		defer r.MultipartForm.RemoveAll()
 	}
-	f, hdr, err := r.FormFile("file")
-	if err != nil {
+	headers := r.MultipartForm.File["file"]
+	if len(headers) == 0 {
+		if wantJSON {
+			s.writeAPIError(w, http.StatusBadRequest, "missing_file", tr.T("上传失败：缺少文件", "Upload failed: missing file"))
+			return
+		}
 		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("上传失败：缺少文件", "Upload failed: missing file"))
 		return
 	}
-	defer f.Close()
-	name := filepath.Base(hdr.Filename)
-	if !validFileName(name) {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("文件名无效", "Invalid file name"))
-		return
-	}
-	target := filepath.Join(dir, name)
-	if _, err := os.Lstat(target); err == nil {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("同名文件已存在，请先重命名或删除", "A file with that name already exists"))
-		return
-	}
-	tmp, err := os.CreateTemp(dir, ".wisputer-upload-*")
-	if err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("上传失败：无法写入目录", "Upload failed: cannot write to the folder"))
-		return
-	}
-	tmpName := tmp.Name()
-	ok := false
-	defer func() {
-		if !ok {
-			_ = os.Remove(tmpName)
+	var uploaded, errs []string
+	for _, hdr := range headers {
+		name := filepath.Base(hdr.Filename)
+		if !validFileName(name) {
+			errs = append(errs, name+": "+tr.T("文件名无效", "invalid file name"))
+			continue
 		}
-	}()
-	n, cerr := io.Copy(tmp, io.LimitReader(f, maxBytes+1))
-	err = tmp.Close()
-	if n > maxBytes {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.Tf("文件超过 %d MB 上限", "File exceeds the %d MB limit", s.Config().Limits.MaxUploadMB))
+		target := filepath.Join(dir, name)
+		if _, err := os.Lstat(target); err == nil {
+			errs = append(errs, name+": "+tr.T("同名文件已存在", "already exists"))
+			continue
+		}
+		f, ferr := hdr.Open()
+		if ferr != nil {
+			errs = append(errs, name+": "+tr.T("无法读取上传文件", "Cannot read the uploaded file"))
+			continue
+		}
+		tmp, terr := os.CreateTemp(dir, ".wisputer-upload-*")
+		if terr != nil {
+			_ = f.Close()
+			errs = append(errs, name+": "+tr.T("无法写入文件夹", "Cannot write to the folder"))
+			continue
+		}
+		tmpName := tmp.Name()
+		n, cerr := io.Copy(tmp, io.LimitReader(f, maxBytes+1))
+		_ = f.Close()
+		serr := tmp.Close()
+		if n > maxBytes {
+			_ = os.Remove(tmpName)
+			errs = append(errs, name+": "+tr.Tf("文件超过 %d MB 上限", "File exceeds the %d MB limit", s.Config().Limits.MaxUploadMB))
+			continue
+		}
+		if cerr != nil || serr != nil {
+			_ = os.Remove(tmpName)
+			errs = append(errs, name+": "+tr.T("写入错误", "write error"))
+			continue
+		}
+		_ = os.Chmod(tmpName, 0o644)
+		if rerr := os.Rename(tmpName, target); rerr != nil {
+			_ = os.Remove(tmpName)
+			errs = append(errs, name+": "+tr.T("无法保存文件", "Cannot save the file"))
+			continue
+		}
+		uploaded = append(uploaded, name)
+	}
+	if wantJSON {
+		s.writeData(w, http.StatusOK, map[string]any{"uploaded": uploaded, "errors": errs})
 		return
 	}
-	if cerr != nil || err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("上传失败：写入错误", "Upload failed: write error"))
+	if len(uploaded) == 0 && len(errs) > 0 {
+		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("上传失败：", "Upload failed: ")+strings.Join(errs, "; "))
 		return
 	}
-	_ = os.Chmod(tmpName, 0o644)
-	if err := os.Rename(tmpName, target); err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", tr.T("上传失败：无法保存文件", "Upload failed: cannot save the file"))
+	if len(errs) > 0 {
+		s.redirectFlash(w, r, s.filesRedirect(dir), "warning", tr.Tf("已上传 %d 个，失败 %d 个", "Uploaded %d, failed %d", len(uploaded), len(errs)))
 		return
 	}
-	ok = true
-	s.redirectFlash(w, r, s.filesRedirect(dir), "success", tr.Tf("已上传 %s", "Uploaded %s", name))
+	if len(uploaded) == 1 {
+		s.redirectFlash(w, r, s.filesRedirect(dir), "success", tr.Tf("已上传 %s", "Uploaded %s", uploaded[0]))
+		return
+	}
+	s.redirectFlash(w, r, s.filesRedirect(dir), "success", tr.Tf("已上传 %d 个文件", "Uploaded %d files", len(uploaded)))
 }
 
 func (s *Server) handleFilesRename(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	from, err := s.resolveFile(formField(r, "path"))
-	if err != nil || from == filepath.Clean(s.P.Home) {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("不能在主目录外操作", "Cannot operate outside the home directory"))
+	from, err := s.resolveWriteEntry(formField(r, "path"))
+	if err != nil || s.isAllowedRoot(from) {
+		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("目标不在可写目录内", "Target is outside writable folders"))
 		return
 	}
 	dir := filepath.Dir(from)
@@ -312,9 +396,9 @@ func (s *Server) handleFilesRename(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFilesDelete(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
-	target, err := s.resolveFile(formField(r, "path"))
-	if err != nil || target == filepath.Clean(s.P.Home) {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("不能在主目录外操作", "Cannot operate outside the home directory"))
+	target, err := s.resolveWriteEntry(formField(r, "path"))
+	if err != nil || s.isAllowedRoot(target) {
+		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("目标不在可写目录内", "Target is outside writable folders"))
 		return
 	}
 	dir := filepath.Dir(target)
@@ -412,12 +496,18 @@ func (s *Server) handleFilesMove(w http.ResponseWriter, r *http.Request) {
 func (s *Server) transferFile(w http.ResponseWriter, r *http.Request, move bool) {
 	tr := s.langForReq(r)
 	home := filepath.Clean(s.P.Home)
-	src, err := s.resolveFileEntry(formField(r, "path"))
-	if err != nil || src == home {
-		s.redirectFlash(w, r, s.filesRedirect(home), "danger", tr.T("不能操作主目录之外", "Cannot operate outside the home directory"))
+	var src string
+	var err error
+	if move {
+		src, err = s.resolveWriteEntry(formField(r, "path"))
+	} else {
+		src, err = s.resolveReadEntry(formField(r, "path"))
+	}
+	if err != nil || s.isAllowedRoot(src) {
+		s.redirectFlash(w, r, s.filesRedirect(home), "danger", tr.T("目标不在可写目录内", "Target is outside writable folders"))
 		return
 	}
-	dir, err := s.resolveFile(formField(r, "dest"))
+	dir, err := s.resolveWriteFile(formField(r, "dest"))
 	if err != nil {
 		s.redirectFlash(w, r, s.filesRedirect(home), "danger", tr.T("目标目录无效", "Invalid destination folder"))
 		return
@@ -432,17 +522,17 @@ func (s *Server) transferFile(w http.ResponseWriter, r *http.Request, move bool)
 		return
 	}
 	if sfi.Mode()&os.ModeSymlink != 0 {
-		msg := tr.T("不支持复制符号链接", "Symbolic links cannot be copied")
+		msg := tr.T("无法复制符号链接", "Symbolic links cannot be copied")
 		if move {
-			msg = tr.T("不支持移动符号链接", "Symbolic links cannot be moved")
+			msg = tr.T("无法移动符号链接", "Symbolic links cannot be moved")
 		}
 		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", msg)
 		return
 	}
 	if sfi.IsDir() && (dir == src || withinHome(src, dir)) {
-		msg := tr.T("不能把文件夹复制到自身内部", "Cannot copy a folder into itself")
+		msg := tr.T("无法将文件夹复制到自身内部", "Cannot copy a folder into itself")
 		if move {
-			msg = tr.T("不能把文件夹移动到自身内部", "Cannot move a folder into itself")
+			msg = tr.T("无法将文件夹移动到自身内部", "Cannot move a folder into itself")
 		}
 		s.redirectFlash(w, r, s.filesRedirect(dir), "danger", msg)
 		return
@@ -459,8 +549,17 @@ func (s *Server) transferFile(w http.ResponseWriter, r *http.Request, move bool)
 			return
 		}
 		if err := os.Rename(src, target); err != nil {
-			s.redirectFlash(w, r, s.filesRedirect(filepath.Dir(src)), "danger", tr.T("移动失败：", "Move failed: ")+err.Error())
-			return
+			// The home and a mounted volume are normally different filesystems,
+			// where rename fails; fall back to copying, then removing the source.
+			if cerr := copyTree(src, target); cerr != nil {
+				_ = os.RemoveAll(target)
+				s.redirectFlash(w, r, s.filesRedirect(filepath.Dir(src)), "danger", tr.T("移动失败：", "Move failed: ")+err.Error())
+				return
+			}
+			if rerr := os.RemoveAll(src); rerr != nil {
+				s.redirectFlash(w, r, s.filesRedirect(dir), "warning", tr.T("已复制到目标目录，无法删除源文件", "Copied to the destination, but the source file could not be removed"))
+				return
+			}
 		}
 		s.redirectFlash(w, r, s.filesRedirect(dir), "success", tr.Tf("已移动为 %s", "Moved as %s", base))
 		return
@@ -491,7 +590,7 @@ func (s *Server) readEditableFile(r *http.Request) (string, string, []byte, os.F
 	if raw == "" {
 		raw = formField(r, "path")
 	}
-	path, err := s.resolveFileEntry(raw)
+	path, err := s.resolveReadEntry(raw)
 	if err != nil {
 		return "", "", nil, nil, err
 	}
@@ -536,14 +635,14 @@ func (s *Server) handleFileEdit(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleFileSave(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
 	raw := formField(r, "path")
-	path, err := s.resolveFileEntry(raw)
+	path, err := s.resolveWriteEntry(raw)
 	if err != nil {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("无法编辑该文件", "Cannot edit that file"))
+		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("无法编辑此文件", "Cannot edit this file"))
 		return
 	}
 	fi, err := os.Lstat(path)
 	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("只能保存已存在的普通文本文件", "Only existing regular files can be saved"))
+		s.redirectFlash(w, r, s.filesRedirect(filepath.Clean(s.P.Home)), "danger", tr.T("仅可保存已存在的普通文件", "Only existing regular files can be saved"))
 		return
 	}
 	content := formField(r, "content")
@@ -558,7 +657,7 @@ func (s *Server) handleFileSave(w http.ResponseWriter, r *http.Request) {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".wisputer-edit-*")
 	if err != nil {
-		s.redirectFlash(w, r, "/files/edit?path="+url.QueryEscape(path), "danger", tr.T("无法写入文件", "Could not write the file"))
+		s.redirectFlash(w, r, "/files/edit?path="+url.QueryEscape(path), "danger", tr.T("无法写入文件", "Cannot write the file"))
 		return
 	}
 	tmpName := tmp.Name()

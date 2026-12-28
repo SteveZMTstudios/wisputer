@@ -25,7 +25,7 @@
   async function connect() {
     if (connecting) return;
     connecting = true;
-    setStatus(attr("connecting", "Starting…"), "");
+    setStatus(attr("connecting", "Starting"), "");
     var prev = rfb;
     rfb = null;
     if (prev) { try { prev.disconnect(); } catch (e) {} }
@@ -33,7 +33,7 @@
     try {
       var noVNC = window.WisputerNoVNC;
       var RFB = noVNC && noVNC.RFB;
-      if (!RFB) throw new Error("noVNC client did not load");
+      if (!RFB) throw new Error("noVNC did not load");
       var proto = location.protocol === "https:" ? "wss:" : "ws:";
       var url = proto + "//" + location.host + "/ws/vdesk?csrf=" + encodeURIComponent(csrf);
       var conn = new RFB(host, url, { wsProtocols: ["binary"] });

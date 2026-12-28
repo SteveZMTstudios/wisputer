@@ -1,7 +1,4 @@
 {{define "content"}}{{with .Data}}
-<div class="alert alert-warning" role="alert">
-  {{.T "浏览器终端以设备用户身份运行登录 shell，权限等同于 SSH。会话只接受已登录的浏览器（Cookie + CSRF + 同源检查）；不记录按键与输出。明文 HTTP 下仅限受信局域网使用。" "This browser terminal runs a login shell as the device user with the same power as SSH. Only signed-in browsers are accepted (cookie + CSRF + same-origin check); keystrokes and output are not logged. Over plain HTTP use it only on a trusted LAN."}}
-</div>
 <div class="card">
   <div class="card-header">
     <ul class="nav nav-tabs card-header-tabs term-tabs" id="term-tabs" role="tablist"></ul>
@@ -16,17 +13,29 @@
          data-s-name="{{.T "终端" "Terminal"}}"
          data-s-exit="{{.T "会话已结束，退出码" "session ended, exit code"}}"
          data-s-closed="{{.T "连接已断开" "connection closed"}}"
-         data-s-limit="{{.T "已达到并发终端上限" "terminal session limit reached"}}"
+         data-s-limit="{{.T "终端会话数已达上限" "Terminal session limit reached"}}"
          data-s-ready="{{.T "就绪" "ready"}}"
          data-s-error="{{.T "终端连接出错" "terminal connection error"}}"
          data-s-close="{{.T "关闭" "Close"}}"
          data-s-noxterm="{{.T "xterm.js 未加载" "xterm.js did not load"}}"
          data-s-disconnected="{{.T "已断开" "disconnected"}}">
       <div id="term-container" class="term-wrap"></div>
+      <div class="term-touch-bar mt-2" id="term-touch-bar" role="toolbar" aria-label="{{.T "终端快捷按键" "Terminal shortcuts"}}">
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-term-key="esc">Esc</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-term-key="tab">Tab</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-term-mod="ctrl" id="term-mod-ctrl">Ctrl</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-term-mod="alt" id="term-mod-alt">Alt</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-term-key="up" aria-label="Up">↑</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-term-key="down" aria-label="Down">↓</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-term-key="left" aria-label="Left">←</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-term-key="right" aria-label="Right">→</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-term-key="ctrlc">^C</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-term-key="paste">{{.T "粘贴" "Paste"}}</button>
+      </div>
     </div>
     <div class="small text-secondary mt-2">
       <span id="term-status">{{.T "正在加载…" "loading…"}}</span>
-      · {{.T "快捷键：Ctrl+Shift+C 复制选区，Ctrl+Shift+V 粘贴（也可直接选中复制）" "Shortcuts: Ctrl+Shift+C copies the selection, Ctrl+Shift+V pastes (selection copy also works)"}}
+      · {{.T "快捷键：Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴。" "Shortcuts: Ctrl+Shift+C to copy and Ctrl+Shift+V to paste."}}
     </div>
   </div>
 </div>

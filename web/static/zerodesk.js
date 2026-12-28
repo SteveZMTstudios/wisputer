@@ -58,11 +58,29 @@
     });
   }
 
-  // Match macOS/ZeroDesk appearance from the system preference.
+  // Synchronize ZeroDesk appearance with global wisputer theme preference and open window iframes.
   var darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  function getThemePref() {
+    try { return localStorage.getItem("wisputer.theme") || "auto"; } catch (e) { return "auto"; }
+  }
+  function isDarkNow() {
+    var pref = getThemePref();
+    if (pref === "dark") return true;
+    if (pref === "light") return false;
+    return !!(darkQuery && darkQuery.matches);
+  }
+  function broadcastThemeToWindows(dark) {
+    var theme = dark ? "dark" : "light";
+    document.querySelectorAll(".zd-window iframe").forEach(function (fr) {
+      try { fr.contentWindow.postMessage({ type: "wisputer-theme", theme: theme }, window.location.origin); } catch (e) {}
+    });
+  }
   function applyScheme() {
-    root.classList.toggle("zd-dark", !!(darkQuery && darkQuery.matches));
+    var dark = isDarkNow();
+    root.classList.toggle("zd-dark", dark);
+    document.documentElement.setAttribute("data-bs-theme", dark ? "dark" : "light");
     paintIcons();
+    broadcastThemeToWindows(dark);
     if (typeof apps !== "undefined" && apps && apps.length) {
       apps.forEach(function (a) {
         var slot = dock.querySelector('.zd-dock-item[data-app="' + a.id + '"] .zd-dock-icon');
@@ -71,8 +89,18 @@
       if (lpGrid) renderLaunchpad();
     }
   }
+  var themeToggleBtn = document.getElementById("zd-theme-toggle");
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener("click", function () {
+      var next = isDarkNow() ? "light" : "dark";
+      try { localStorage.setItem("wisputer.theme", next); } catch (e) {}
+      applyScheme();
+    });
+  }
   applyScheme();
-  if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", applyScheme);
+  if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener("change", function () {
+    if (getThemePref() === "auto") applyScheme();
+  });
 
   // Clock and status items.
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
@@ -216,6 +244,7 @@
     ifr.addEventListener("load", function () {
       try {
         var doc = ifr.contentDocument; if (!doc || !doc.head) return;
+        doc.documentElement.setAttribute("data-bs-theme", isDarkNow() ? "dark" : "light");
         var t = doc.querySelector(".page-title");
         if (t && t.textContent) title.textContent = t.textContent;
         if (!doc.getElementById("zd-embed-style")) {

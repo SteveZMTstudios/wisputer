@@ -145,24 +145,38 @@ func TestPackagesAptManagementPage(t *testing.T) {
 		return runner.Result{ExitCode: 0}
 	}
 
-	rec := env.do("GET", "/packages?q=my-app", nil, func(r *http.Request) {
-		r.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	}, cookies...)
-	if rec.Code != 200 {
-		t.Fatalf("GET /packages = %d", rec.Code)
+	get := func(path string) string {
+		t.Helper()
+		rec := env.do("GET", path, nil, func(r *http.Request) {
+			r.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		}, cookies...)
+		if rec.Code != 200 {
+			t.Fatalf("GET %s = %d", path, rec.Code)
+		}
+		return rec.Body.String()
 	}
-	body := rec.Body.String()
-	for _, want := range []string{
-		"Storage space", "progress-bar", "Refresh package index (apt-get update)",
-		"Upgradable packages (1)", "zerodesk", "0.9.0", "0.10.1", "Upgrade",
-		"Installable package search: my-app", "My test app", "Install",
-		"APT / dpkg configuration", "sources.list", "gh0st.list", "Save configuration",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("packages page missing %q", want)
+	installed := get("/packages?tab=installed&q=my-app")
+	for _, want := range []string{"Disk space:", "progress-bar", "Update lists…", "Upload package…", "Configure APT", "Available", "Installed", "Updates"} {
+		if !strings.Contains(installed, want) {
+			t.Errorf("installed tab missing %q", want)
 		}
 	}
-	if !strings.Contains(body, "deb https://example.invalid/gh0st stable main") {
-		t.Errorf("source file content not rendered")
+	updates := get("/packages?tab=updates")
+	for _, want := range []string{"Upgradable packages (1)", "zerodesk", "0.9.0", "0.10.1", "Upgrade…"} {
+		if !strings.Contains(updates, want) {
+			t.Errorf("updates tab missing %q", want)
+		}
+	}
+	avail := get("/packages?tab=available&q=my-app")
+	for _, want := range []string{"my-app", "My test app", "Install…"} {
+		if !strings.Contains(avail, want) {
+			t.Errorf("available tab missing %q", want)
+		}
+	}
+	cfgModal := get("/packages/config/modal")
+	for _, want := range []string{"APT configuration", "sources.list", "gh0st.list", "Save", "deb https://example.invalid/gh0st stable main"} {
+		if !strings.Contains(cfgModal, want) {
+			t.Errorf("config modal missing %q", want)
+		}
 	}
 }

@@ -265,7 +265,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case prefsMsg:
 		if msg.saved {
 			if msg.err != nil {
-				return m, m.setFlash(m.T("保存语言设置失败: ", "Failed to save the language preference: ")+errText(m, msg.err), cYellow)
+				return m, m.setFlash(m.T("保存语言设置失败：", "Failed to save the language preference: ")+errText(m, msg.err), cYellow)
 			}
 			return m, nil
 		}
@@ -611,5 +611,10 @@ func filterBar(active bool, text string, matches, w int, tr translator) row {
 	return r
 }
 
-// isBackKey reports whether k is a back/cancel key inside inputs/filters.
+// isBackKey reports whether k is a back/cancel key in list/menu views, where
+// z is also the compact-layout back key.
 func isBackKey(k string) bool { return k == "esc" || k == "left" || k == "z" || k == "Z" }
+
+// isTypingBackKey is the narrower cancel set for text/password fields: z and Z
+// must be typeable characters there.
+func isTypingBackKey(k string) bool { return k == "esc" || k == "left" }

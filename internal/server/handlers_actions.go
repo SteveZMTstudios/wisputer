@@ -1,8 +1,11 @@
 package server
 
 import (
+	"context"
 	"net/http"
+	"time"
 
+	"wisputer/internal/config"
 	"wisputer/internal/gh0st"
 )
 
@@ -69,7 +72,7 @@ func (s *Server) handleShellReloadForm(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
 	back := safeNext(formField(r, "back"))
 	if err := s.reloadShellE(r.Context()); err != nil {
-		s.redirectFlash(w, r, back, "danger", tr.T("重载 Gh0st shell 失败: ", "Failed to reload the Gh0st shell: ")+err.Error())
+		s.redirectFlash(w, r, back, "danger", tr.T("重载 Gh0st shell 失败：", "Failed to reload the Gh0st shell: ")+err.Error())
 		return
 	}
 	s.redirectFlash(w, r, back, "success", tr.T("已通知 Gh0st shell 重新加载配置与应用列表", "Asked the Gh0st shell to reload its configuration and app list"))
@@ -89,7 +92,7 @@ func (s *Server) handleStoreActionForm(w http.ResponseWriter, r *http.Request) {
 	if serr != nil {
 		s.handleActionSvcErr(w, r, serr, "/store/action",
 			map[string]string{"action": action, "package": pkg, "mirror": mirror, "back": back}, "helper",
-			tr.T("此 Store 操作需要设备密码（gh0st-helper 校验）。", "This Store action requires the device password (checked by gh0st-helper)."))
+			tr.T("此操作需要设备密码。", "This action requires the device password."))
 		return
 	}
 	s.redirectFlash(w, r, back, "success", msg)
@@ -107,7 +110,7 @@ func (s *Server) handleUpdateActionForm(w http.ResponseWriter, r *http.Request) 
 	if serr != nil {
 		s.handleActionSvcErr(w, r, serr, "/system/update/action",
 			map[string]string{"action": action, "back": back}, "helper",
-			tr.T("安装系统更新需要设备密码（由 Gh0st 更新引擎执行）。", "Installing system updates requires the device password (run by the Gh0st update engine)."))
+			tr.T("安装系统更新需要设备密码。", "Installing system updates requires the device password."))
 		return
 	}
 	s.redirectFlash(w, r, back, "success", msg)
@@ -155,7 +158,7 @@ func (s *Server) handleInstallUpload(w http.ResponseWriter, r *http.Request) {
 		if isHTMX(r) {
 			s.handleActionSvcErr(w, r, serr, "/packages/install",
 				map[string]string{"upload_id": uploadID, "expected_sha256": sha}, "sudo",
-				tr.T("安装 .deb 软件包需要设备用户密码（由 sudo 校验）。", "Installing a .deb package requires the device user's password (checked by sudo)."))
+				tr.T("安装 .deb 软件包需要设备密码。", "Installing a .deb package requires the device password."))
 			return
 		}
 		view := &uploadView{Error: serr.Message}
@@ -187,7 +190,7 @@ func (s *Server) handleRemovePackage(w http.ResponseWriter, r *http.Request) {
 	job, serr := s.removePackage(r, tr, name, password)
 	if serr != nil {
 		s.handleActionSvcErr(w, r, serr, "/packages/remove", map[string]string{"name": name, "back": back}, "sudo",
-			tr.Tf("移除 %s 需要设备密码（由 sudo 校验）。", "Removing %s requires the device password (checked by sudo).", name))
+			tr.Tf("移除 %s 需要设备密码。", "Removing %s requires the device password.", name))
 		return
 	}
 	if isHTMX(r) {
@@ -217,7 +220,7 @@ func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
 	id := r.PathValue("id")
 	if sess != nil && id == sess.ID {
-		s.redirectFlash(w, r, "/settings", "warning", tr.T("设置页不能吊销本次会话，使用退出登录。", "The current session cannot be revoked here; use Sign out."))
+		s.redirectFlash(w, r, "/settings", "warning", tr.T("当前会话无法在此吊销，使用“退出登录”。", "Use Sign out to end the current session."))
 		return
 	}
 	if !s.Sessions.RevokeID(id) {
@@ -231,4 +234,25 @@ func (s *Server) handleRevokeOthers(w http.ResponseWriter, r *http.Request) {
 	tr := s.langForReq(r)
 	n := s.Sessions.RevokeAll(sessionToken(r))
 	s.redirectFlash(w, r, "/settings", "success", tr.Tf("已吊销 %d 个其他会话。", "Revoked %d other sessions.", n))
+}
+
+func (s *Server) handleCertRefreshForm(w http.ResponseWriter, r *http.Request) {
+	tr := s.langForReq(r)
+	cfg := s.Config()
+	if !cfg.TLS.Enabled || !cfg.TLS.Tailscale {
+		s.redirectFlash(w, r, "/settings", "warning", tr.T("仅 Tailscale 证书支持续期。", "Renewal requires a Tailscale certificate."))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
+	defer cancel()
+	res, err := config.EnsureTailscaleCert(ctx, cfg.TLS.Cert, cfg.TLS.Key, "", cfg.TLS.MinValidity(), true, time.Now())
+	if err != nil {
+		s.redirectFlash(w, r, "/settings", "danger", tr.T("续期证书失败：", "Certificate renewal failed: ")+err.Error())
+		return
+	}
+	if !res.Changed {
+		s.redirectFlash(w, r, "/settings", "info", tr.T("TLS 证书有效，无需续期。", "The TLS certificate is still valid; no renewal was needed."))
+		return
+	}
+	s.redirectFlash(w, r, "/settings", "success", tr.T("TLS 证书已续期。", "TLS certificate renewed."))
 }

@@ -13,6 +13,7 @@ import (
 
 	"wisputer/internal/auth"
 	"wisputer/internal/i18n"
+	"wisputer/internal/system"
 	"wisputer/web"
 )
 
@@ -35,6 +36,7 @@ type Page struct {
 	Session  *auth.Session
 	HTTPS    bool
 	Flash    *Flash
+	Caps     system.HostCapabilities
 	Data     any
 	Error    string
 	IsLogin  bool
@@ -108,10 +110,22 @@ func (s *Server) loadTemplates() error {
 		"since":       func(sec int64) string { return humanAgo(time.Since(unixTime(sec))) },
 		"add":         func(a, b int) int { return a + b },
 		"sub":         func(a, b int) int { return a - b },
-		"pctClass":    pctClass,
-		"join":        strings.Join,
-		"contains":    strings.Contains,
-		"hasPrefix":   strings.HasPrefix,
+		"sub64": func(a, b uint64) uint64 {
+			if a > b {
+				return a - b
+			}
+			return 0
+		},
+		"swapPct": func(total, free uint64) float64 {
+			if total == 0 || free >= total {
+				return 0
+			}
+			return float64(total-free) / float64(total) * 100
+		},
+		"pctClass":  pctClass,
+		"join":      strings.Join,
+		"contains":  strings.Contains,
+		"hasPrefix": strings.HasPrefix,
 		"default": func(v, d string) string {
 			if v == "" {
 				return d
@@ -189,10 +203,10 @@ func grantRowFor(leaf string, on bool, stem, csrf, back string, tr i18n.Translat
 		desc = tr.T("开启后应用可录音（默认开启）。", "When on, the app can record audio (on by default).")
 	case "input":
 		label = tr.T("输入法 (Input methods)", "Input methods")
-		desc = tr.T("允许输入法桥接库（LD_PRELOAD）读取按键并输入文字；桥接库可读取应用收到的每一个按键。", "Lets an input-method bridge (LD_PRELOAD) read keys and type into the app; a bridge sees every key the app receives.")
+		desc = tr.T("允许输入法桥接（LD_PRELOAD）读取按键并向应用输入文字。", "Lets an input-method bridge (LD_PRELOAD) read keys and type into the app.")
 	case "keyboard":
 		label = tr.T("直接键盘 (Direct keyboard)", "Direct keyboard")
-		desc = tr.T("应用直接读取设备键盘、鼠标和手柄，并且可向设备键盘注入按键；仅在应用需要时开启。", "The app reads the device keyboard, mouse and gamepads directly and can inject keys into the device keyboard; enable only if the app requires it.")
+		desc = tr.T("允许应用读取键盘、鼠标和手柄，并向键盘注入按键。", "Lets the app read the keyboard, mouse, and gamepads, and inject keys.")
 	}
 	return grantRowData{Translator: tr, Leaf: leaf, Label: label, Description: desc, Stem: stem, CSRF: csrf, Back: back, On: on}
 }
@@ -221,7 +235,8 @@ func (s *Server) renderPage(w http.ResponseWriter, r *http.Request, status int, 
 	p := Page{
 		Translator: s.langForReq(r),
 		Title:      title, Nav: nav, Hostname: s.hostname(), Version: s.Version,
-		CSRF: csrf, Path: r.URL.Path, Session: sess, HTTPS: r.TLS != nil, Flash: flashFromQuery(r), Data: data,
+		CSRF: csrf, Path: r.URL.Path, Session: sess, HTTPS: r.TLS != nil, Flash: flashFromQuery(r),
+		Caps: s.Sys.DetectCapabilities(r.Context()), Data: data,
 	}
 	t, ok := s.Pages[pageFile]
 	if !ok {
@@ -276,11 +291,11 @@ func (s *Server) renderReauth(w http.ResponseWriter, r *http.Request, action str
 		return
 	}
 	tr := s.langForReq(r)
-	hint := tr.T("密码由 gh0st-helper 校验；成功后 5 分钟内其他特权操作无需再次输入。",
-		"gh0st-helper verifies the password; after success, other privileged actions need no password for 5 minutes.")
+	hint := tr.T("由 gh0st-helper 校验。",
+		"Checked by gh0st-helper.")
 	if tool == "sudo" {
-		hint = tr.T("系统特权操作由 sudo 校验设备密码（密码经 stdin 传入）；操作结束后清除 sudo 时间戳。",
-			"Privileged system operations check the device password with sudo (the password is sent on stdin); the sudo timestamp is cleared when the operation ends.")
+		hint = tr.T("由 sudo 校验。",
+			"Checked by sudo.")
 	}
 	user := s.Config().Auth.DeviceUser
 	data := ReauthData{

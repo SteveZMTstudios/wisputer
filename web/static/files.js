@@ -1,10 +1,12 @@
-/* File manager interactions: context menu, touch long-press, clipboard and dialogs. */
+/* File manager interactions: context menu, touch long-press, clipboard,
+   drag-and-drop multi-upload with progress, preview, sort, filter, and batch actions. */
 (function () {
   "use strict";
   var root = document.getElementById("file-manager");
   if (!root) return;
   var csrf = root.getAttribute("data-csrf") || "";
   var currentDir = root.getAttribute("data-path") || "";
+  var readOnly = root.getAttribute("data-readonly") === "true";
   var clipKey = "wisputer.files.clipboard.v1";
   var ctx = document.getElementById("file-ctx");
   var ctxBackdrop = document.getElementById("file-ctx-backdrop");
@@ -16,15 +18,45 @@
   var pasteBtn = document.getElementById("file-paste-btn");
   var newFolderBtn = document.getElementById("file-new-folder");
   var uploadBtn = document.getElementById("file-upload-btn");
+  var filterInput = document.getElementById("file-filter");
+  var tbody = document.getElementById("file-tbody");
+  var selectAll = document.getElementById("file-select-all");
+  var batchBar = document.getElementById("file-batch-bar");
+  var batchCount = document.getElementById("file-batch-count");
+  var batchZip = document.getElementById("file-batch-zip");
+  var batchDelete = document.getElementById("file-batch-delete");
+  var batchClear = document.getElementById("file-batch-clear");
+  var dropZone = document.getElementById("file-drop-zone");
+  var dropOverlay = document.getElementById("file-drop-overlay");
   var pressTimer = null;
   var pressStart = null;
   var longPressed = false;
   var lastFocus = null;
+  var sortKey = "name";
+  var sortDir = 1;
   var fileAbort = window.AbortController ? new AbortController() : null;
   var fileOpts = fileAbort ? { signal: fileAbort.signal } : undefined;
 
   function label(name) {
     return root.getAttribute("data-t-" + name) || "";
+  }
+  function toast(text, tone) {
+    if (typeof window.wisputerToast === "function") {
+      window.wisputerToast(text, tone);
+      return;
+    }
+    var el = document.getElementById("file-toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "file-toast";
+      el.className = "file-toast";
+      el.setAttribute("role", "status");
+      document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.classList.add("show");
+    clearTimeout(el._timer);
+    el._timer = setTimeout(function () { el.classList.remove("show"); }, 2400);
   }
   function closeMenu() {
     if (!ctx) return;
@@ -73,13 +105,74 @@
   function openFolder(path) {
     window.location.href = "/files?path=" + encodeURIComponent(path);
   }
-  function downloadFile(path) {
+  function downloadURL(url) {
     var a = document.createElement("a");
-    a.href = "/files/download?path=" + encodeURIComponent(path);
+    a.href = url;
     a.download = "";
     document.body.appendChild(a);
     a.click();
     a.remove();
+  }
+  function previewKind(name) {
+    var dot = name.lastIndexOf(".");
+    if (dot < 0) return "";
+    var ext = name.slice(dot).toLowerCase();
+    if ([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"].indexOf(ext) >= 0) return "image";
+    if ([".mp4", ".webm", ".mov"].indexOf(ext) >= 0) return "video";
+    if ([".mp3", ".ogg", ".oga", ".wav", ".m4a"].indexOf(ext) >= 0) return "audio";
+    if ([".txt", ".md", ".log", ".json", ".yaml", ".yml", ".toml", ".ini", ".conf", ".csv", ".go", ".py", ".js", ".css", ".sh"].indexOf(ext) >= 0) return "text";
+    return "";
+  }
+  function showPreview(path, name) {
+    var kind = previewKind(name);
+    var url = "/files/preview?path=" + encodeURIComponent(path);
+    var wrap = document.createElement("div");
+    wrap.className = "file-preview-box";
+    if (kind === "image") {
+      var img = document.createElement("img");
+      img.src = url;
+      img.alt = name;
+      img.className = "img-fluid rounded";
+      img.style.maxHeight = "68vh";
+      wrap.appendChild(img);
+    } else if (kind === "video") {
+      var v = document.createElement("video");
+      v.src = url;
+      v.controls = true;
+      v.preload = "metadata";
+      v.className = "w-100 rounded";
+      v.style.maxHeight = "68vh";
+      wrap.appendChild(v);
+    } else if (kind === "audio") {
+      var a = document.createElement("audio");
+      a.src = url;
+      a.controls = true;
+      a.className = "w-100";
+      wrap.appendChild(a);
+    } else if (kind === "text") {
+      var pre = document.createElement("pre");
+      pre.className = "log-pre small-mono p-2 rounded border m-0";
+      pre.textContent = "Loading";
+      wrap.appendChild(pre);
+      fetch(url).then(function (r) { return r.text(); }).then(function (t) {
+        pre.textContent = t.length > 200000 ? t.slice(0, 200000) + "\n…" : t;
+      }).catch(function () { pre.textContent = "Preview failed"; });
+    }
+    var foot = document.createElement("div");
+    foot.className = "file-modal-actions";
+    var dl = document.createElement("a");
+    dl.className = "btn btn-outline-primary";
+    dl.href = "/files/download?path=" + encodeURIComponent(path);
+    dl.textContent = label("download");
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "btn btn-secondary";
+    close.textContent = label("confirm");
+    close.addEventListener("click", closeModal);
+    foot.appendChild(dl);
+    foot.appendChild(close);
+    wrap.appendChild(foot);
+    openModal(name, wrap, true);
   }
   function buildMenu(row, parent) {
     var clip = getClipboard();
@@ -88,9 +181,14 @@
       var path = row.getAttribute("data-path") || "";
       var isDir = row.getAttribute("data-is-dir") === "true";
       var isLink = row.getAttribute("data-is-link") === "true";
-      if (isDir) addItem(parent, label("open"), function () { openFolder(path); });
-      else if (!isLink) addItem(parent, label("download"), function () { downloadFile(path); });
-      if (!isLink) {
+      if (isDir) {
+        addItem(parent, label("open"), function () { openFolder(path); });
+        addItem(parent, label("zip"), function () { downloadURL("/files/archive?path=" + encodeURIComponent(path)); });
+      } else if (!isLink) {
+        if (previewKind(name)) addItem(parent, label("preview"), function () { showPreview(path, name); });
+        addItem(parent, label("download"), function () { downloadURL("/files/download?path=" + encodeURIComponent(path)); });
+      }
+      if (!isLink && !readOnly) {
         if (!isDir) addItem(parent, label("edit"), function () { window.location.href = "/files/edit?path=" + encodeURIComponent(path); });
         addItem(parent, label("copy"), function () { setClipboard({ mode: "copy", path: path, name: name }); toast(label("copied") + ": " + name); });
         addItem(parent, label("cut"), function () { setClipboard({ mode: "cut", path: path, name: name }); toast(label("cutdone") + ": " + name); });
@@ -100,10 +198,12 @@
       addRule(parent);
       addItem(parent, label("properties"), function () { showProperties(row); });
     } else {
-      addItem(parent, label("newfolder"), showNewFolder);
-      addItem(parent, label("upload"), showUpload);
-      if (clip && clip.path) addItem(parent, label("paste") + " “" + clip.name + "”", pasteFromClipboard);
-      addRule(parent);
+      if (!readOnly) {
+        addItem(parent, label("newfolder"), showNewFolder);
+        addItem(parent, label("upload"), showUpload);
+        if (clip && clip.path) addItem(parent, label("paste") + " “" + clip.name + "”", pasteFromClipboard);
+        addRule(parent);
+      }
       addItem(parent, label("refresh"), function () { window.location.reload(); });
     }
   }
@@ -133,20 +233,6 @@
     pasteBtn.hidden = false;
     var span = pasteBtn.querySelector("span");
     if (span) span.textContent = label("paste") + " “" + clip.name + "”";
-  }
-  function toast(text) {
-    var el = document.getElementById("file-toast");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "file-toast";
-      el.className = "file-toast";
-      el.setAttribute("role", "status");
-      document.body.appendChild(el);
-    }
-    el.textContent = text;
-    el.classList.add("show");
-    clearTimeout(el._timer);
-    el._timer = setTimeout(function () { el.classList.remove("show"); }, 2200);
   }
   function field(form, name, value) {
     var input = document.createElement("input");
@@ -180,9 +266,11 @@
     div.appendChild(submit);
     form.appendChild(div);
   }
-  function openModal(title, content) {
+  function openModal(title, content, wide) {
     if (!modal) return;
     lastFocus = document.activeElement;
+    var card = modal.querySelector(".file-modal-card");
+    if (card) card.classList.toggle("file-modal-wide", !!wide);
     modalTitle.textContent = title;
     modalBody.replaceChildren(content);
     modal.hidden = false;
@@ -242,6 +330,51 @@
     formActions(f, label("confirm"), "btn btn-primary");
     openModal(label("newfolder"), f);
   }
+  function uploadFiles(fileList) {
+    if (readOnly) { toast(label("readonly"), "warning"); return; }
+    if (!fileList || !fileList.length) return;
+    var wrap = document.getElementById("file-upload-progress");
+    var bar = document.getElementById("file-upload-bar");
+    var pctEl = document.getElementById("file-upload-pct");
+    var lbl = document.getElementById("file-upload-label");
+    var fd = new FormData();
+    fd.append("_csrf", csrf);
+    fd.append("path", currentDir);
+    for (var i = 0; i < fileList.length; i++) fd.append("file", fileList[i]);
+    if (wrap) wrap.hidden = false;
+    if (lbl) lbl.textContent = label("uploading") + " (" + fileList.length + ")";
+    if (bar) bar.style.width = "0%";
+    if (pctEl) pctEl.textContent = "0%";
+    var xhr = new XMLHttpRequest();
+    xhr.open("POST", "/files/upload", true);
+    xhr.setRequestHeader("Accept", "application/json");
+    xhr.setRequestHeader("X-CSRF-Token", csrf);
+    xhr.upload.onprogress = function (ev) {
+      if (!ev.lengthComputable) return;
+      var p = Math.round((ev.loaded / ev.total) * 100);
+      if (bar) bar.style.width = p + "%";
+      if (pctEl) pctEl.textContent = p + "%";
+    };
+    xhr.onload = function () {
+      var res = null;
+      try { res = JSON.parse(xhr.responseText); } catch (e) {}
+      if (xhr.status >= 200 && xhr.status < 300 && res && res.ok) {
+        var errs = (res.data && res.data.errors) || [];
+        if (errs.length) toast(label("uploadfail") + ": " + errs.join("; "), "warning");
+        else toast(label("uploaded"), "success");
+        setTimeout(function () { window.location.reload(); }, errs.length ? 1200 : 250);
+      } else {
+        var msg = (res && res.error && res.error.message) || label("uploadfail");
+        toast(msg, "danger");
+        if (wrap) wrap.hidden = true;
+      }
+    };
+    xhr.onerror = function () {
+      toast(label("uploadfail"), "danger");
+      if (wrap) wrap.hidden = true;
+    };
+    xhr.send(fd);
+  }
   function showUpload() {
     var f = form("/files/upload", "multipart/form-data");
     field(f, "path", currentDir);
@@ -256,10 +389,17 @@
     inp.type = "file";
     inp.id = "file-upload-input";
     inp.name = "file";
+    inp.multiple = true;
     inp.required = true;
     wrap.appendChild(l);
     wrap.appendChild(inp);
     f.appendChild(wrap);
+    f.addEventListener("submit", function (ev) {
+      if (!inp.files || !inp.files.length) return;
+      ev.preventDefault();
+      closeModal();
+      uploadFiles(inp.files);
+    });
     formActions(f, label("upload"), "btn btn-primary");
     openModal(label("upload"), f);
   }
@@ -297,7 +437,7 @@
     var clip = getClipboard();
     if (!clip || !clip.path) {
       setClipboard(null);
-      toast(label("paste") + " — clipboard is empty");
+      toast(label("paste"));
       return;
     }
     if (clip.path === currentDir) { toast(label("paste")); return; }
@@ -306,6 +446,125 @@
     field(f, "dest", currentDir);
     document.body.appendChild(f);
     f.submit();
+  }
+
+  // Filter & sort
+  function applyFilter() {
+    if (!tbody || !filterInput) return;
+    var q = filterInput.value.trim().toLowerCase();
+    var rows = tbody.querySelectorAll("[data-file-row]");
+    rows.forEach(function (r) {
+      var name = (r.getAttribute("data-name") || "").toLowerCase();
+      r.hidden = q !== "" && name.indexOf(q) < 0;
+    });
+  }
+  function applySort(key) {
+    if (!tbody) return;
+    if (sortKey === key) sortDir = -sortDir;
+    else { sortKey = key; sortDir = 1; }
+    var rows = Array.prototype.slice.call(tbody.querySelectorAll("[data-file-row]"));
+    rows.sort(function (a, b) {
+      var ad = a.getAttribute("data-is-dir") === "true";
+      var bd = b.getAttribute("data-is-dir") === "true";
+      if (ad !== bd) return ad ? -1 : 1;
+      if (key === "size") {
+        return (Number(a.getAttribute("data-size-bytes") || 0) - Number(b.getAttribute("data-size-bytes") || 0)) * sortDir;
+      }
+      if (key === "mtime") {
+        return (Number(a.getAttribute("data-mtime") || 0) - Number(b.getAttribute("data-mtime") || 0)) * sortDir;
+      }
+      var an = (a.getAttribute("data-name") || "").toLowerCase();
+      var bn = (b.getAttribute("data-name") || "").toLowerCase();
+      return an.localeCompare(bn) * sortDir;
+    });
+    rows.forEach(function (r) { tbody.appendChild(r); });
+  }
+  if (filterInput) filterInput.addEventListener("input", applyFilter);
+  root.querySelectorAll("[data-sort]").forEach(function (btn) {
+    btn.addEventListener("click", function () { applySort(btn.getAttribute("data-sort")); });
+  });
+
+  // Batch selection
+  function selectedPaths() {
+    var out = [];
+    root.querySelectorAll(".file-check:checked").forEach(function (cb) { out.push(cb.value); });
+    return out;
+  }
+  function updateBatchBar() {
+    var sel = selectedPaths();
+    if (!batchBar) return;
+    batchBar.hidden = sel.length === 0;
+    if (batchCount) batchCount.textContent = label("selected").replace("%d", String(sel.length));
+  }
+  if (selectAll) {
+    selectAll.addEventListener("change", function () {
+      root.querySelectorAll(".file-check").forEach(function (cb) {
+        var row = cb.closest("[data-file-row]");
+        if (row && row.hidden) return;
+        cb.checked = selectAll.checked;
+      });
+      updateBatchBar();
+    });
+  }
+  root.addEventListener("change", function (ev) {
+    if (ev.target && ev.target.classList && ev.target.classList.contains("file-check")) updateBatchBar();
+  });
+  if (batchClear) {
+    batchClear.addEventListener("click", function () {
+      if (selectAll) selectAll.checked = false;
+      root.querySelectorAll(".file-check").forEach(function (cb) { cb.checked = false; });
+      updateBatchBar();
+    });
+  }
+  if (batchZip) {
+    batchZip.addEventListener("click", function () {
+      var sel = selectedPaths();
+      if (!sel.length) return;
+      var qs = sel.map(function (p) { return "paths=" + encodeURIComponent(p); }).join("&");
+      downloadURL("/files/archive?" + qs);
+    });
+  }
+  if (batchDelete) {
+    batchDelete.addEventListener("click", function () {
+      var sel = selectedPaths();
+      if (!sel.length) return;
+      var f = form("/files/batch");
+      field(f, "action", "delete");
+      field(f, "dir", currentDir);
+      sel.forEach(function (p) { field(f, "paths", p); });
+      var p = document.createElement("p");
+      p.textContent = label("deleteq") + " " + label("selected").replace("%d", String(sel.length)) + "?";
+      f.appendChild(p);
+      formActions(f, label("delete"), "btn btn-danger");
+      openModal(label("delete"), f);
+    });
+  }
+
+  // Drag and drop uploads
+  if (dropZone && !readOnly) {
+    var dragDepth = 0;
+    dropZone.addEventListener("dragenter", function (ev) {
+      if (!ev.dataTransfer || ev.dataTransfer.types.indexOf("Files") < 0) return;
+      ev.preventDefault();
+      dragDepth++;
+      if (dropOverlay) dropOverlay.hidden = false;
+    });
+    dropZone.addEventListener("dragover", function (ev) {
+      if (!ev.dataTransfer || ev.dataTransfer.types.indexOf("Files") < 0) return;
+      ev.preventDefault();
+    });
+    dropZone.addEventListener("dragleave", function () {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0 && dropOverlay) dropOverlay.hidden = true;
+    });
+    dropZone.addEventListener("drop", function (ev) {
+      ev.preventDefault();
+      dragDepth = 0;
+      if (dropOverlay) dropOverlay.hidden = true;
+      if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length) {
+        uploadFiles(ev.dataTransfer.files);
+      }
+    });
   }
 
   // Pointer / touch long-press and mouse right-click open the same action menu.
@@ -353,7 +612,6 @@
     ev.stopPropagation();
     var row = more.closest("[data-file-row]");
     var rect = more.getBoundingClientRect();
-    ev.stopPropagation();
     openMenu(rect.left, rect.bottom + 4, row);
   }, true);
   root.addEventListener("contextmenu", function (ev) {
@@ -396,10 +654,7 @@
     fileAbort ? { signal: fileAbort.signal, capture: true } : true);
   window.addEventListener("wisputer:leave", function () {
     if (fileAbort) { try { fileAbort.abort(); } catch (e) {} }
-    var toastEl = document.getElementById("file-toast");
-    if (toastEl) { clearTimeout(toastEl._timer); toastEl.remove(); }
   }, { once: true });
-  // A successful move redirects with &moved=1; only then clear a cut clipboard.
   try {
     var params = new URLSearchParams(window.location.search);
     if (params.get("moved") === "1") {

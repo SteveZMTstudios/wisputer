@@ -1,87 +1,57 @@
 {{define "content"}}{{with .Data}}
 <div class="row row-cards">
   <div class="col-12">
-    <div class="card">
-      <div class="card-body d-flex flex-wrap align-items-center gap-3">
-        <div class="flex-fill" style="min-width:220px">
-          <div class="d-flex justify-content-between small mb-1"><span>{{.T "存储空间" "Storage space"}} · {{.Storage.Path}}</span><span>{{if .Storage.Total}}{{humanBytes .Storage.Avail}} {{.T "可用" "available"}} / {{humanBytes .Storage.Total}}{{else}}-{{end}}</span></div>
-          <div class="progress"><div class="progress-bar {{if ge .Storage.UsedPercent 90.0}}bg-red{{else if ge .Storage.UsedPercent 75.0}}bg-orange{{else}}bg-blue{{end}}" style="width: {{printf "%.0f" .Storage.UsedPercent}}%"></div></div>
+    <p class="text-secondary small mb-2">
+      {{.T "使用 APT 管理软件包。" "Manage packages with APT."}}
+    </p>
+
+    <div class="card mb-3">
+      <div class="card-body">
+        <div class="mb-3">
+          <div class="small fw-semibold mb-1">{{.T "磁盘空间：" "Disk space:"}}</div>
+          <div class="small text-secondary mb-1">
+            {{if .Storage.Total}}{{printf "%.0f" .Storage.UsedPercent}}% {{.T "已使用" "used"}} ({{humanBytes .Storage.Used}} {{.T "已使用" "used"}}，{{.T "总共" "total"}} {{humanBytes .Storage.Total}}，{{.T "剩余" "free"}} {{humanBytes .Storage.Avail}}){{else}}-{{end}}
+          </div>
+          <div class="progress progress-sm"><div class="progress-bar {{if ge .Storage.UsedPercent 90.0}}bg-red{{else if ge .Storage.UsedPercent 75.0}}bg-orange{{else}}bg-blue{{end}}" style="width: {{printf "%.0f" .Storage.UsedPercent}}%"></div></div>
         </div>
-        <form hx-post="/packages/apt-update" hx-target="#modal-root" hx-swap="innerHTML" class="m-0">
-          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <button class="btn btn-outline-primary" type="submit">{{icon "refresh"}} {{.T "刷新软件源索引 (apt-get update)" "Refresh package index (apt-get update)"}}</button>
-        </form>
-      </div>
-    </div>
-  </div>
 
-  <div class="col-12">
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">{{icon "download"}} {{.Tf "可更新软件包 (%d)" "Upgradable packages (%d)" (len .Upgradable)}}</h3>
-        <div class="card-actions"><a href="/packages?refresh=updates" class="btn btn-sm btn-outline-secondary">{{icon "refresh"}} {{.T "重新检查升级" "Check for upgrades"}}</a></div>
+        <div class="row g-3 align-items-end">
+          <div class="col-12 col-lg-4">
+            <label class="form-label small fw-semibold mb-1" for="pkg-filter-input">{{.T "过滤器：" "Filter:"}}</label>
+            <form method="get" action="/packages" class="input-group input-group-sm">
+              <input type="hidden" name="tab" value="{{.Tab}}">
+              <input type="hidden" name="filter" value="{{.Filter}}">
+              <input type="search" class="form-control" id="pkg-filter-input" name="q" value="{{.Query}}" placeholder="{{.T "输入以筛选…" "Type to filter…"}}">
+              <a class="btn btn-outline-secondary" href="/packages?tab={{.Tab}}">{{.T "清除" "Clear"}}</a>
+            </form>
+          </div>
+          <div class="col-12 col-lg-4">
+            <label class="form-label small fw-semibold mb-1" for="pkg-install-direct">{{.T "下载并安装软件包：" "Download and install package:"}}</label>
+            <form hx-get="/packages/info" hx-target="#modal-root" hx-swap="innerHTML" class="input-group input-group-sm">
+              <input type="hidden" name="action" value="install">
+              <input type="text" class="form-control" id="pkg-install-direct" name="name" placeholder="{{.T "软件包名称…" "Package name…"}}" required>
+              <button class="btn btn-outline-primary" type="submit">{{.T "确认" "OK"}}</button>
+            </form>
+          </div>
+          <div class="col-12 col-lg-4">
+            <div class="form-label small fw-semibold mb-1">{{.T "操作：" "Actions:"}}</div>
+            <div class="d-flex flex-wrap gap-2">
+              <form hx-post="/packages/apt-update" hx-target="#modal-root" hx-swap="innerHTML" class="m-0">
+                <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+                <button class="btn btn-sm btn-outline-success text-nowrap" type="submit">{{.T "更新列表…" "Update lists…"}}</button>
+              </form>
+              <button class="btn btn-sm btn-outline-primary text-nowrap" type="button" hx-get="/packages/upload/modal" hx-target="#modal-root" hx-swap="innerHTML">{{.T "上传软件包…" "Upload package…"}}</button>
+              <button class="btn btn-sm btn-outline-secondary text-nowrap" type="button" hx-get="/packages/config/modal" hx-target="#modal-root" hx-swap="innerHTML">{{.T "配置 APT" "Configure APT"}}</button>
+            </div>
+          </div>
+        </div>
       </div>
-      {{if .Upgradable}}
-      <div class="table-responsive" style="max-height:280px">
-        <table class="table table-sm table-vcenter card-table">
-          <thead><tr><th>{{.T "包" "Package"}}</th><th>{{.T "当前版本" "Current"}}</th><th>{{.T "新版本" "New"}}</th><th></th></tr></thead>
-          <tbody>
-          {{range .Upgradable}}
-            <tr>
-              <td class="fw-semibold">{{.Name}}</td><td class="small">{{.From}}</td><td class="small">{{.To}}</td>
-              <td class="text-end">
-                <form hx-post="/packages/install-name" hx-target="#modal-root" hx-swap="innerHTML" hx-vals='{"name":"{{.Name}}","upgrade":"1"}'>
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-                  <button class="btn btn-sm btn-primary" type="submit">{{$.T "升级" "Upgrade"}}</button>
-                </form>
-              </td>
-            </tr>
-          {{end}}
-          </tbody>
-        </table>
-      </div>
-      {{else}}
-      <div class="card-body small text-secondary">{{.T "没有可更新的软件包（受保护的系统包更新不在此处显示；刷新索引后会自动重新检查）。" "No applicable upgrades (protected OS-managed package updates are not shown; checked again after refreshing package sources)."}}</div>
-      {{end}}
     </div>
   </div>
-
-  {{if .Query}}
-  <div class="col-12">
-    <div class="card">
-      <div class="card-header"><h3 class="card-title">{{icon "search"}} {{.Tf "可安装软件包搜索：%s" "Installable package search: %s" .Query}}</h3></div>
-      {{if .SearchResults}}
-      <div class="table-responsive" style="max-height:320px">
-        <table class="table table-sm table-vcenter card-table">
-          <thead><tr><th>{{.T "包" "Package"}}</th><th>{{.T "描述" "Summary"}}</th><th></th></tr></thead>
-          <tbody>
-          {{range .SearchResults}}
-            <tr>
-              <td class="fw-semibold">{{.Name}}{{if .Installed}} <span class="badge bg-green-lt">{{$.T "已安装" "installed"}}</span>{{end}}{{if .Protected}} <span class="badge bg-secondary-lt" title="{{.Reason}}">{{$.T "受保护" "protected"}}</span>{{end}}</td>
-              <td class="small text-secondary">{{.Summary}}</td>
-              <td class="text-end">
-                {{if not .Installed}}{{if not .Protected}}
-                <form hx-post="/packages/install-name" hx-target="#modal-root" hx-swap="innerHTML" hx-vals='{"name":"{{.Name}}"}'>
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-                  <button class="btn btn-sm btn-outline-primary" type="submit">{{$.T "安装" "Install"}}</button>
-                </form>
-                {{end}}{{end}}
-              </td>
-            </tr>
-          {{end}}
-          </tbody>
-        </table>
-      </div>
-      {{else}}
-      <div class="card-body small text-secondary">{{.T "APT 软件源中没有匹配的可安装软件包。" "No installable package in the APT sources matches this search."}}</div>
-      {{end}}
-    </div>
-  </div>
-  {{end}}
 
   {{if .ActiveJob}}
   <div class="col-12">
-    <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" role="status">
+    <div class="alert alert-info d-flex flex-wrap align-items-center gap-2 mb-0" role="status">
       <span>{{icon "activity"}} {{.T "软件包操作仍在运行：" "Package operation still running:"}} <strong>{{.ActiveJob.Title}}</strong></span>
       <button type="button" class="btn btn-sm btn-primary ms-auto" hx-get="/packages/jobs/{{.ActiveJob.ID}}/modal" hx-target="#modal-root" hx-swap="innerHTML">{{.T "查看实时进度" "View live progress"}}</button>
     </div>
@@ -110,17 +80,14 @@
           <div class="mb-2">
             {{if $u.Plan.Install}}<div><span class="badge bg-green-lt">{{.T "将安装" "install"}}</span> {{join $u.Plan.Install ", "}}</div>{{end}}
             {{if $u.Plan.Upgrade}}<div><span class="badge bg-orange-lt">{{.T "将升级" "upgrade"}}</span> {{join $u.Plan.Upgrade ", "}}</div>{{end}}
-            {{if and (not $u.Plan.Install) (not $u.Plan.Upgrade)}}<div class="text-secondary">{{.T "不会安装或升级其他包" "No other packages will be installed or upgraded"}}</div>{{end}}
-          </div>
-          <div class="alert alert-warning" role="alert">
-            {{.T "确认后 apt/dpkg 将以 root 运行该包的维护者脚本（preinst/postinst）。只安装可信来源的 .deb。安装会从现有软件源补齐依赖，任何需要移除或替换受保护包（Gh0st OS、内核成套、系统关键包）的变更都会被拒绝。" "After confirmation, apt/dpkg runs this package's maintainer scripts (preinst/postinst) as root. Only install .deb files from sources you trust. Dependencies come from the existing package sources; any change that would remove or replace protected packages (Gh0st OS, kernel sets, critical system packages) is refused."}}
+            {{if and (not $u.Plan.Install) (not $u.Plan.Upgrade)}}<div class="text-secondary">{{.T "不安装或升级其他软件包" "No other packages will be installed or upgraded"}}</div>{{end}}
           </div>
           <form method="post" action="/packages/install" hx-post="/packages/install" hx-target="#modal-root" hx-swap="innerHTML" class="row g-2 align-items-end">
             <input type="hidden" name="_csrf" value="{{$.CSRF}}">
             <input type="hidden" name="upload_id" value="{{$u.ID}}">
             <input type="hidden" name="expected_sha256" value="{{$u.SHA256}}">
             <div class="col-12 col-md-5">
-              <label class="form-label" for="install-password">{{.Tf "设备用户 %s 的密码（sudo 校验）" "Password for device user %s (checked by sudo)" $.Data.DeviceUser}}</label>
+              <label class="form-label" for="install-password">{{.Tf "设备用户 %s 的密码" "Password for device user %s" $.Data.DeviceUser}}</label>
               <input type="password" class="form-control" id="install-password" name="password" autocomplete="current-password" required>
             </div>
             <div class="col-12 col-md-4">
@@ -138,113 +105,294 @@
   </div>
   {{end}}
 
-  <div class="col-12 col-xl-4">
+  <div class="col-12">
     <div class="card">
       <div class="card-header">
-        <h3 class="card-title">{{icon "upload"}} {{.T "安装本地 .deb" "Install a local .deb"}}</h3>
-        <div class="card-actions small text-secondary">{{.Tf "上限 %d MB" "max %d MB" .MaxUploadMB}}</div>
+        <ul class="nav nav-tabs card-header-tabs" aria-label="{{.T "软件包分类" "Package sections"}}">
+          <li class="nav-item"><a class="nav-link text-nowrap{{if eq .Tab "available"}} active{{end}}"{{if eq .Tab "available"}} aria-current="page"{{end}} href="/packages?tab=available{{if .Query}}&amp;q={{.Query}}{{end}}">{{.T "可安装" "Available"}}</a></li>
+          <li class="nav-item"><a class="nav-link text-nowrap{{if eq .Tab "installed"}} active{{end}}"{{if eq .Tab "installed"}} aria-current="page"{{end}} href="/packages?tab=installed{{if .Query}}&amp;q={{.Query}}{{end}}">{{.T "已安装" "Installed"}} <span class="badge bg-secondary-lt ms-1">{{.TotalInstalled}}</span></a></li>
+          <li class="nav-item"><a class="nav-link text-nowrap{{if eq .Tab "updates"}} active{{end}}"{{if eq .Tab "updates"}} aria-current="page"{{end}} href="/packages?tab=updates">{{.T "可更新" "Updates"}} <span class="badge {{if .Upgradable}}bg-orange-lt{{else}}bg-secondary-lt{{end}} ms-1">{{len .Upgradable}}</span></a></li>
+        </ul>
       </div>
-      <div class="card-body">
-        <form method="post" action="/packages/upload" enctype="multipart/form-data">
-          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-          <label class="form-label" for="deb-file">{{.T "选择 .deb 文件" "Choose a .deb file"}}</label>
-          <input type="file" class="form-control mb-2" id="deb-file" name="deb" accept=".deb" required>
-          <button class="btn btn-outline-primary w-100" type="submit">{{icon "upload"}} {{.T "上传并预演" "Upload & simulate"}}</button>
-        </form>
-        <div class="small text-secondary mt-2">{{.T "上传后解析 control，并用 apt-get -s 预演依赖与变更，再确认安装；安装/卸载的实时日志在当前页面的窗口中显示。" "After upload the control file is parsed and dependencies/changes are simulated; installation/removal logs are shown live in a foreground window on this page."}}</div>
-      </div>
-    </div>
-  </div>
 
-  <div class="col-12 col-xl-8">
-    <div class="card">
-      <div class="card-header">
-        <h3 class="card-title">{{icon "package"}} {{.T "全部软件包" "All packages"}} <span class="badge bg-secondary-lt ms-1">{{.TotalInstalled}}</span></h3>
-      </div>
-      <div class="card-body">
-        <form method="get" action="/packages" class="row g-2 align-items-end">
-          <div class="col-12 col-md-6">
-            <label class="form-label" for="pkg-q">{{.T "按名称、版本、描述筛选" "Filter by name, version, summary"}}</label>
-            <input type="search" class="form-control" id="pkg-q" name="q" value="{{.Query}}" placeholder="{{.T "输入名称或描述" "type a name or description"}}">
+      {{if eq .Tab "installed"}}
+      <div class="card-body py-2">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          {{if gt .Page 1}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{.Query}}&amp;filter={{.Filter}}&amp;page={{add .Page -1}}">«</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>«</button>{{end}}
+          <div class="d-flex align-items-center gap-2 small text-secondary">
+            <span>{{if .Filtered}}{{.Tf "正在显示 %d-%d，共 %d" "Showing %d-%d of %d" .StartIdx .EndIdx .Filtered}}{{else}}{{.T "没有匹配的软件包" "No matching packages"}}{{end}}</span>
+            <span class="d-none d-sm-inline">·</span>
+            <div class="btn-group btn-group-sm d-none d-sm-inline-flex" role="group">
+              <a class="btn {{if eq .Filter "all"}}btn-secondary{{else}}btn-outline-secondary{{end}} py-0" href="/packages?tab=installed&amp;filter=all{{if .Query}}&amp;q={{.Query}}{{end}}">{{.T "全部" "All"}}</a>
+              <a class="btn {{if eq .Filter "removable"}}btn-secondary{{else}}btn-outline-secondary{{end}} py-0" href="/packages?tab=installed&amp;filter=removable{{if .Query}}&amp;q={{.Query}}{{end}}">{{.T "可移除" "Removable"}}</a>
+              <a class="btn {{if eq .Filter "protected"}}btn-secondary{{else}}btn-outline-secondary{{end}} py-0" href="/packages?tab=installed&amp;filter=protected{{if .Query}}&amp;q={{.Query}}{{end}}">{{.T "受保护" "Protected"}}</a>
+            </div>
           </div>
-          <div class="col-6 col-md-3">
-            <label class="form-label" for="pkg-filter">{{.T "筛选" "Filter"}}</label>
-            <select class="form-select" id="pkg-filter" name="filter">
-              <option value="all" {{if eq .Filter "all"}}selected{{end}}>{{.T "全部" "All"}}</option>
-              <option value="removable" {{if eq .Filter "removable"}}selected{{end}}>{{.T "可移除" "Removable"}}</option>
-              <option value="protected" {{if eq .Filter "protected"}}selected{{end}}>{{.T "受保护" "Protected"}}</option>
-            </select>
-          </div>
-          <div class="col-6 col-md-3">
-            <button class="btn btn-primary w-100" type="submit">{{icon "search"}} {{.T "筛选" "Filter"}}</button>
-          </div>
-        </form>
-        <div class="small text-secondary mt-2">{{.Tf "匹配 %d 个包，第 %d / %d 页（每页 %d 条）" "%d packages match, page %d of %d (%d per page)" .Filtered .Page .Pages .PerPage}}</div>
+          {{if lt .Page .Pages}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{.Query}}&amp;filter={{.Filter}}&amp;page={{add .Page 1}}">»</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>»</button>{{end}}
+        </div>
       </div>
       <div class="table-responsive">
-        <table class="table table-sm table-vcenter card-table">
-          <thead><tr><th>{{.T "包" "Package"}}</th><th>{{.T "版本" "Version"}}</th><th class="text-end">{{.T "大小" "Size"}}</th><th></th></tr></thead>
+        <table class="table table-sm table-vcenter table-hover card-table">
+          <thead><tr><th>{{.T "软件包名称" "Package name"}}</th><th>{{.T "版本" "Version"}}</th><th class="text-end">{{.T "大小" "Size"}}</th><th>{{.T "描述" "Description"}}</th><th class="w-1"></th></tr></thead>
           <tbody>
           {{range .Pkgs}}
             <tr>
-              <td><div class="fw-semibold">{{.Name}}</div><div class="small text-secondary">{{.Summary}}</div>{{if .Protected}}<div class="small text-orange">{{$.Data.T "受保护" "Protected"}}{{if .Reason}} · {{.Reason}}{{end}}</div>{{end}}</td>
-              <td class="small">{{.Version}}</td>
-              <td class="text-end small text-secondary">{{if .InstalledSize}}{{humanBytes (mulKB .InstalledSize)}}{{else}}-{{end}}</td>
+              <td class="fw-semibold text-nowrap">
+                {{.Name}}{{if .Protected}} <span class="badge bg-orange-lt ms-1" title="{{.Reason}}">{{$.Data.T "受保护" "Protected"}}</span>{{end}}
+              </td>
+              <td class="small small-mono text-nowrap">{{.Version}}</td>
+              <td class="text-end small text-secondary text-nowrap">{{if .InstalledSize}}{{humanBytes (mulKB .InstalledSize)}}{{else}}-{{end}}</td>
+              <td class="small text-secondary">{{.Summary}}</td>
               <td class="text-end">
                 {{if .Removable}}
-                <form hx-post="/packages/remove" hx-target="#modal-root" hx-swap="innerHTML">
-                  <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="back" value="/packages">
-                  <button class="btn btn-sm btn-outline-danger" type="submit">{{icon "trash"}} {{$.Data.T "移除" "Remove"}}</button>
-                </form>
+                <button class="btn btn-sm btn-outline-danger text-nowrap" type="button" hx-get="/packages/info?action=remove&amp;name={{.Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{$.Data.T "移除…" "Remove…"}}</button>
                 {{else}}<button class="btn btn-sm btn-outline-secondary" type="button" disabled title="{{.Reason}}">{{icon "lock"}}</button>{{end}}
               </td>
             </tr>
           {{else}}
-            <tr><td colspan="4" class="text-secondary">{{.T "没有匹配的软件包" "No matching packages"}}</td></tr>
+            <tr><td colspan="5" class="text-secondary">{{.T "没有匹配的软件包" "No matching packages"}}</td></tr>
           {{end}}
           </tbody>
         </table>
       </div>
       {{if gt .Pages 1}}
-      <div class="card-footer d-flex flex-wrap align-items-center gap-2">
-        {{if gt .Page 1}}<a class="btn btn-sm btn-outline-secondary" href="/packages?q={{.Query}}&filter={{.Filter}}&page={{add .Page -1}}">{{icon "chevron-left"}} {{.T "上一页" "Previous"}}</a>{{end}}
-        <span class="small text-secondary">{{.Tf "第 %d / %d 页" "Page %d / %d" .Page .Pages}}</span>
-        {{if lt .Page .Pages}}<a class="btn btn-sm btn-outline-secondary ms-auto" href="/packages?q={{.Query}}&filter={{.Filter}}&page={{add .Page 1}}">{{.T "下一页" "Next"}} {{icon "chevron-right"}}</a>{{end}}
+      <div class="card-body py-2">
+        <div class="d-flex align-items-center justify-content-between gap-2">
+          {{if gt .Page 1}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{.Query}}&amp;filter={{.Filter}}&amp;page={{add .Page -1}}">«</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>«</button>{{end}}
+          <span class="small text-secondary">{{.Tf "正在显示 %d-%d，共 %d" "Showing %d-%d of %d" .StartIdx .EndIdx .Filtered}}</span>
+          {{if lt .Page .Pages}}<a class="btn btn-sm btn-outline-secondary px-4" href="/packages?tab=installed&amp;q={{.Query}}&amp;filter={{.Filter}}&amp;page={{add .Page 1}}">»</a>{{else}}<button class="btn btn-sm btn-outline-secondary px-4" disabled>»</button>{{end}}
+        </div>
       </div>
       {{end}}
-    </div>
-  </div>
+      {{end}}
 
-  <div class="col-12">
-    <div class="card">
-      <div class="card-header"><h3 class="card-title">{{icon "settings"}} {{.T "APT / dpkg 源配置" "APT / dpkg configuration"}}</h3></div>
-      <div class="card-body">
-        {{if .Sources}}
-        {{range $i, $src := .Sources}}
-        <details class="mb-2">
-          <summary class="fw-semibold">{{$src.Name}} <span class="small-mono text-secondary">{{$src.Path}}</span></summary>
-          <form method="post" action="/packages/source-save" class="mt-2">
-            <input type="hidden" name="_csrf" value="{{$.CSRF}}">
-            <input type="hidden" name="file" value="{{$src.Key}}">
-            <textarea class="form-control small-mono mb-2" name="content" rows="8" spellcheck="false" wrap="off">{{$src.Content}}</textarea>
-            <div class="d-flex flex-wrap gap-2 align-items-end">
-              <div>
-                <label class="form-label small" for="src-pw-{{$i}}">{{$.T "设备密码（sudo 校验）" "Device password (sudo)"}}</label>
-                <input class="form-control form-control-sm" id="src-pw-{{$i}}" type="password" name="password" autocomplete="current-password" required>
-              </div>
-              <button class="btn btn-sm btn-primary" type="submit">{{$.T "保存配置" "Save configuration"}}</button>
-            </div>
-          </form>
-        </details>
-        {{end}}
+      {{if eq .Tab "available"}}
+        {{if .Query}}
+          {{if .SearchResults}}
+          <div class="table-responsive">
+            <table class="table table-sm table-vcenter table-hover card-table">
+              <thead><tr><th>{{.T "软件包名称" "Package name"}}</th><th>{{.T "版本" "Version"}}</th><th>{{.T "描述" "Description"}}</th><th class="w-1"></th></tr></thead>
+              <tbody>
+              {{range .SearchResults}}
+                <tr>
+                  <td class="fw-semibold text-nowrap">{{.Name}}{{if .Installed}} <span class="badge bg-green-lt ms-1">{{$.T "已安装" "installed"}}</span>{{end}}{{if .Protected}} <span class="badge bg-secondary-lt ms-1" title="{{.Reason}}">{{$.T "受保护" "protected"}}</span>{{end}}</td>
+                  <td class="small small-mono text-nowrap">{{default .Version "-"}}</td>
+                  <td class="small text-secondary">{{.Summary}}</td>
+                  <td class="text-end">
+                    {{if not .Installed}}{{if not .Protected}}
+                    <button class="btn btn-sm btn-outline-primary text-nowrap" type="button" hx-get="/packages/info?action=install&amp;name={{.Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{$.T "安装…" "Install…"}}</button>
+                    {{end}}{{end}}
+                  </td>
+                </tr>
+              {{end}}
+              </tbody>
+            </table>
+          </div>
+          {{else}}
+          <div class="card-body small text-secondary">{{.T "APT 软件源中没有匹配的可安装软件包。" "No installable package in the APT sources matches this search."}}</div>
+          {{end}}
         {{else}}
-        <div class="text-secondary small">{{.T "没有可读取的 APT 源文件（/etc/apt/sources.list 或 /etc/apt/sources.list.d/*）。" "No readable APT source files (/etc/apt/sources.list or /etc/apt/sources.list.d/*)."}}</div>
+          <div class="card-body small text-secondary">{{.T "在过滤器中输入软件包名称（如 htop、curl、7z）搜索 APT 软件源。" "Enter a package name in the Filter box (for example, htop, curl, or 7z) to search APT repositories."}}</div>
         {{end}}
+      {{end}}
+
+      {{if eq .Tab "updates"}}
+      <div class="card-body pb-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <h3 class="card-title m-0">{{icon "download"}} {{.Tf "可更新软件包 (%d)" "Upgradable packages (%d)" (len .Upgradable)}}</h3>
+        <a href="/packages?tab=updates&amp;refresh=updates" class="btn btn-sm btn-outline-secondary">{{icon "refresh"}} {{.T "重新检查升级" "Check for upgrades"}}</a>
       </div>
+      {{if .Upgradable}}
+      <div class="table-responsive">
+        <table class="table table-sm table-vcenter table-hover card-table">
+          <thead><tr><th>{{.T "软件包名称" "Package name"}}</th><th>{{.T "当前版本" "Current"}}</th><th>{{.T "新版本" "New"}}</th><th class="w-1"></th></tr></thead>
+          <tbody>
+          {{range .Upgradable}}
+            <tr>
+              <td class="fw-semibold">{{.Name}}</td>
+              <td class="small small-mono">{{.From}}</td>
+              <td class="small small-mono text-success">{{.To}}</td>
+              <td class="text-end">
+                <button class="btn btn-sm btn-outline-primary text-nowrap" type="button" hx-get="/packages/info?action=install&amp;upgrade=1&amp;name={{.Name}}" hx-target="#modal-root" hx-swap="innerHTML">{{$.T "升级…" "Upgrade…"}}</button>
+              </td>
+            </tr>
+          {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <div class="card-body pt-0 small text-secondary">{{.T "没有可更新的软件包。" "No applicable upgrades."}}</div>
+      {{end}}
+      {{end}}
     </div>
   </div>
 </div>
 {{end}}{{end}}
+
+{{define "package_install_modal"}}
+<div class="modal modal-blur show d-block" tabindex="-1" role="dialog" aria-modal="true">
+  <div class="modal-dialog modal-dialog-centered" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">{{if .Upgrade}}{{.Tf "升级软件包 %s" "Upgrade package %s" .Name}}{{else}}{{.Tf "软件包 %s 详情" "Package %s details" .Name}}{{end}}</h5>
+        <button type="button" class="btn-close" data-close-modal aria-label="{{.T "关闭" "Close"}}"></button>
+      </div>
+      <form hx-post="/packages/install-name" hx-target="#modal-root" hx-swap="innerHTML">
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        <input type="hidden" name="name" value="{{.Name}}">
+        {{if .Upgrade}}<input type="hidden" name="upgrade" value="1">{{end}}
+        <div class="modal-body">
+          <div class="small text-secondary mb-2">
+            <div><strong>{{.T "版本：" "Version:"}}</strong> <span class="small-mono">{{default .Version "-"}}</span></div>
+            {{if .InstalledSize}}<div><strong>{{.T "大小：" "Size:"}}</strong> ~{{humanBytes (mulKB .InstalledSize)}} {{.T "已安装" "installed"}}</div>{{end}}
+          </div>
+          {{if .Depends}}
+          <div class="mb-2">
+            <div class="small fw-semibold">{{.T "依赖：" "Dependencies:"}}</div>
+            <ul class="list-unstyled small mb-0 ps-2">
+              {{range .Depends}}
+              <li class="my-1">↳ {{.Name}} {{if .Installed}}<span class="badge bg-blue-lt ms-1">{{$.T "已安装" "installed"}}</span>{{else}}<span class="badge bg-secondary-lt ms-1">{{$.T "将安装" "will install"}}</span>{{end}}</li>
+              {{end}}
+            </ul>
+          </div>
+          {{end}}
+          {{if .Description}}
+          <div class="mb-3">
+            <div class="small fw-semibold mb-1">{{.T "描述" "Description"}}</div>
+            <div class="small text-secondary" style="white-space: pre-line">{{.Description}}</div>
+          </div>
+          {{end}}
+          {{if .Protected}}
+          <div class="alert alert-warning mb-0">{{.T "此软件包受保护：" "This package is protected:"}} {{.Reason}}</div>
+          {{else}}
+          <div class="mb-3">
+            <div class="small fw-semibold mb-1">{{.T "apt 预演结果（--no-remove）" "apt simulation (--no-remove)"}}</div>
+            {{if .PlanError}}
+            <div class="alert alert-danger py-2 small mb-2" role="alert">{{.PlanError}}</div>
+            {{else if .PlanOK}}
+            <div class="small mb-1">
+              {{if .Plan.Install}}<div><span class="badge bg-green-lt me-1">{{.T "将安装" "install"}}</span>{{join .Plan.Install ", "}}</div>{{end}}
+              {{if .Plan.Upgrade}}<div><span class="badge bg-orange-lt me-1">{{.T "将升级" "upgrade"}}</span>{{join .Plan.Upgrade ", "}}</div>{{end}}
+              {{if and (not .Plan.Install) (not .Plan.Upgrade)}}<div class="text-secondary">{{.T "无需安装或升级其他依赖包" "No other packages will be installed or upgraded"}}</div>{{end}}
+            </div>
+            {{end}}
+          </div>
+          {{if .PlanOK}}
+          <hr class="my-2">
+          <label class="form-label small" for="pkg-inst-pw">{{.Tf "用户 %s 的密码" "Password for %s (sudo)" .DeviceUser}}</label>
+          <input type="password" class="form-control form-control-sm" id="pkg-inst-pw" name="password" autocomplete="current-password" autofocus required>
+          {{end}}
+          {{end}}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-close-modal>{{.T "取消" "Cancel"}}</button>
+          {{if and (not .Protected) .PlanOK}}<button type="submit" class="btn btn-primary">{{if .Upgrade}}{{.T "升级" "Upgrade"}}{{else}}{{.T "安装" "Install"}}{{end}}</button>{{end}}
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop fade show"></div>
+{{end}}
+
+{{define "package_remove_modal"}}
+<div class="modal modal-blur show d-block" tabindex="-1" role="dialog" aria-modal="true">
+  <div class="modal-dialog modal-dialog-centered" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">{{.Tf "移除软件包 %s" "Remove package %s" .Name}}</h5>
+        <button type="button" class="btn-close" data-close-modal aria-label="{{.T "关闭" "Close"}}"></button>
+      </div>
+      <form hx-post="/packages/remove" hx-target="#modal-root" hx-swap="innerHTML">
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        <input type="hidden" name="name" value="{{.Name}}">
+        <input type="hidden" name="back" value="/packages">
+        <div class="modal-body">
+          <div class="small text-secondary mb-2">
+            <div><strong>{{.T "版本：" "Version:"}}</strong> <span class="small-mono">{{default .Version "-"}}</span></div>
+            {{if .InstalledSize}}<div><strong>{{.T "大小：" "Size:"}}</strong> ~{{humanBytes (mulKB .InstalledSize)}} {{.T "已安装" "installed"}}</div>{{end}}
+          </div>
+          {{if .Description}}
+          <div class="mb-3">
+            <div class="small fw-semibold mb-1">{{.T "描述" "Description"}}</div>
+            <div class="small text-secondary">{{.Description}}</div>
+          </div>
+          {{end}}
+          <hr class="my-2">
+          <label class="form-label small" for="pkg-rm-pw">{{.Tf "用户 %s 的密码" "Password for %s (sudo)" .DeviceUser}}</label>
+          <input type="password" class="form-control form-control-sm" id="pkg-rm-pw" name="password" autocomplete="current-password" autofocus required>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-close-modal>{{.T "取消" "Cancel"}}</button>
+          <button type="submit" class="btn btn-danger">{{.T "删除" "Remove"}}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop fade show"></div>
+{{end}}
+
+{{define "package_upload_modal"}}
+<div class="modal modal-blur show d-block" tabindex="-1" role="dialog" aria-modal="true">
+  <div class="modal-dialog modal-dialog-centered" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">{{.T "上传本地 .deb 软件包" "Upload local .deb package"}}</h5>
+        <button type="button" class="btn-close" data-close-modal aria-label="{{.T "关闭" "Close"}}"></button>
+      </div>
+      <form method="post" action="/packages/upload" enctype="multipart/form-data">
+        <input type="hidden" name="_csrf" value="{{.CSRF}}">
+        <div class="modal-body">
+          <label class="form-label" for="deb-file-modal">{{.Tf "选择 .deb 文件（上限 %d MB）" "Choose a .deb file (max %d MB)" .MaxUploadMB}}</label>
+          <input type="file" class="form-control" id="deb-file-modal" name="deb" accept=".deb" required>
+          <div class="form-hint mt-2">{{.T "上传后解析 control 字段并预演依赖，再确认安装。" "Parses control metadata and simulates dependencies before installation."}}</div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-close-modal>{{.T "取消" "Cancel"}}</button>
+          <button type="submit" class="btn btn-primary">{{.T "上传并预演" "Upload & simulate"}}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop fade show"></div>
+{{end}}
+
+{{define "package_config_modal"}}
+<div class="modal modal-blur show d-block" tabindex="-1" role="dialog" aria-modal="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">{{.T "APT 配置" "APT configuration"}}</h5>
+        <button type="button" class="btn-close" data-close-modal aria-label="{{.T "关闭" "Close"}}"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small text-secondary mb-3">{{.T "APT 与 dpkg 配置文件。保存需要设备密码。" "APT and dpkg configuration files. Saving requires the device password."}}</p>
+        {{if .Sources}}
+        {{range $i, $src := .Sources}}
+        <form method="post" action="/packages/source-save" class="mb-4">
+          <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="file" value="{{$src.Key}}">
+          <div class="fw-semibold small-mono mb-1">{{$src.Path}}</div>
+          <textarea class="form-control form-control-sm small-mono mb-2" name="content" rows="6" spellcheck="false" wrap="off">{{$src.Content}}</textarea>
+          <div class="d-flex flex-wrap gap-2 align-items-center">
+            <input class="form-control form-control-sm" style="max-width:220px" type="password" name="password" placeholder="{{$.T "设备密码 (sudo)" "Device password (sudo)"}}" autocomplete="current-password" required>
+            <button class="btn btn-sm btn-outline-primary" type="submit">{{$.T "保存" "Save"}}</button>
+          </div>
+        </form>
+        {{end}}
+        {{else}}
+        <div class="text-secondary small">{{.T "没有可读取的 APT 源文件。" "No readable APT source files."}}</div>
+        {{end}}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-close-modal>{{.T "关闭" "Close"}}</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop fade show"></div>
+{{end}}
 
 {{define "package_job_modal"}}
 <div class="modal modal-blur show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="package-job-title">
@@ -277,7 +425,7 @@
   <pre class="log-pre mb-0" id="package-job-log">{{range .Job.Lines}}{{.}}
 {{end}}</pre>
   {{if eq .Job.State "running"}}
-  <div class="small text-secondary mt-2">{{.T "实时输出随操作同步刷新；事务由本机 apt/dpkg 执行，关闭窗口不会中断安装或卸载。" "Live output refreshes with the operation; apt/dpkg runs locally and closing the window does not interrupt it."}}</div>
+  <div class="small text-secondary mt-2">{{.T "实时显示操作输出；任务在后台运行。" "Shows live command output. The job runs in the background."}}</div>
   {{else}}
   <div class="d-flex flex-wrap gap-2 mt-3">
     {{if eq .Job.State "done"}}

@@ -99,7 +99,7 @@ func (s *Server) apiPairNew(w http.ResponseWriter, r *http.Request) {
 	s.writeData(w, http.StatusOK, map[string]any{
 		"code": code, "expires_at": exp.Unix(), "expires_in": secs,
 		"login_url": s.pairBaseURL() + "/login",
-		"message":   tr.T("配对码已生成，请在浏览器登录页输入。", "Pairing code created; enter it on the browser login page."),
+		"message":   tr.T("已生成配对码。在浏览器登录页输入配对码。", "Pairing code created. Enter it on the browser login page."),
 	})
 }
 
@@ -171,14 +171,14 @@ func (s *Server) apiCertRefresh(w http.ResponseWriter, r *http.Request) {
 	cfg := s.Config()
 	if !cfg.TLS.Enabled || !cfg.TLS.Tailscale {
 		s.writeError(w, r, http.StatusBadRequest, "bad_request",
-			tr.T("仅启用 Tailscale 证书时可以续期。", "Renewal is available only when the Tailscale certificate is enabled."), 0)
+			tr.T("仅 Tailscale 证书支持续期。", "Renewal requires a Tailscale certificate."), 0)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
 	defer cancel()
 	res, err := config.EnsureTailscaleCert(ctx, cfg.TLS.Cert, cfg.TLS.Key, "", cfg.TLS.MinValidity(), true, time.Now())
 	if err != nil {
-		s.writeError(w, r, http.StatusBadGateway, "cert_failed", tr.T("续期证书失败: ", "Certificate renewal failed: ")+err.Error(), 0)
+		s.writeError(w, r, http.StatusBadGateway, "cert_failed", tr.T("续期证书失败：", "Certificate renewal failed: ")+err.Error(), 0)
 		return
 	}
 	msg := tr.T("TLS 证书已续期。", "TLS certificate renewed.")
@@ -265,7 +265,7 @@ func (s *Server) apiAppAction(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiReloadShell(w http.ResponseWriter, r *http.Request) {
 	tr := s.apiLang(r)
 	if err := s.reloadShellE(r.Context()); err != nil {
-		s.failSvc(w, errFail(tr.T("重载 Gh0st shell 失败: ", "Failed to reload the Gh0st shell: ")+err.Error()))
+		s.failSvc(w, errFail(tr.T("重载 Gh0st shell 失败：", "Failed to reload the Gh0st shell: ")+err.Error()))
 		return
 	}
 	s.writeData(w, http.StatusOK, map[string]any{"message": tr.T("已通知 Gh0st shell 重新加载", "Asked the Gh0st shell to reload")})
@@ -314,7 +314,7 @@ func (s *Server) apiPackages(w http.ResponseWriter, r *http.Request) {
 	tr := s.apiLang(r)
 	rows, err := s.listPackages()
 	if err != nil {
-		s.failSvc(w, errFail(tr.T("读取 dpkg 状态失败: ", "Failed to read dpkg status: ")+err.Error()))
+		s.failSvc(w, errFail(tr.T("读取 dpkg 状态失败：", "Failed to read dpkg status: ")+err.Error()))
 		return
 	}
 	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))

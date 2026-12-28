@@ -42,7 +42,7 @@
           <div class="d-flex justify-content-between align-items-start gap-2">
             <div>
               <div class="fw-semibold">{{.T "沙箱隔离 (Isolation)" "Sandbox isolation"}}</div>
-              <div class="small text-secondary">{{.T "关闭后应用可读写 ~/.ssh 等敏感数据、访问所有输入设备。需要设备密码，由 gh0st-helper 写入 /etc/gh0st/unsandboxed。" "When off, the app can read ~/.ssh and other secrets and access all input devices. Requires the device password; gh0st-helper maintains /etc/gh0st/unsandboxed."}}</div>
+              <div class="small text-secondary">{{.T "关闭隔离后，应用可访问其他应用数据和输入设备。" "With isolation off, the app can access other apps' data and input devices."}}</div>
             </div>
             {{if .App.BuiltIn}}<span class="badge bg-blue-lt">{{.T "内置" "built-in"}}</span>
             {{else if eq .St.Isolation "unsandboxed"}}
@@ -73,7 +73,7 @@
           <div class="d-flex justify-content-between align-items-start gap-2">
             <div>
               <div class="fw-semibold">{{.T "网络工具" "Network tools"}}</div>
-              <div class="small text-secondary">{{.T "允许在 Kali rootfs 中以 CAP_NET_RAW / CAP_NET_ADMIN 运行网络工具，每次使用仍需密码。需要设备密码。" "Allows Network tools in the Kali rootfs with CAP_NET_RAW / CAP_NET_ADMIN; each use still asks for the password. Requires the device password."}}</div>
+              <div class="small text-secondary">{{.T "允许在 Kali rootfs 中运行网络工具。" "Lets the app run Network tools in the Kali rootfs."}}</div>
             </div>
             <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
               <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="nettools"><input type="hidden" name="value" value="{{if .St.Grants.Nettools}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
@@ -88,13 +88,13 @@
           <div class="d-flex justify-content-between align-items-start gap-2">
             <div>
               <div class="fw-semibold">{{.T "Root 权限" "Root access"}}</div>
-              <div class="small text-secondary">{{.T "该应用执行 sudo 时的策略：never 拒绝；ask 每次运行询问一次；always 免密 root（仅该应用）。修改需要设备密码。" "Policy for this app's sudo: never blocks it; ask asks once per run; always grants passwordless root to this app only. Changing it requires the device password."}}</div>
+              <div class="small text-secondary">{{.T "sudo 策略：never 拒绝，ask 每次询问，always 免密 root。" "sudo policy: never blocks, ask asks each run, always grants passwordless root."}}</div>
             </div>
             <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML" class="d-flex gap-1 align-items-center">
               <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="root"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
               <select name="value" class="form-select form-select-sm" aria-label="{{.T "Root 权限" "Root access"}}">
                 <option value="ask" {{if eq .St.RootAccess "ask"}}selected{{end}}>{{.T "询问" "ask"}}</option>
-                <option value="never" {{if eq .St.RootAccess "never"}}selected{{end}}>{{.T "禁止" "never"}}</option>
+                <option value="never" {{if eq .St.RootAccess "never"}}selected{{end}}>{{.T "拒绝" "Never"}}</option>
                 <option value="always" {{if eq .St.RootAccess "always"}}selected{{end}}>{{.T "总是" "always"}}</option>
               </select>
               <button class="btn btn-sm btn-outline-secondary" type="submit">{{.T "应用" "Apply"}}</button>
@@ -128,7 +128,7 @@
           </form>
         </div>
         <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
-          <div><div class="fw-semibold">{{.T "后台运行" "Run in background"}}</div><div class="small text-secondary">{{.T "离开前台后继续运行；默认值来自 .desktop 的 X-Gh0st-Background。" "Keep running behind other apps; the default comes from X-Gh0st-Background in the .desktop file."}}{{if .St.BackgroundSet}} {{.T "（已手动设置）" "(explicitly set)"}}{{end}}</div></div>
+          <div><div class="fw-semibold">{{.T "后台运行" "Run in background"}}</div><div class="small text-secondary">{{.T "离开前台后继续运行。" "Keep running in the background."}}{{if .St.BackgroundSet}} {{.T "（已手动设置）" "(explicitly set)"}}{{end}}</div></div>
           <form hx-post="{{.Action}}" hx-target="#modal-root" hx-swap="innerHTML">
             <input type="hidden" name="_csrf" value="{{$.CSRF}}">
             <input type="hidden" name="action" value="background"><input type="hidden" name="value" value="{{if .St.Background}}off{{else}}on{{end}}"><input type="hidden" name="back" value="/apps/{{.App.Stem}}">
@@ -148,7 +148,7 @@
     <div class="card">
       <div class="card-header"><h3 class="card-title">{{icon "info-circle"}} {{.T "原厂 Cardputer Zero 系统" "Stock Cardputer Zero system"}}</h3></div>
       <div class="card-body">
-        <p class="text-secondary">{{.T "沙箱隔离、权限访问、Root 权限与后台运行等设置仅适用于 Gh0st OS。原厂 Cardputer Zero 系统（APPLaunch）中的应用通过设备上的 APPLaunch 打开。" "Sandbox isolation, permissions, root access and background settings apply only to Gh0st OS. On the stock Cardputer Zero system (APPLaunch), open apps from APPLaunch on the device."}}</p>
+        <p class="text-secondary">{{.T "隔离、权限、Root 权限与后台运行需要 Gh0st OS。原厂系统通过 APPLaunch 打开应用。" "Isolation, permissions, root access, and background execution require Gh0st OS. Open apps in APPLaunch on the stock system."}}</p>
         <div class="fw-semibold mb-1">{{.T "启动命令（只读）" "Exec"}}</div>
         <code class="small-mono d-block">{{.App.Exec}}</code>
       </div>

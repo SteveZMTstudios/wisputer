@@ -83,13 +83,13 @@ func TestStockCardputerZeroMode(t *testing.T) {
 	if !strings.Contains(b, "Stock Cardputer Zero system") || strings.Contains(b, `value="isolation"`) || strings.Contains(b, `value="background"`) || strings.Contains(b, `value="nettools"`) || strings.Contains(b, `value="root"`) {
 		t.Errorf("stock /apps/zerodesk page still exposes Gh0st settings")
 	}
-	if b := get("/store"); !strings.Contains(b, "available only on Gh0st OS") {
+	if b := get("/store"); !strings.Contains(b, "requires Gh0st OS") {
 		t.Errorf("stock /store page missing notice")
 	}
-	if b := get("/packages"); !strings.Contains(b, "All packages") || strings.Contains(b, "Gh0st system updates") {
+	if b := get("/packages"); !strings.Contains(b, "Installed") || strings.Contains(b, "Gh0st system updates") {
 		t.Errorf("stock /packages page should be generic package manager")
 	}
-	if b := get("/store/zerodesk"); !strings.Contains(b, "available only on Gh0st OS") || strings.Contains(b, `id="app-settings"`) {
+	if b := get("/store/zerodesk"); !strings.Contains(b, "requires Gh0st OS") || strings.Contains(b, `id="app-settings"`) {
 		t.Errorf("stock /store/zerodesk page wrong")
 	}
 	b = get("/logs")
@@ -122,13 +122,13 @@ func TestStockCardputerZeroMode(t *testing.T) {
 
 	// Gh0st-only actions are refused on stock.
 	for _, tc := range []struct{ path, body, want string }{
-		{"/api/apps/zerodesk/action", `{"action":"isolation","value":"off","password":"x"}`, "only on Gh0st OS"},
-		{"/api/apps/zerodesk/action", `{"action":"folder","value":"X"}`, "only on Gh0st OS"},
+		{"/api/apps/zerodesk/action", `{"action":"isolation","value":"off","password":"x"}`, "requires Gh0st OS"},
+		{"/api/apps/zerodesk/action", `{"action":"folder","value":"X"}`, "requires Gh0st OS"},
 		{"/api/apps/zerodesk/action", `{"action":"open"}`, "requires Gh0st OS"},
 		{"/api/apps/zerodesk/action", `{"action":"stop"}`, "requires Gh0st OS"},
-		{"/api/apps/reload", `{}`, "only on Gh0st OS"},
-		{"/api/store/action", `{"action":"refresh"}`, "only on Gh0st OS"},
-		{"/api/system/update/action", `{"action":"check"}`, "only on Gh0st OS"},
+		{"/api/apps/reload", `{}`, "requires Gh0st OS"},
+		{"/api/store/action", `{"action":"refresh"}`, "requires Gh0st OS"},
+		{"/api/system/update/action", `{"action":"check"}`, "require Gh0st OS"},
 	} {
 		rec := env.do("POST", tc.path, strings.NewReader(tc.body), en, cookies...)
 		if rec.Code < 400 || !strings.Contains(rec.Body.String(), tc.want) {

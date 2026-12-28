@@ -444,7 +444,7 @@ func (s *Server) handlePasskeyRegisterVerify(w http.ResponseWriter, r *http.Requ
 	_ = ctx
 	ch, ok := s.webauthn.take(s.passkeyChallengeCookie(r), "register", s.nowTime())
 	if !ok {
-		s.writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": tr.T("配对注册已过期，请重试", "Registration challenge expired; try again")})
+		s.writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": tr.T("注册已过期，重试。", "Registration expired. Try again.")})
 		return
 	}
 	setPasskeyCookie(w, r, "", -1)
@@ -580,7 +580,7 @@ func (s *Server) handlePasskeyLoginVerify(w http.ResponseWriter, r *http.Request
 	}
 	now := s.nowTime()
 	ip := "unknown"
-	if pip := clientIP(r); pip != nil {
+	if pip := s.clientIP(r); pip != nil {
 		ip = pip.String()
 	}
 	limKey := "login:" + ip

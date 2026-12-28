@@ -77,12 +77,12 @@ func (s *Server) apiSetPrefs(w http.ResponseWriter, r *http.Request) {
 	lang := i18n.Normalize(body.Lang)
 	if lang == "" {
 		s.writeError(w, r, http.StatusBadRequest, "bad_request",
-			tr.T("语言必须是 zh 或 en", "Language must be zh or en"), 0)
+			tr.T("语言必须为 zh 或 en", "Language must be zh or en"), 0)
 		return
 	}
 	if err := s.setPreferredLang(lang); err != nil {
 		s.writeError(w, r, http.StatusInternalServerError, "failed",
-			tr.T("保存语言设置失败: ", "Failed to save the language preference: ")+err.Error(), 0)
+			tr.T("保存语言设置失败：", "Failed to save the language preference: ")+err.Error(), 0)
 		return
 	}
 	s.writeData(w, http.StatusOK, map[string]any{

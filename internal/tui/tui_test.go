@@ -834,6 +834,41 @@ func TestIsolationPasswordFlow(t *testing.T) {
 	checkViewShape(t, m)
 }
 
+func TestPasswordAndTextInputAcceptZ(t *testing.T) {
+	f := &fakeDaemon{}
+	m := newTestModel(t, i18n.EN, true, f)
+	m.push(newPasswordView(&pendingAction{Path: "/api/apps/zerodesk/action", Body: map[string]any{}, Tool: "sudo"}, ""))
+	typeText(t, m, "aZz9!")
+	pv, ok := m.top().(*passwordView)
+	if !ok {
+		t.Fatalf("typing z/Z closed the password prompt (top=%T)", m.top())
+	}
+	if pv.value != "aZz9!" {
+		t.Fatalf("password value = %q, want aZz9!", pv.value)
+	}
+	if !strings.Contains(plain(m.View()), "*****") {
+		t.Errorf("password not masked:\n%s", plain(m.View()))
+	}
+	press(t, m, "backspace")
+	if pv.value != "aZz9" {
+		t.Errorf("backspace left %q", pv.value)
+	}
+	press(t, m, "esc")
+	if _, ok := m.top().(*passwordView); ok {
+		t.Errorf("esc did not close password view")
+	}
+
+	m.push(&inputView{title: "Home folder", prompt: "Folder"})
+	typeText(t, m, "zZFolder")
+	iv, ok := m.top().(*inputView)
+	if !ok {
+		t.Fatalf("typing z/Z closed the text input (top=%T)", m.top())
+	}
+	if iv.value != "zZFolder" {
+		t.Errorf("input value = %q, want zZFolder", iv.value)
+	}
+}
+
 func TestConfirmKeysAndMenuDirectShortcut(t *testing.T) {
 	f := &fakeDaemon{}
 	m := newTestModel(t, i18n.EN, true, f)
@@ -1240,7 +1275,7 @@ func TestStockSystemHidesGh0stControls(t *testing.T) {
 	press(t, m, "down")
 	press(t, m, "enter")
 	text = plain(m.View())
-	if !strings.Contains(text, "available only on Gh0st OS") {
+	if !strings.Contains(text, "requires Gh0st OS") {
 		t.Errorf("stock store view missing notice:\n%s", text)
 	}
 	if strings.Contains(text, "Acid Zero") || strings.Contains(text, "Refresh") {

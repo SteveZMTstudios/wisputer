@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="csrf-token" content="{{.CSRF}}">
   <meta name="color-scheme" content="light dark">
+  <script data-core="1" src="/static/theme-init.js"></script>
   <link rel="icon" href="/static/icons/device-desktop.svg" type="image/svg+xml">
   <title>{{.Title }} · wisputer</title>
   <link rel="stylesheet" href="/static/vendor/tabler/tabler.min.css">
@@ -43,21 +44,26 @@
           <li class="nav-item"><a class="nav-link{{if eq .Nav "files"}} active{{end}}" href="/files">{{icon "file-text"}}<span class="nav-link-title">{{.T "文件" "Files"}}</span></a></li>
           <li class="nav-item"><a class="nav-link{{if eq .Nav "processes"}} active{{end}}" href="/processes">{{icon "activity"}}<span class="nav-link-title">{{.T "进程" "Processes"}}</span></a></li>
           <li class="nav-item"><a class="nav-link{{if eq .Nav "services"}} active{{end}}" href="/services">{{icon "server"}}<span class="nav-link-title">{{.T "服务" "Services"}}</span></a></li>
-          <li class="nav-item"><a class="nav-link{{if eq .Nav "apps"}} active{{end}}" href="/apps">{{icon "apps"}}<span class="nav-link-title">{{.T "应用" "Apps"}}</span></a></li>
-          <li class="nav-item"><a class="nav-link{{if eq .Nav "store"}} active{{end}}" href="/store">{{icon "shopping-bag"}}<span class="nav-link-title">{{.T "M5 Store" "M5 Store"}}</span></a></li>
+          {{if .Caps.HasLauncher}}<li class="nav-item"><a class="nav-link{{if eq .Nav "apps"}} active{{end}}" href="/apps">{{icon "apps"}}<span class="nav-link-title">{{.T "应用" "Apps"}}</span></a></li>
+          <li class="nav-item"><a class="nav-link{{if eq .Nav "store"}} active{{end}}" href="/store">{{icon "shopping-bag"}}<span class="nav-link-title">{{.T "M5 Store" "M5 Store"}}</span></a></li>{{end}}
           <li class="nav-item"><a class="nav-link{{if eq .Nav "packages"}} active{{end}}" href="/packages">{{icon "package"}}<span class="nav-link-title">{{.T "软件包与更新" "Packages & Updates"}}</span></a></li>
           <li class="nav-item"><a class="nav-link{{if eq .Nav "logs"}} active{{end}}" href="/logs">{{icon "file-text"}}<span class="nav-link-title">{{.T "日志" "Logs"}}</span></a></li>
           <li class="nav-item"><a class="nav-link{{if eq .Nav "terminal"}} active{{end}}" href="/terminal">{{icon "terminal-2"}}<span class="nav-link-title">{{.T "终端" "Terminal"}}</span></a></li>
-          <li class="nav-item"><a class="nav-link{{if eq .Nav "vdesk"}} active{{end}}" href="/virtual-desktop">{{icon "device-desktop"}}<span class="nav-link-title">{{.T "虚拟桌面" "Virtual desktop"}}</span></a></li>
-          <li class="nav-item"><a class="nav-link{{if eq .Nav "webcam"}} active{{end}}" href="/webcam">{{icon "camera"}}<span class="nav-link-title">{{.T "摄像头" "Webcam"}}</span></a></li>
+          {{if .Caps.HasVdesk}}<li class="nav-item"><a class="nav-link{{if eq .Nav "vdesk"}} active{{end}}" href="/virtual-desktop">{{icon "device-desktop"}}<span class="nav-link-title">{{.T "虚拟桌面" "Virtual desktop"}}</span></a></li>{{end}}
+          {{if .Caps.HasCamera}}<li class="nav-item"><a class="nav-link{{if eq .Nav "webcam"}} active{{end}}" href="/webcam">{{icon "camera"}}<span class="nav-link-title">{{.T "摄像头" "Webcam"}}</span></a></li>{{end}}
           <li class="nav-item"><a class="nav-link{{if eq .Nav "settings"}} active{{end}}" href="/settings">{{icon "settings"}}<span class="nav-link-title">{{.T "设置与关于" "Settings & About"}}</span></a></li>
         </ul>
         <div class="mt-auto pt-3 small text-secondary px-2">
           <div class="text-truncate" title="{{.Hostname}}">{{.Hostname}}</div>
           <div>wisputer {{.Version}}</div>
-          <div class="mt-2 d-flex gap-2">
+          <div class="mt-2 d-flex gap-2 align-items-center">
             <a class="text-secondary text-decoration-none{{if eq .Lang "zh"}} text-white fw-bold{{end}}" href="/lang/zh?next={{.Path}}">中文</a>
             <a class="text-secondary text-decoration-none{{if eq .Lang "en"}} text-white fw-bold{{end}}" href="/lang/en?next={{.Path}}">EN</a>
+            <span class="ms-auto d-flex gap-1" id="theme-switcher" role="group" aria-label="{{.T "外观主题" "Theme"}}">
+              <button type="button" class="btn btn-sm btn-ghost-light px-1 py-0" data-theme-set="light" title="{{.T "浅色" "Light"}}">☀</button>
+              <button type="button" class="btn btn-sm btn-ghost-light px-1 py-0" data-theme-set="dark" title="{{.T "深色" "Dark"}}">☾</button>
+              <button type="button" class="btn btn-sm btn-ghost-light px-1 py-0" data-theme-set="auto" title="{{.T "跟随系统" "Auto"}}">◐</button>
+            </span>
           </div>
           <form method="post" action="/logout" class="mt-2">
             <input type="hidden" name="_csrf" value="{{.CSRF}}">
@@ -71,7 +77,7 @@
     <header class="navbar navbar-expand-md d-print-none">
       <div class="container-xl">
         <div class="navbar-nav flex-row order-md-last align-items-center gap-2">
-          {{if .HTTPS}}<span class="badge bg-green-lt">HTTPS</span>{{else}}<span class="badge bg-orange-lt" title="{{.T "密码与 Cookie 在局域网内以明文传输" "Password and cookies travel unencrypted on the LAN"}}">{{.T "HTTP 明文" "plain HTTP"}}</span>{{end}}
+          {{if .HTTPS}}<span class="badge bg-green-lt">HTTPS</span>{{else}}<span class="badge bg-orange-lt">HTTP</span>{{end}}
           <span class="badge bg-azure-lt">{{icon "lock"}} {{if eq .Session.Kind "pair"}}{{.T "配对会话" "paired"}}{{else}}{{.Session.Kind}}{{end}}</span>
         </div>
         <div class="d-flex align-items-center gap-2 mb-1">

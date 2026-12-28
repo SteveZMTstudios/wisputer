@@ -267,24 +267,23 @@ func newHelpView() *helpView {
 }
 
 var helpEntries = [][3]string{
-	{"4 / Z / ←", "返回（过滤/编辑时清空或退出输入）", "Back (clears a filter or leaves an input)"},
-	{"5 6 7", "底部动作条上写的动作", "The actions on the bottom action bar"},
-	{"8 (≡)", "菜单：该页全部动作及字母键", "Menu: every action of the page with its letter"},
-	{"F / X (↑/↓)", "上下移动；PgUp/PgDn 翻页", "Move up / down; PgUp/PgDn page"},
-	{"Enter", "打开 / 确认", "Open / confirm"},
-	{"/", "过滤列表（空过滤时 Del/BS 返回）", "Filter the list (Del/BS on an empty filter goes back)"},
-	{"?", "本帮助", "This help"},
-	{"q", "返回；在主菜单退出", "Back; quits from the main menu"},
+	{"4 / Z / Esc", "返回；在输入框中清空或退出", "Back; clears or closes an input"},
+	{"5 6 7", "执行底部动作条中的操作", "Run the action on the bottom bar"},
+	{"8 (≡)", "打开页面菜单", "Open the page menu"},
+	{"F / X (↑/↓)", "上下移动；PgUp/PgDn 翻页", "Move; PgUp/PgDn page"},
+	{"Enter", "打开或确认", "Open or confirm"},
+	{"/", "过滤列表；空过滤时按 Backspace 返回", "Filter the list; Backspace returns when empty"},
+	{"?", "打开帮助", "Open help"},
+	{"q", "返回；在主菜单退出", "Back; quit from the main menu"},
 	{"", "", ""},
-	{"", "应用：Enter 进入详情；5 启动、6 停止、7 置顶、8 菜单（权限、文件夹、后台、隔离、root）。", "Apps: Enter opens details; 5 open, 6 stop, 7 pin, 8 menu (grants, folder, background, isolation, root)."},
-	{"", "隔离 / Network tools / Root access / 软件包移除 / Store 安装与卸载 / 系统更新安装需要设备密码；gh0st-helper 成功后 5 分钟内免重复输入。", "Isolation / Network tools / Root access / package removal / Store install & remove / update install need the device password; gh0st-helper remembers it for 5 minutes."},
-	{"", "Store：5 刷新目录，7 全部更新，8 菜单（镜像、过滤）；Enter 进入详情后安装/卸载/更新。已安装应用在详情页按 8 的设置菜单中管理隔离、Root 权限、权限访问、后台运行、置顶与文件夹（Gh0st OS）。", "Store: 5 refresh catalog, 7 update all, 8 menu (mirror, filter); Enter opens details to install/remove/update. On Gh0st OS, press 8 in an installed app's detail page for its settings menu: isolation, root access, permissions, background, pin and folder."},
-	{"", "软件包：5 卸载所选，6 检查系统更新，7 安装系统更新，8 菜单（停止、显示更新列表、过滤）。", "Packages: 5 remove selected, 6 check updates, 7 install updates, 8 menu (stop, show update list, filter)."},
-	{"", "日志：F/X 或 PgUp/PgDn 上下滚动；z/c 或 ←/→ 左右滚动（b 回到行首，7 右移）；6 切换用户/系统日志。", "Logs: F/X or PgUp/PgDn scroll; z/c or ←/→ pan sideways (b resets, 7 pans right); 6 switches user/system journal."},
-	{"", "进程 / 任务管理器：F/X 移动；/ 过滤；s 切换排序（CPU/内存/PID/名称/用户/状态）；k 打开信号菜单；Enter 查看详情；r 刷新。", "Processes / Task manager: F/X move; / filters; s cycles sort (CPU/MEM/PID/NAME/USER/STATE); k opens the signal menu; Enter shows details; r refreshes."},
-	{"", "系统服务：F/X 移动；s 切换范围（全部/系统/用户）；a 打开服务操作菜单（启动/停止/重启/重载/启用/禁用开机启动）；Enter 查看详情；r 刷新。", "Services: F/X move; s cycles scope (all/system/user); a opens the service action menu (start/stop/restart/reload/automatic/manual); Enter shows details; r refreshes."},
-	{"", "关于页：按 7 开启或关闭 Web 面板；关闭后 TUI 与本地 socket 继续运行。", "About page: press 7 to turn the web panel on or off; when off, the TUI and local socket keep running."},
-	{"", "TUI 通过本机 Unix socket 访问 wisputer daemon；密码不写入磁盘或日志。", "The TUI talks to the wisputer daemon over a local Unix socket; passwords are not written to disk or logs."},
+	{"", "应用：Enter 查看详情；5 启动，6 停止，7 置顶，8 打开设置菜单。", "Apps: Enter opens details; 5 starts, 6 stops, 7 pins, 8 opens the menu."},
+	{"", "部分操作需要设备密码。", "Some actions require the device password."},
+	{"", "Store：5 刷新目录，7 更新全部，8 打开菜单；Enter 查看详情并安装、卸载或更新。", "Store: 5 refreshes the catalog, 7 updates all, 8 opens the menu; Enter opens details to install, remove, or update."},
+	{"", "软件包：5 移除所选，6 检查系统更新，7 安装系统更新，8 打开菜单。", "Packages: 5 removes selected, 6 checks updates, 7 installs updates, 8 opens the menu."},
+	{"", "日志：F/X 或 PgUp/PgDn 滚动；z/c 或 ←/→ 横向滚动；6 切换用户或系统日志。", "Logs: F/X or PgUp/PgDn scroll; z/c or ←/→ pan; 6 switches user or system journal."},
+	{"", "进程：F/X 移动，/ 过滤，s 切换排序，k 打开信号菜单，Enter 查看详情，r 刷新。", "Processes: F/X move, / filters, s changes sort, k opens signals, Enter shows details, r refreshes."},
+	{"", "服务：F/X 移动，s 切换范围，a 打开操作菜单，Enter 查看详情，r 刷新。", "Services: F/X move, s changes scope, a opens actions, Enter shows details, r refreshes."},
+	{"", "关于页：7 开关 Web 面板，p 生成配对码，c 续期 Tailscale 证书，m 管理浏览器会话。", "About: 7 toggles the web panel, p creates a pairing code, c renews the Tailscale certificate, m manages sessions."},
 }
 
 func (v *helpView) Title(m *Model) string { return m.T("帮助", "Help") }
@@ -516,7 +515,7 @@ func (v *inputView) Keys(m *Model, k string) (bool, tea.Cmd) {
 	switch {
 	case k == "enter":
 		return true, v.submit(m)
-	case isBackKey(k):
+	case isTypingBackKey(k):
 		return true, m.pop()
 	case k == "backspace":
 		if v.value == "" {
@@ -567,17 +566,17 @@ func (v *passwordView) Right(m *Model) string {
 	return "gh0st-helper"
 }
 func (v *passwordView) Body(m *Model, w, h int) []row {
-	reason := m.T("此操作需要设备用户密码。", "This action requires the device user's password.")
-	hint := m.T("由 gh0st-helper 校验；成功后 5 分钟内其他特权操作无需再次输入。", "gh0st-helper verifies it; for 5 minutes other privileged actions need no password.")
+	reason := m.T("此操作需要设备密码。", "This action requires the device password.")
+	hint := m.T("由 gh0st-helper 校验。", "Checked by gh0st-helper.")
 	if v.pending != nil && v.pending.Reason != "" {
 		reason = v.pending.Reason
 	}
 	if v.pending != nil {
 		switch v.pending.Tool {
 		case "sudo":
-			hint = m.T("系统特权操作由 sudo 校验设备密码（密码经 stdin 传入）；操作结束后清除 sudo 时间戳。", "Privileged system operations check the device password with sudo (the password is sent on stdin); the sudo timestamp is cleared when the operation ends.")
+			hint = m.T("由 sudo 校验。", "Checked by sudo.")
 		case "account":
-			hint = m.T("由 unix_chkpwd 校验设备密码；成功后吊销全部浏览器会话，本地 TUI 连接不受影响。", "unix_chkpwd verifies the device password; after success all browser sessions are revoked while the local TUI connection stays active.")
+			hint = m.T("由 unix_chkpwd 校验；成功后吊销其他浏览器会话。", "Checked by unix_chkpwd; revokes other browser sessions on success.")
 		}
 	}
 	var rows []row
@@ -630,7 +629,7 @@ func (v *passwordView) Keys(m *Model, k string) (bool, tea.Cmd) {
 	switch {
 	case k == "enter":
 		return true, v.submit(m)
-	case isBackKey(k):
+	case isTypingBackKey(k):
 		return true, m.pop()
 	case k == "backspace":
 		if v.value == "" {

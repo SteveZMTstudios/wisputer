@@ -267,7 +267,7 @@ func (s *Server) apiWebToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.SetWebEnabled(*body.Enabled); err != nil {
-		s.writeError(w, r, http.StatusConflict, "web_start_failed", tr.T("Web 面板启动失败: ", "Failed to start the web panel: ")+err.Error(), 0)
+		s.writeError(w, r, http.StatusConflict, "web_start_failed", tr.T("Web 面板启动失败：", "Failed to start the web panel: ")+err.Error(), 0)
 		return
 	}
 	msg := tr.T("Web 面板已开启", "Web panel turned on")
@@ -279,7 +279,7 @@ func (s *Server) apiWebToggle(w http.ResponseWriter, r *http.Request) {
 
 func webOffPageHTML(tr i18n.Translator, listen string) string {
 	title := tr.T("Web 面板已关闭", "Web panel turned off")
-	body := tr.T("浏览器访问已经停止，本地 socket 与 TUI 继续运行。在设备上打开 Wisputer TUI 的“关于”页按 7，或用 SSH 运行 <code>wisputer web on</code> 重新开启。", "Browser access has stopped; the local socket and TUI keep running. Press 7 on the About page of the Wisputer TUI on the device, or run <code>wisputer web on</code> over SSH to enable it again.")
+	body := tr.T("浏览器访问已停止。在 TUI 的“关于”页按 7，或运行 <code>wisputer web on</code> 重新开启。", "Browser access is off. Press 7 on the TUI About page or run <code>wisputer web on</code> to re-enable it.")
 	note := tr.T("已保存的监听地址：", "Saved listen address: ")
 	return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>" +
 		title + " · wisputer</title><style>body{font-family:system-ui,sans-serif;background:#f6f8fb;color:#182433;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}.box{max-width:34rem;margin:1.5rem;padding:2rem;border-radius:8px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}h1{font-size:1.35rem;margin-top:0}p{line-height:1.6;color:#425466}code{background:#eef2f7;padding:.1rem .3rem;border-radius:4px}</style></head><body><div class=\"box\"><h1>" +
@@ -295,7 +295,7 @@ func (s *Server) handleWebToggleForm(w http.ResponseWriter, r *http.Request) {
 	}
 	listen := s.web.status().Listen
 	if err := s.SetWebEnabled(on); err != nil {
-		s.redirectFlash(w, r, "/settings", "danger", tr.T("Web 面板启动失败: ", "Failed to start the web panel: ")+err.Error())
+		s.redirectFlash(w, r, "/settings", "danger", tr.T("Web 面板启动失败：", "Failed to start the web panel: ")+err.Error())
 		return
 	}
 	if !on {

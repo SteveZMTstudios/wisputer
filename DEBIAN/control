@@ -2,20 +2,16 @@ Package: wisputer
 Version: @VERSION@
 Section: admin
 Priority: optional
-Architecture: arm64
+Architecture: @ARCH@
 Maintainer: stevezmtstudios <me@stevezmt.top>
 Installed-Size: @SIZE@
 Depends: systemd
 Recommends: sway, wayvnc, foot
-Description: Cardputer Zero / Linux web + terminal admin panel and desktop
- wisputer is a single-binary, self-hosted management panel and browser
- desktop for the M5Stack Cardputer Zero and ordinary Ubuntu/Debian Linux
- servers, running on Gh0st OS, stock APPLaunch and generic Linux. It provides a browser UI (Tabler + HTMX +
- xterm.js) and a terminal UI (Bubble Tea, following the Peers
- interaction conventions) for the dashboard, processes, services,
- apps and permissions, Store, packages and updates, logs, web terminal,
- files, a web desktop and a virtual remote desktop.
+Description: web and terminal admin panel for Cardputer Zero and Linux
+ wisputer provides a dashboard, file manager, package manager, web terminal,
+ webcam viewer, virtual desktop, service and process controls, logs, and a
+ terminal UI for M5Stack Cardputer Zero and Ubuntu or Debian servers.
  .
- Privileged actions use the device's system tools: pkexec gh0st-helper
- on Gh0st OS, and sudo/apt/systemctl elsewhere. The daemon runs as the
- device user, never stores the password and supports both systems.
+ The daemon runs as the device user. On Gh0st OS it runs privileged actions
+ through pkexec and gh0st-helper; on other systems it uses sudo, apt, and
+ systemctl. The package includes a browser desktop shell.

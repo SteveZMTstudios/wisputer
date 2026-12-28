@@ -87,7 +87,7 @@ func (s *Server) processSignal(ctx context.Context, r *http.Request, tr i18n.Tra
 	}
 	if !gh0st.IsRoot() && proc.UID == system.CurrentUID() {
 		if err := system.SignalProcess(pid, spec.num); err != nil {
-			return "", errFail(tr.Tf("向 PID %d（%s）发送信号失败: %s", "Failed to signal PID %d (%s): %s",
+			return "", errFail(tr.Tf("向 PID %d（%s）发送信号失败：%s", "Failed to signal PID %d (%s): %s",
 				pid, proc.Name, err.Error()))
 		}
 		return tr.Tf("已向 PID %d（%s）发送 SIG%s", "Signalled PID %d (%s) with SIG%s",
@@ -112,7 +112,7 @@ func (s *Server) processSignal(ctx context.Context, r *http.Request, tr i18n.Tra
 		if msg == "" {
 			msg = tr.T("kill 命令失败", "kill failed")
 		}
-		return "", errFail(tr.T("发送信号失败: ", "Sending the signal failed: ") + runner.Sanitize(msg, 200))
+		return "", errFail(tr.T("发送信号失败：", "Sending the signal failed: ") + runner.Sanitize(msg, 200))
 	}
 	return tr.Tf("已向 PID %d（%s）发送 SIG%s", "Signalled PID %d (%s) with SIG%s",
 		pid, proc.Name, spec.name), nil
@@ -150,14 +150,14 @@ func (s *Server) serviceAction(ctx context.Context, r *http.Request, tr i18n.Tra
 	action = strings.ToLower(strings.TrimSpace(action))
 	unit = strings.TrimSpace(unit)
 	if !system.ValidScope(scope) {
-		return "", errBad(tr.T("范围必须是 system 或 user", "Scope must be system or user"))
+		return "", errBad(tr.T("范围需要是 system 或 user", "Scope must be system or user"))
 	}
 	if !system.ValidUnitName(unit) {
 		return "", errBad(tr.T("无效的 systemd 单元名", "Invalid systemd unit name"))
 	}
 	if !system.ValidUnitAction(action) {
-		return "", errBad(tr.T("无效的服务操作（start、stop、restart、reload、enable、disable）",
-			"Invalid service action (start, stop, restart, reload, enable=automatic, disable=manual)"))
+		return "", errBad(tr.T("无效的服务操作。可用动作：start、stop、restart、reload、enable、disable。",
+			"Invalid service action. Use start, stop, restart, reload, enable, or disable."))
 	}
 	systemctl := s.P.Systemctl
 	if systemctl == "" {
@@ -195,7 +195,7 @@ func (s *Server) serviceAction(ctx context.Context, r *http.Request, tr i18n.Tra
 				msg = tr.T("systemctl 未能执行", "systemctl could not be run")
 			}
 		}
-		return "", errFail(tr.T("systemctl 失败: ", "systemctl failed: ") + runner.Sanitize(msg, 220))
+		return "", errFail(tr.T("systemctl 失败：", "systemctl failed: ") + runner.Sanitize(msg, 220))
 	}
 	switch action {
 	case "start":

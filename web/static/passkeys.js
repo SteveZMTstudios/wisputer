@@ -42,9 +42,9 @@
     return data;
   }
   function webAuthnError(e) {
-    if (e && e.name === "NotAllowedError") return "Passkey operation was cancelled or timed out.";
-    if (e && e.name === "InvalidStateError") return "This passkey is already registered on this device.";
-    if (e && e.name === "SecurityError") return "Passkeys require HTTPS and a matching domain name.";
+    if (e && e.name === "NotAllowedError") return "Passkey operation canceled or timed out.";
+    if (e && e.name === "InvalidStateError") return "This device already has this passkey.";
+    if (e && e.name === "SecurityError") return "Passkeys require HTTPS and a matching domain.";
     return (e && e.message) || String(e);
   }
   function available() {
@@ -55,11 +55,11 @@
     var regStatus = document.getElementById("passkey-register-status");
     regBtn.addEventListener("click", async function () {
       if (!available()) {
-        setStatus(regStatus, "Passkeys require HTTPS (or localhost) in a browser with WebAuthn support.", true);
+        setStatus(regStatus, "Passkeys require HTTPS and a browser with WebAuthn support.", true);
         return;
       }
       regBtn.disabled = true;
-      setStatus(regStatus, "Waiting for the authenticator / passkey prompt…", false);
+      setStatus(regStatus, "Complete the passkey prompt.", false);
       try {
         var begin = await postJSON("/passkeys/register/options", {});
         var opts = begin.options;
@@ -86,7 +86,7 @@
           }
         };
         await postJSON("/passkeys/register/verify", payload);
-        setStatus(regStatus, "Passkey created; reloading…", false);
+        setStatus(regStatus, "Passkey created. Reloading.", false);
         window.location.reload();
       } catch (e) {
         setStatus(regStatus, webAuthnError(e), true);
@@ -99,11 +99,11 @@
     var loginStatus = document.getElementById("passkey-login-status");
     loginBtn.addEventListener("click", async function () {
       if (!available()) {
-        setStatus(loginStatus, "Passkeys require HTTPS (or localhost) in a browser with WebAuthn support.", true);
+        setStatus(loginStatus, "Passkeys require HTTPS and a browser with WebAuthn support.", true);
         return;
       }
       loginBtn.disabled = true;
-      setStatus(loginStatus, "Waiting for your passkey…", false);
+      setStatus(loginStatus, "Complete the passkey prompt.", false);
       try {
         var begin = await postJSON("/passkeys/login/options", {});
         var opts = begin.options;

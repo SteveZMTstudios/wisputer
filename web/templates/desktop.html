@@ -63,6 +63,7 @@
         <a href="/lang/zh?next=/desktop" class="{{if eq .Lang "zh"}}on{{end}}">中文</a>
         <a href="/lang/en?next=/desktop" class="{{if eq .Lang "en"}}on{{end}}">EN</a>
       </span>
+      <button type="button" class="zd-menu-button zd-theme-btn" id="zd-theme-toggle" title="{{.T "切换深色/浅色主题" "Toggle light/dark theme"}}" aria-label="{{.T "切换深色/浅色主题" "Toggle light/dark theme"}}">◐</button>
     </div>
     <span class="zd-clock" id="zd-clock"></span>
   </header>
@@ -104,12 +105,14 @@
       <button type="button" class="zd-dock-item" data-app="terminal" data-icon="terminal" data-title="{{.T "终端" "Terminal"}}" data-url="/terminal">
         <span class="zd-dock-icon">{{icon "terminal-2"}}</span><span class="zd-dock-label">{{.T "终端" "Terminal"}}</span>
       </button>
+      {{if .Caps.HasLauncher}}
       <button type="button" class="zd-dock-item" data-app="apps" data-icon="apps" data-title="{{.T "应用" "Apps"}}" data-url="/apps">
         <span class="zd-dock-icon">{{icon "apps"}}</span><span class="zd-dock-label">{{.T "应用" "Apps"}}</span>
       </button>
       <button type="button" class="zd-dock-item" data-app="store" data-icon="appstore" data-title="{{.T "M5 Store" "M5 Store"}}" data-url="/store">
         <span class="zd-dock-icon">{{icon "shopping-bag"}}</span><span class="zd-dock-label">{{.T "商店" "Store"}}</span>
       </button>
+      {{end}}
       <button type="button" class="zd-dock-item" data-app="packages" data-icon="appstore" data-title="{{.T "软件包与更新" "Packages & Updates"}}" data-url="/packages">
         <span class="zd-dock-icon">{{icon "package"}}</span><span class="zd-dock-label">{{.T "软件包" "Packages"}}</span>
       </button>
@@ -122,12 +125,16 @@
       <button type="button" class="zd-dock-item" data-app="logs" data-icon="files" data-title="{{.T "日志" "Logs"}}" data-url="/logs">
         <span class="zd-dock-icon">{{icon "list"}}</span><span class="zd-dock-label">{{.T "日志" "Logs"}}</span>
       </button>
+      {{if .Caps.HasVdesk}}
       <button type="button" class="zd-dock-item" data-app="vdesk" data-icon="raspberry" data-title="{{.T "虚拟桌面" "Virtual desktop"}}" data-url="/virtual-desktop">
         <span class="zd-dock-icon">{{icon "device-desktop"}}</span><span class="zd-dock-label">{{.T "虚拟桌面" "Virtual desktop"}}</span>
       </button>
+      {{end}}
+      {{if .Caps.HasCamera}}
       <button type="button" class="zd-dock-item" data-app="webcam" data-icon="off-camera_app" data-title="{{.T "摄像头" "Webcam"}}" data-url="/webcam">
         <span class="zd-dock-icon">{{icon "camera"}}</span><span class="zd-dock-label">{{.T "摄像头" "Webcam"}}</span>
       </button>
+      {{end}}
       <button type="button" class="zd-dock-item" data-app="settings" data-icon="settings" data-title="{{.T "设置" "Settings"}}" data-url="/settings">
         <span class="zd-dock-icon">{{icon "settings"}}</span><span class="zd-dock-label">{{.T "设置" "Settings"}}</span>
       </button>

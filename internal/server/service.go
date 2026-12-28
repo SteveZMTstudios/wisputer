@@ -65,7 +65,7 @@ func privToErr(res privResult, tr i18n.Translator) *svcErr {
 
 func (s *Server) privKey(r *http.Request) string {
 	ip := "unknown"
-	if pip := clientIP(r); pip != nil {
+	if pip := s.clientIP(r); pip != nil {
 		ip = pip.String()
 	}
 	return "priv:" + ip
@@ -76,7 +76,7 @@ func (s *Server) privKey(r *http.Request) string {
 func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Translator, stem, action, value, password string) (string, *svcErr) {
 	apps, err := gh0st.ScanApps(s.P)
 	if err != nil {
-		return "", errFail(tr.T("读取应用列表失败: ", "Failed to read app list: ") + err.Error())
+		return "", errFail(tr.T("读取应用列表失败：", "Failed to read app list: ") + err.Error())
 	}
 	app, ok := gh0st.FindStem(apps, stem)
 	if !ok {
@@ -85,15 +85,15 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 	if action == "open" || action == "stop" {
 		if !s.P.IsGh0stOS() {
 			return "", &svcErr{Status: http.StatusConflict, Code: "requires_gh0st_os",
-				Message: tr.T("原厂 Cardputer Zero 系统不提供在此打开或停止应用的接口；请使用设备上的 APPLaunch。",
-					"Opening or stopping apps from wisputer requires Gh0st OS; use APPLaunch on the stock Cardputer Zero system.")}
+				Message: tr.T("打开或停止应用需要 Gh0st OS；在设备上使用 APPLaunch。",
+					"Opening or stopping apps requires Gh0st OS; use APPLaunch on the device.")}
 		}
 		return "", &svcErr{Status: http.StatusConflict, Code: "app_control_unavailable",
-			Message: tr.T("Gh0st shell 没有公开的外部启停接口；请在设备主屏幕或多任务切换器中操作应用。置顶、文件夹、后台运行和权限设置可在此修改。",
-				"The Gh0st shell exposes no external app start/stop interface; use the device home screen or app switcher. Pinning, folders, background and permission settings can be changed here.")}
+			Message: tr.T("在设备主屏幕或多任务切换器中打开或停止应用；置顶、文件夹、后台运行与权限可在此修改。",
+				"Open or stop apps from the device home screen or app switcher. Pinning, folders, background execution, and permissions are configured here.")}
 	}
 	if !s.P.IsGh0stOS() {
-		return "", errBad(tr.T("此设置仅适用于 Gh0st OS", "This setting is available only on Gh0st OS"))
+		return "", errBad(tr.T("此设置需要 Gh0st OS", "This setting requires Gh0st OS"))
 	}
 	limKey := s.privKey(r)
 	switch action {
@@ -121,14 +121,14 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 			return pins, nil
 		})
 		if err != nil {
-			return "", errFail(tr.T("保存置顶失败: ", "Failed to save pins: ") + err.Error())
+			return "", errFail(tr.T("保存置顶失败：", "Failed to save pins: ") + err.Error())
 		}
 		s.reloadShell(ctx)
 		return msg, nil
 
 	case "reload_shell":
 		if err := s.reloadShellE(ctx); err != nil {
-			return "", errFail(tr.T("重载 Gh0st shell 失败: ", "Failed to reload the Gh0st shell: ") + err.Error())
+			return "", errFail(tr.T("重载 Gh0st shell 失败：", "Failed to reload the Gh0st shell: ") + err.Error())
 		}
 		return tr.T("已通知 Gh0st shell 重新加载配置与应用列表", "Asked the Gh0st shell to reload its configuration and app list"), nil
 
@@ -147,7 +147,7 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 			return nil
 		})
 		if err != nil {
-			return "", errFail(tr.T("保存文件夹失败: ", "Failed to save folder: ") + err.Error())
+			return "", errFail(tr.T("保存文件夹失败：", "Failed to save folder: ") + err.Error())
 		}
 		s.reloadShell(ctx)
 		if folder == "" {
@@ -166,13 +166,13 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 			return nil
 		})
 		if err != nil {
-			return "", errFail(tr.T("保存后台运行设置失败: ", "Failed to save background setting: ") + err.Error())
+			return "", errFail(tr.T("保存后台运行设置失败：", "Failed to save background setting: ") + err.Error())
 		}
 		s.reloadShell(ctx)
 		if on {
 			return tr.Tf("%s：允许后台运行（下次启动生效）", "%s: may run in the background (takes effect on next start)", app.Name), nil
 		}
-		return tr.Tf("%s：不允许后台运行（下次启动生效）", "%s: may not run in the background (takes effect on next start)", app.Name), nil
+		return tr.Tf("%s：已禁止后台运行（下次启动生效）", "%s: background execution disabled (takes effect on the next start)", app.Name), nil
 
 	case "network", "camera", "mic", "input", "keyboard":
 		on, err := parseOnOff(value)
@@ -188,7 +188,7 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 			return nil
 		})
 		if err != nil {
-			return "", errFail(tr.T("保存权限设置失败: ", "Failed to save permission setting: ") + err.Error())
+			return "", errFail(tr.T("保存权限设置失败：", "Failed to save permission setting: ") + err.Error())
 		}
 		s.reloadShell(ctx)
 		labels := map[string][2]string{
@@ -208,7 +208,7 @@ func (s *Server) appAction(ctx context.Context, r *http.Request, tr i18n.Transla
 			return "", errBad(tr.T("需要 on 或 off", "Expected on or off"))
 		}
 		if app.BuiltIn() {
-			return "", errBad(tr.T("内置应用始终在沙箱外运行，不能修改隔离", "Built-in apps always run outside the sandbox; isolation cannot be changed"))
+			return "", errBad(tr.T("内置应用在沙箱外运行，隔离不可修改", "Built-in apps run outside the sandbox; isolation cannot be changed"))
 		}
 		state := "on"
 		if !on {
@@ -275,7 +275,7 @@ func parseOnOff(v string) (bool, error) {
 
 func (s *Server) reloadShellE(ctx context.Context) error {
 	if !s.P.IsGh0stOS() {
-		return errors.New("the Gh0st shell is available only on Gh0st OS")
+		return errors.New("Reloading the Gh0st shell requires Gh0st OS")
 	}
 	_, err := gh0st.ReloadShell(ctx, s.Runner, s.P)
 	return err
@@ -294,8 +294,8 @@ func validMirror(m string) bool {
 // storeAction performs one M5 Store action through gh0st-helper.
 func (s *Server) storeAction(ctx context.Context, r *http.Request, tr i18n.Translator, action, pkg, mirror, password string) (string, *svcErr) {
 	if !s.P.IsGh0stOS() {
-		return "", errBad(tr.T("M5 Store 管理仅适用于 Gh0st OS；原厂 Cardputer Zero 系统使用设备上的 App Store。",
-			"M5 Store management is available only on Gh0st OS; on the stock Cardputer Zero system, use the App Store on the device."))
+		return "", errBad(tr.T("M5 Store 需要 Gh0st OS；原厂 Cardputer Zero 系统使用设备上的 App Store。",
+			"M5 Store requires Gh0st OS. On the stock Cardputer Zero system, use the App Store on the device."))
 	}
 	if !validMirror(mirror) {
 		return "", errBad(tr.T("无效的镜像选项", "Invalid mirror choice"))
@@ -351,21 +351,21 @@ func (s *Server) storeAction(ctx context.Context, r *http.Request, tr i18n.Trans
 	}
 	switch action {
 	case "refresh":
-		return tr.T("已请求刷新 M5 应用列表", "Asked the engine to refresh the M5 app list"), nil
+		return tr.T("已请求刷新应用列表", "Requested app list refresh"), nil
 	case "install":
-		return tr.Tf("已请求安装 %s", "Asked the engine to install %s", pkg), nil
+		return tr.Tf("已请求安装 %s", "Requested install: %s", pkg), nil
 	case "remove":
-		return tr.Tf("已请求卸载 %s", "Asked the engine to remove %s", pkg), nil
+		return tr.Tf("已请求卸载 %s", "Requested removal: %s", pkg), nil
 	default:
-		return tr.T("已请求更新全部 Store 应用", "Asked the engine to update all Store apps"), nil
+		return tr.T("已请求更新全部 Store 应用", "Requested update of all Store apps"), nil
 	}
 }
 
 // updateAction starts Gh0st's update engine via gh0st-helper.
 func (s *Server) updateAction(ctx context.Context, r *http.Request, tr i18n.Translator, action, password string) (string, *svcErr) {
 	if !s.P.IsGh0stOS() {
-		return "", errBad(tr.T("系统更新引擎仅适用于 Gh0st OS；原厂 Cardputer Zero 系统使用设备上的软件更新功能。",
-			"The Gh0st update engine is available only on Gh0st OS; on the stock Cardputer Zero system, use the device's own update feature."))
+		return "", errBad(tr.T("系统更新需要 Gh0st OS；原厂系统使用设备上的软件更新功能。",
+			"System updates require Gh0st OS. On the stock system, use the device's update feature."))
 	}
 	limKey := s.privKey(r)
 	var verb []string
@@ -389,7 +389,7 @@ func (s *Server) updateAction(ctx context.Context, r *http.Request, tr i18n.Tran
 	case "install":
 		return tr.T("已开始安装系统更新（在独立系统单元中运行）", "Started installing system updates (runs in its own system unit)"), nil
 	default:
-		return tr.T("已请求停止更新检查或下载", "Asked the engine to stop checking or downloading"), nil
+		return tr.T("已请求停止更新", "Requested update stop"), nil
 	}
 }
 
@@ -411,7 +411,7 @@ func (s *Server) verifySudoPassword(r *http.Request, tr i18n.Translator, passwor
 		if msg == "" || strings.Contains(strings.ToLower(msg), "password") || strings.Contains(strings.ToLower(msg), "sorry") {
 			return errWrong(tr.T("设备密码错误", "Wrong device password"))
 		}
-		return errFail(tr.T("无法通过校验: ", "Password check failed: ") + msg)
+		return errFail(tr.T("密码校验失败：", "Password check failed: ") + msg)
 	}
 	return nil
 }
@@ -481,18 +481,18 @@ func (s *Server) removePackage(r *http.Request, tr i18n.Translator, name, passwo
 		return nil, errBad(tr.T("无效的包名", "Invalid package name"))
 	}
 	if why := gh0st.ProtectionReason(name); why != "" {
-		return nil, errBad(tr.Tf("不能移除 %s：%s", "Cannot remove %s: %s", name, why))
+		return nil, errBad(tr.Tf("无法移除 %s：%s", "Cannot remove %s: %s", name, why))
 	}
 	pkgs, err := gh0st.LoadDpkgStatus(s.P.DpkgStatus)
 	if err != nil {
-		return nil, errFail(tr.T("读取 dpkg 状态失败: ", "Failed to read dpkg status: ") + err.Error())
+		return nil, errFail(tr.T("读取 dpkg 状态失败：", "Failed to read dpkg status: ") + err.Error())
 	}
 	p, ok := pkgs[name]
 	if !ok || !p.Installed {
 		return nil, errBad(tr.Tf("%s 未安装", "%s is not installed", name))
 	}
 	if p.Essential || p.Protected || p.Priority == "required" {
-		return nil, errBad(tr.Tf("不能移除 %s：Essential/Protected/required 系统包", "Cannot remove %s: Essential/Protected/required system package", name))
+		return nil, errBad(tr.Tf("无法移除 %s：Essential、Protected 或 required 系统包", "Cannot remove %s: Essential, Protected, or required system package", name))
 	}
 	plan, err := s.Sudoer.SimulateRemove(r.Context(), name)
 	if err != nil {

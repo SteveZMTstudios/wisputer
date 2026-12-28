@@ -46,6 +46,12 @@ type Collector struct {
 	version      string
 	versionAt    time.Time
 	hostname     string
+	caps         HostCapabilities
+	capsAt       time.Time
+	capsReady    bool
+	ports        []ListeningPort
+	portsAt      time.Time
+	portsReady   bool
 
 	procMu     sync.Mutex
 	procPrev   map[int]uint64
