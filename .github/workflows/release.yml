@@ -8,6 +8,9 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
+  artifact-metadata: write
 
 jobs:
   m5-store:
@@ -80,6 +83,14 @@ jobs:
             dist/m5-store/
             dist/wisputer_${{ steps.version.outputs.version }}_m5-store.tar.gz
           retention-days: 90
+
+      - name: Attest build provenance
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: |
+            dist/wisputer_${{ steps.version.outputs.version }}_arm64.deb
+            dist/wisputer_${{ steps.version.outputs.version }}_arm64.deb.sha256
+            dist/wisputer_${{ steps.version.outputs.version }}_m5-store.tar.gz
 
       - name: Publish GitHub release
         if: github.ref_type == 'tag'
